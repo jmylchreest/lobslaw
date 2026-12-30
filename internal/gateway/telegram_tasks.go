@@ -1,10 +1,13 @@
 package gateway
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,32 +46,40 @@ func (h *TelegramHandler) registerTaskCommand() {
 		if err != nil {
 			return "", fmt.Errorf("task review chat: %w", err)
 		}
-		return h.listTasks(ctx, chatID, req.Claims.UserID, strings.TrimSpace(req.Args))
+		out, err := h.listTasks(ctx, chatID, req.Claims.UserID, strings.TrimSpace(req.Args))
+		if err != nil {
+			h.log.Warn("telegram: task review unavailable", "err", err)
+			return "", errors.New("task decisions are unavailable; try /tasks again")
+		}
+		return out, nil
 	}})
 }
 
 // listTasks sends a review for each waiting task on the page and returns the page footer.
 func (h *TelegramHandler) listTasks(ctx context.Context, chatID int64, userID, after string) (string, error) {
-	page, err := h.cfg.TaskApprovals.ListTaskApproval(ctx, &pb.ListTaskApprovalRequest{Owner: canonicalUserPrincipal(userID), Limit: telegramTaskPageSize, AfterId: after})
+	waiting, err := h.waitingTaskDecisions(ctx, canonicalUserPrincipal(userID))
 	if err != nil {
-		return "", fmt.Errorf("list task approvals: %w", err)
+		return "", err
 	}
-	sent := 0
-	for _, task := range page.Records {
-		if task.State != pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING {
-			continue
+	tasks := make([]*pb.TaskApprovalRecord, 0, len(waiting))
+	for _, task := range waiting {
+		if after == "" || task.Id < after {
+			tasks = append(tasks, task)
 		}
+	}
+	slices.SortFunc(tasks, func(a, b *pb.TaskApprovalRecord) int { return cmp.Compare(b.Id, a.Id) })
+	footer := "No waiting tasks."
+	if len(tasks) > 0 {
+		footer = "Use /tasks to reopen your waiting tasks."
+	}
+	if len(tasks) > int(telegramTaskPageSize) {
+		tasks = tasks[:telegramTaskPageSize]
+		footer += " Next page: /tasks " + tasks[len(tasks)-1].Id
+	}
+	for _, task := range tasks {
 		if err := h.sendTaskReview(ctx, chatID, userID, task); err != nil {
 			return "", err
 		}
-		sent++
-	}
-	footer := "No waiting tasks on this page."
-	if sent > 0 {
-		footer = "Use /tasks to reopen your waiting tasks."
-	}
-	if page.NextAfterId != "" {
-		footer += " Next page: /tasks " + page.NextAfterId
 	}
 	return footer, nil
 }
@@ -87,10 +98,20 @@ func sharedText(text string) string {
 }
 
 func (h *TelegramHandler) sendTaskReview(ctx context.Context, chatID int64, userID string, task *pb.TaskApprovalRecord) error {
+	_, err := h.sendTaskReviewMessage(ctx, chatID, userID, task)
+	return err
+}
+
+func (h *TelegramHandler) sendTaskReviewMessage(ctx context.Context, chatID int64, userID string, task *pb.TaskApprovalRecord) (int64, error) {
+	return h.sendTaskReviewDelivery(ctx, chatID, userID, task, &telegramTaskNotice{}, func() error { return nil })
+}
+
+func (h *TelegramHandler) sendTaskReviewDelivery(ctx context.Context, chatID int64, userID string, task *pb.TaskApprovalRecord, receipt *telegramTaskNotice, save func() error) (int64, error) {
 	// A button must not outlive the task it decides.
-	ttl := min(h.promptTTL(), time.Until(task.GetExpiresAt().AsTime()))
+	// Task reviews remain usable until expiry; every tap also checks the task revision.
+	ttl := time.Until(task.GetExpiresAt().AsTime())
 	if ttl <= 0 {
-		return nil
+		return 0, nil
 	}
 	op := task.GetOperation()
 	summary, resource, hidden := sharedTaskText(op)
@@ -101,27 +122,56 @@ func (h *TelegramHandler) sendTaskReview(ctx context.Context, chatID int64, user
 		note = "\n" + hiddenTaskNote
 	}
 	details += note
-	if err := h.sendReviewText(ctx, chatID, details, "Complete task details.", "task-review.txt"); err != nil {
-		return err
+	if len(details) > reviewInlineBytes {
+		if receipt.DetailsMessageID == 0 {
+			id, err := h.sendReviewTextMessage(ctx, chatID, details, "Complete task details.", "task-review.txt")
+			if err != nil {
+				return 0, err
+			}
+			receipt.DetailsMessageID = id
+			if err := save(); err != nil {
+				return 0, err
+			}
+		}
+		details = ""
+	} else {
+		details += "\n\n"
+		note = ""
 	}
 	target, err := json.Marshal(taskReviewTarget{ID: task.Id, Revision: task.Revision})
 	if err != nil {
-		return fmt.Errorf("encode task review: %w", err)
+		return 0, fmt.Errorf("encode task review: %w", err)
 	}
 	p, err := h.cfg.Prompts.Create(NewPrompt{Action: taskReviewAction, Resource: string(target), Channel: "telegram", ChannelID: strconv.FormatInt(chatID, 10), RaisedFor: userID, TTL: ttl})
 	if err != nil {
-		return fmt.Errorf("create task review: %w", err)
+		return 0, fmt.Errorf("create task review: %w", err)
 	}
 	deny := map[string]string{"text": "Deny", "callback_data": "task:deny:" + p.ID}
+	var id int64
 	if op.GetRequiresBudgetExtension() {
-		return h.sendTaskButtons(ctx, chatID, fmt.Sprintf("Task %s needs a budget extension, which needs the console or the REST API. You can deny it here.", task.Id)+note, deny)
+		id, err = h.sendTaskButtons(ctx, chatID, details+fmt.Sprintf("Task %s needs a budget extension, which needs the console or the REST API. You can deny it here.", task.Id)+note, deny)
+	} else {
+		approve := map[string]string{"text": "Approve", "callback_data": "task:approve:" + p.ID}
+		id, err = h.sendTaskButtons(ctx, chatID, details+fmt.Sprintf("Decide task %s, revision %d: approve this invocation once, or deny the task.", task.Id, task.Revision)+note, approve, deny)
 	}
-	approve := map[string]string{"text": "Approve", "callback_data": "task:approve:" + p.ID}
-	return h.sendTaskButtons(ctx, chatID, fmt.Sprintf("Decide task %s, revision %d: approve this invocation once, or deny the task.", task.Id, task.Revision)+note, approve, deny)
+	if err != nil {
+		if closeErr := h.cfg.Prompts.Resolve(p.ID, PromptDenied, PromptScopeOnce); closeErr != nil {
+			h.log.Warn("telegram: failed review prompt could not be closed", "err", closeErr)
+		}
+	}
+	return id, err
 }
 
-func (h *TelegramHandler) sendTaskButtons(ctx context.Context, chatID int64, text string, buttons ...map[string]string) error {
-	return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text, "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{buttons}}})
+func (h *TelegramHandler) sendTaskButtons(ctx context.Context, chatID int64, text string, buttons ...map[string]string) (int64, error) {
+	body := map[string]any{"chat_id": chatID, "text": text}
+	if len(buttons) > 0 {
+		body["reply_markup"] = map[string]any{"inline_keyboard": [][]map[string]string{buttons}}
+	}
+	raw, err := json.Marshal(withoutLinkPreview("sendMessage", body))
+	if err != nil {
+		return 0, err
+	}
+	return h.botRequestMessage(ctx, "sendMessage", "application/json", bytes.NewReader(raw))
 }
 
 func (h *TelegramHandler) handleTaskCallback(ctx context.Context, q *tgCallbackQuery) {
@@ -179,11 +229,14 @@ func (h *TelegramHandler) decideTask(ctx context.Context, chatID int64, userID, 
 	default:
 		return fmt.Errorf("unknown task decision %q", verb)
 	}
-	if err := h.cfg.Prompts.Resolve(promptID, decision, PromptScopeOnce); err != nil {
+	if _, err := h.cfg.TaskApprovals.DecideTaskApproval(ctx, &pb.DecideTaskApprovalRequest{Id: target.ID, Owner: owner, Revision: target.Revision, Choice: choice}); err != nil {
 		return err
 	}
-	_, err = h.cfg.TaskApprovals.DecideTaskApproval(ctx, &pb.DecideTaskApprovalRequest{Id: target.ID, Owner: owner, Revision: target.Revision, Choice: choice})
-	return err
+	// The durable revision fences duplicate taps; a failed decision must leave its prompt usable.
+	if err := h.cfg.Prompts.Resolve(promptID, decision, PromptScopeOnce); err != nil {
+		h.log.Warn("telegram: decided task prompt could not be closed", "err", err)
+	}
+	return nil
 }
 
 func taskDecisionFailureReply(err error) string {

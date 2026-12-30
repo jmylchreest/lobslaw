@@ -403,22 +403,34 @@ func (n *Node) buildTelegramHandler(ch config.GatewayChannelConfig, runner turn.
 		channelState = memory.NewChannelStateService(n.raft, n.store)
 	}
 	recipients := map[int64]string{}
-	if ch.NotifyTasks {
-		for _, user := range n.cfg.Users {
-			for _, binding := range user.Channels {
-				if binding.Type != "telegram" {
-					continue
-				}
-				chat, err := strconv.ParseInt(binding.Address, 10, 64)
-				if err != nil || chat <= 0 {
+	shared := map[int64]bool{}
+	for _, user := range n.cfg.Users {
+		for _, binding := range user.Channels {
+			if binding.Type != "telegram" {
+				continue
+			}
+			chat, err := strconv.ParseInt(binding.Address, 10, 64)
+			if err != nil || chat <= 0 {
+				if ch.NotifyTasks {
 					return nil, fmt.Errorf("telegram notify_tasks: user %q needs a numeric private-chat address", user.ID)
 				}
-				owner := identity.User(user.ID).String()
-				if existing, ok := recipients[chat]; ok && existing != owner {
+				n.log.Warn("telegram: skipping task decisions for an unusable private-chat binding", "user", user.ID)
+				continue
+			}
+			if shared[chat] {
+				continue
+			}
+			owner := identity.User(user.ID).String()
+			if existing, ok := recipients[chat]; ok && existing != owner {
+				if ch.NotifyTasks {
 					return nil, errors.New("telegram notification address belongs to multiple users")
 				}
-				recipients[chat] = owner
+				n.log.Warn("telegram: skipping task decisions for a shared private-chat binding")
+				shared[chat] = true
+				delete(recipients, chat)
+				continue
 			}
+			recipients[chat] = owner
 		}
 	}
 	return gateway.NewTelegramHandler(gateway.TelegramConfig{

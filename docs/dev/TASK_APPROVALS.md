@@ -11,11 +11,36 @@ queue linkage and specialist context rules are described below. Console task
 decisions use the same owner-facing API rather than conversation prompt grants.
 
 Telegram `/tasks` uses the existing prompt registry: each button is raised for its owner and pinned to the task revision, and a tap calls the same owner-facing decision API with once or deny.
+The existing Telegram notification dispatcher also pushes every waiting decision
+to its owner's configured private chats, independently of routine notifications.
+Local pause, recovery and decision changes wake it; its regular poll reconciles
+remote changes, expiry and failed delivery. Encrypted channel-state receipts bind
+each delivered message to a task revision. A changed or closed decision marks the
+old message and removes its buttons. Failed sends and edits are logged and retried;
+they never change execution authority. Pushes use exactly the `/tasks` summary,
+without the inbox subject, turn content or checkpoint. Prompts use the task expiry rather than the conversation timeout; every tap rechecks
+its owner, state and revision. Quiet hours hold new pushes without dropping them;
+withdrawals still run. Failed sends close their prompts. Details-message receipts
+survive button retries, and receipt writes are retried before another send.
+`/tasks` filters waiting approvals before paging and lists the newest first.
+Routine attention notices are held on lookup failures and suppressed for existing
+approval records, including after a decision while the inbox still says waiting.
+
+The console's Inbox → Needs you uses the same owner-visible approval records and
+review drawer, scoped to the selected team plus actors outside every team's roster.
+Its shared approval loader follows WAITING-only pages; refreshes do not overlap and a partial
+walk preserves the last complete list; the More and account menus link to `/approvals`.
+
 Budget pauses offer only denial in Telegram; extensions require the console or REST API.
 
 Telegram and Slack conversation continuations queue through their conversation's
 turn gate and cluster lease until the resumed transcript is appended; the task
 execution claims described here remain a separate mechanism.
+
+The list RPC accepts `waiting_only`; Hearth and Telegram use it for polling.
+An owner/expiry index of waiting IDs is maintained in the task write transaction
+and rebuilt on open and snapshot restore. Reads seek past expired markers and
+never decrypt finished history; unfiltered history queries retain their behaviour.
 
 ## Approved architecture
 
@@ -57,7 +82,10 @@ these assertions. Owner-facing HTTP never accepts an owner from the body.
 4. An owner lists or retrieves waiting tasks, then makes a revision-checked
    decision. Operation/risk grants and the decision commit in the same record.
    A decision cannot substitute new command arguments.
-5. A worker calls `TaskRunner.Resume`. The runner resolves **current** claims,
+5. Builtin argument and recipient validation runs on the effective prepared input
+   before confirmation. A refused call returns its error to the model without
+   creating a waiting task.
+6. A worker calls `TaskRunner.Resume`. The runner resolves **current** claims,
    tools and budget policy, claims the checkpoint, decodes it and resumes the
    saved turn. It preserves hook-rewritten parameters and rechecks policy.
    A missing or changed prepared-call fingerprint refuses execution under the
@@ -67,7 +95,10 @@ these assertions. Owner-facing HTTP never accepts an owner from the body.
    exposed turn asks for approval before communicating or irreversible tools,
    even when a broad policy rule allows them. The pending operation names
    "this turn holds private data and read untrusted content" as its reason.
-6. Another confirmation checkpoints again. Success commits the result and
+7. A failed approved replay supplies a tool error to the model so it can continue;
+   cancellation or lost execution authority still stops the turn. At the round limit,
+   the follow-up has tools disabled and retains the budget caps. Another
+   confirmation checkpoints again. Success commits the result and
    clears grants, continuation and execution token.
 
 The worker which integrates this feature must schedule ready tasks; the service
@@ -494,7 +525,12 @@ sequenceDiagram
   participant Backend as ConsoleService backend
   participant Approval as Shared TaskApprovalAPI
   participant Worker as Delegation/inbox worker
-  Owner->>Telegram: /tasks in private chat
+  Worker->>Approval: PauseTaskApproval saves a waiting revision
+  Worker->>Telegram: Wake existing dispatcher when local
+  Telegram->>Approval: Poll all approval pages for each bound owner
+  Telegram->>Telegram: Deduplicate task revision using encrypted channel state
+  Telegram-->>Owner: Existing /tasks summary and revision-bound buttons
+  Owner->>Telegram: Optional /tasks in private chat
   Telegram->>Approval: ListTaskApproval (canonical owner, bounded page)
   Telegram-->>Owner: Expiring prompt buttons bound to owner and revision
   Owner->>Telegram: task:approve/deny:prompt-id
@@ -509,6 +545,8 @@ sequenceDiagram
   Web->>Backend: MutateConsole.decide_task_approval
   Backend->>Approval: DecideTaskApproval (owner from assertion)
   Approval-->>Owner: Ready, denied, or revision conflict
+  Telegram->>Approval: Reconcile revision and state, including expiry/cancellation
+  Telegram-->>Owner: Mark old decision and remove its buttons
   Worker->>Approval: Claim ready checkpoint through shared runner
   Worker->>Worker: Recheck current authority and prepared fingerprint, resume saved call
   Owner->>Web: Refresh task state independently of chat

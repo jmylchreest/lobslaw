@@ -49,3 +49,8 @@ const (
 	servicePostLimit  = 60
 	servicePostWindow = time.Minute
 )
+
+const (
+	telegramTaskNoticeChannel       = "telegram-task-decisions"
+	telegramTaskNoticeCommitTimeout = 3 * time.Second
+)

@@ -57,26 +57,31 @@ func (h *TelegramHandler) pendingReview(id string, chatID int64, userID string) 
 
 // sendReviewText delivers the whole text before any decision buttons are offered.
 func (h *TelegramHandler) sendReviewText(ctx context.Context, chatID int64, text, caption, filename string) error {
+	_, err := h.sendReviewTextMessage(ctx, chatID, text, caption, filename)
+	return err
+}
+
+func (h *TelegramHandler) sendReviewTextMessage(ctx context.Context, chatID int64, text, caption, filename string) (int64, error) {
 	if len(text) <= reviewInlineBytes {
-		return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": text})
+		return h.sendTaskButtons(ctx, chatID, text)
 	}
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	if err := writer.WriteField("chat_id", strconv.FormatInt(chatID, 10)); err != nil {
-		return err
+		return 0, err
 	}
 	if err := writer.WriteField("caption", caption); err != nil {
-		return err
+		return 0, err
 	}
 	part, err := writer.CreateFormFile("document", filename)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if _, err := io.WriteString(part, text); err != nil {
-		return err
+		return 0, err
 	}
 	if err := writer.Close(); err != nil {
-		return err
+		return 0, err
 	}
-	return h.botRequest(ctx, "sendDocument", writer.FormDataContentType(), &body)
+	return h.botRequestMessage(ctx, "sendDocument", writer.FormDataContentType(), &body)
 }

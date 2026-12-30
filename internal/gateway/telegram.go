@@ -296,6 +296,8 @@ type ChannelStateStore interface {
 type TelegramHandler struct {
 	notificationMu         sync.Mutex
 	notificationDispatchMu sync.Mutex
+	taskDecisionWake       chan struct{}
+	taskNoticePending      map[string]*telegramTaskNoticeState
 	notificationRetry      map[string]time.Time
 	cfg                    TelegramConfig
 	runner                 turn.Runner
@@ -494,6 +496,7 @@ func NewTelegramHandler(cfg TelegramConfig, runner turn.Runner) (*TelegramHandle
 	}
 	h := &TelegramHandler{
 		notificationRetry: make(map[string]time.Time),
+		taskDecisionWake:  make(chan struct{}, 1),
 		cfg:               cfg,
 		runner:            runner,
 		log:               logger,

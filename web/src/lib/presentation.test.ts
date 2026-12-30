@@ -17,8 +17,8 @@ it("scopes deliveries and decisions, and deduplicates linked approvals", () => {
     { id: "foreign", team: "theirs", read: false },
   ].map(d => ({ title: `Update ${d.id}`, kind: "update", text: "", bot: bot.id, date: "", read: false, archived: false, ...d })) } as Snapshot;
   const result = inboxSummary(state, "ours", [bot], [approval("linked"), approval("separate"), approval("foreign", "bot:other"), approval("done", "bot:bracken", "TASK_APPROVAL_STATE_APPROVED")], { bracken: { ask: {} }, other: { ask: {} } });
-  expect(result.needsYou).toBe(3);
-  expect(result.otherApprovals.map(a => a.id)).toEqual(["separate"]);
+  expect(result.needsYou).toBe(4);
+  expect(result.otherApprovals.map(a => a.id)).toEqual(["separate", "foreign"]);
   expect(result.prompts.map(b => b.id)).toEqual([bot.id]);
   expect(inboxSummary(undefined, "ours", [bot], [], {}).needsYou).toBe(0);
 });
@@ -231,4 +231,18 @@ it("dates a file by clock today, weekday this week, then day and month", () => {
   expect(fileTime(at(30), now)).toBe(clock(at(30)));
   expect(fileTime(at(24), now)).toBe(new Date(at(24)).toLocaleDateString([], { weekday: "long" }));
   expect(fileTime(at(23), now)).toBe(new Date(at(23)).toLocaleDateString([], { day: "numeric", month: "long" }));
+
+it("keeps other teams' approvals in their team and includes actors outside every roster", () => {
+  const ours = { ...bot, group_id: "ours" };
+  const theirs = { id: "other", group_id: "theirs" } as Bot;
+  const state = { jobs: [
+    { id: "ours", team: "ours", bot: ours.id, state: "waiting", task: "linked" },
+    { id: "theirs", team: "theirs", bot: theirs.id, state: "waiting", task: "foreign" },
+  ], deliveries: [] } as unknown as Snapshot;
+  const requests = [approval("linked"), approval("foreign", "bot:other"), approval("unrostered", "bot:outside"), approval("no-team", "bot:unassigned")];
+  const roster = [ours, theirs, { id: "unassigned" } as Bot];
+  const result = inboxSummary(state, "ours", [ours], requests, {}, roster);
+  expect(result.requests.map(a => a.id)).toEqual(["linked", "unrostered", "no-team"]);
+  expect(result.otherApprovals.map(a => a.id)).toEqual(["unrostered", "no-team"]);
+  expect(result.needsYou).toBe(3);
 });

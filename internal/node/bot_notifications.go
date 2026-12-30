@@ -20,17 +20,38 @@ type botNotifier struct {
 	telegramEvents bool
 }
 
+// Validate checks the same live recipient ownership before preparation and delivery.
+func (b botNotifier) Validate(ctx context.Context, message notify.Notification) error {
+	_, err := b.recipientBot(ctx, message)
+	return err
+}
+
+func (b botNotifier) recipientBot(ctx context.Context, message notify.Notification) (*pb.BotRecord, error) {
+	if message.BotID == "" {
+		return nil, nil
+	}
+	if b.n.botSvc == nil || b.n.inboxSvc == nil {
+		return nil, errors.New("notify: bot delivery is unavailable")
+	}
+	bot, err := b.n.botSvc.Get(ctx, message.BotID)
+	if err != nil {
+		b.n.log.Warn("notify: bot lookup failed", "err", err)
+		return nil, errors.New("notify: bot delivery is unavailable")
+	}
+	if b.n.identityResolver().Resolve(message.UserID).String() != bot.Owner {
+		return nil, errors.New("notify: bot may only notify its owner")
+	}
+	return bot, nil
+}
+
 func (b botNotifier) Send(ctx context.Context, message notify.Notification) error {
+	bot, err := b.recipientBot(ctx, message)
+	if err != nil {
+		return err
+	}
 	delivered := false
-	if message.BotID != "" && b.n.botSvc != nil && b.n.inboxSvc != nil {
-		bot, err := b.n.botSvc.Get(ctx, message.BotID)
-		if err != nil {
-			return err
-		}
-		owner := b.n.identityResolver().Resolve(message.UserID).String()
-		if owner != bot.Owner {
-			return errors.New("notify: bot may only notify its owner")
-		}
+	if bot != nil {
+		owner := bot.Owner
 		if !message.ExpiresAt.IsZero() && message.ExpiresAt.Before(time.Now()) {
 			return notify.ErrExpired
 		}

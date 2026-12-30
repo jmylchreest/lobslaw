@@ -74,7 +74,7 @@ func validateStateFormat(tx *bolt.Tx, cipher *crypto.Cipher, validateRecords boo
 				return fmt.Errorf("unexpected nested bucket in %q", name)
 			}
 			// Notification key index is derived plaintext, rebuilt on open/restore.
-			if string(name) == bucketInboxNotificationKeys || string(name) == bucketTaskHistory {
+			if string(name) == bucketInboxNotificationKeys || string(name) == bucketTaskHistory || string(name) == bucketWaitingTasks {
 				return nil
 			}
 			if string(name) == BucketReviewRetiredCounts && !validReviewRetiredCountKey(k) {

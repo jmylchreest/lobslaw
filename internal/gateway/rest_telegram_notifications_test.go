@@ -5,9 +5,18 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/memory/memorytest"
+	"github.com/jmylchreest/lobslaw/pkg/crypto"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 
 	"github.com/jmylchreest/lobslaw/internal/hearth"
 	"github.com/jmylchreest/lobslaw/internal/notify"
@@ -105,5 +114,142 @@ func TestTelegramNoticeHeldWhenQuietStartsMidWalk(t *testing.T) {
 	}
 	if !state.Sent[noticeHash("task-0")].Equal(stale) {
 		t.Fatalf("stale receipt for unread page was dropped and task-0 resent: sent=%v", state.Sent)
+	}
+}
+
+func TestTaskFollowupStaleAttentionDoesNotBlockRoutinePage(t *testing.T) {
+	api, channelState := taskPushStore(t)
+	task := followupTask(t, api)
+	missing, _ := taskPushStore(t)
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := memory.OpenStore(filepath.Join(t.TempDir(), "state.db"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	memorytest.ActivateTeams(t, store)
+	for _, item := range []*pb.BotInboxItem{
+		{Id: "attention", Recipient: "worker", RequestedBy: "user:alice", TaskId: task.Id, Status: pb.InboxStatus_INBOX_STATUS_WAITING, CreatedAt: timestamppb.Now()},
+		{Id: "routine", Recipient: "worker", RequestedBy: "user:alice", Status: pb.InboxStatus_INBOX_STATUS_FAILED, Error: "Routine failed", CompletedAt: timestamppb.Now()},
+	} {
+		raw, err := proto.Marshal(item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Put(memory.BucketBotInbox, "worker:"+item.Id, raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bot, err := proto.Marshal(&pb.BotRecord{Id: "worker", Owner: "user:alice", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(memory.BucketBots, "worker", bot); err != nil {
+		t.Fatal(err)
+	}
+	tg := followupTelegram(t, missing, channelState, nil)
+	s := NewServer(RESTConfig{Users: []config.UserConfig{{ID: "alice"}}, TaskApprovals: api, Telegram: tg, Bots: memory.NewBotService(nil, store), Inbox: memory.NewInboxService(nil, store, 0)}, nil)
+	page, err := s.telegramNotificationPage(t.Context(), "user:alice", "")
+	if err != nil || len(page.Events) != 2 {
+		t.Fatalf("stale attention blocked routine page: %+v %v", page, err)
+	}
+	tg.cfg.TaskApprovals = api
+	page, err = s.telegramNotificationPage(t.Context(), "user:alice", "")
+	if err != nil || len(page.Events) != 1 || page.Events[0].Body != "Routine failed" {
+		t.Fatalf("waiting attention was not replaced: %+v %v", page, err)
+	}
+	t.Run("lookup-failure", func(t *testing.T) {
+		failed, _, failedStore := taskPushStores(t)
+		if err := failedStore.Close(); err != nil {
+			t.Fatal(err)
+		}
+		tg.cfg.TaskApprovals = failed
+		delivery := &taskPushDelivery{}
+		tg.client.Transport = delivery.transport(t)
+		tg.cfg.NotifyTasks = true
+		tg.cfg.NotificationBotCheck = s.validateNotificationBot
+		if err := tg.dispatchChatPages(t.Context(), 1, "user:alice", s.telegramNotificationPage); err != nil {
+			t.Fatal(err)
+		}
+		if len(delivery.sent) != 1 || strings.Contains(delivery.sent[0].Text, "needs you") {
+			t.Fatalf("sent unverified attention: %+v", delivery.sent)
+		}
+		receipts, err := tg.loadNoticeState(t.Context(), 1, "user:alice")
+		if err != nil || len(receipts.Sent) != 1 {
+			t.Fatalf("held attention marked sent: %+v %v", receipts, err)
+		}
+		tg.cfg.TaskApprovals = missing
+		if err := tg.dispatchChatPages(t.Context(), 1, "user:alice", s.telegramNotificationPage); err != nil {
+			t.Fatal(err)
+		}
+		if len(delivery.sent) != 2 {
+			t.Fatalf("held attention not retried: %+v", delivery.sent)
+		}
+	})
+
+	t.Run("decided", func(t *testing.T) { assertDecidedAttentionSuppressed(t, s, tg, api, store) })
+
+}
+
+// Run a real decision between the source's read and Telegram's delivery recheck.
+type afterTaskRead struct {
+	TaskApprovalAPI
+	after func()
+}
+
+func (a *afterTaskRead) GetTaskApproval(ctx context.Context, q *pb.GetTaskApprovalRequest) (*pb.GetTaskApprovalResponse, error) {
+	out, err := a.TaskApprovalAPI.GetTaskApproval(ctx, q)
+	if err == nil && a.after != nil {
+		after := a.after
+		a.after = nil
+		after()
+	}
+	return out, err
+}
+
+func assertDecidedAttentionSuppressed(t *testing.T, s *Server, tg *TelegramHandler, api *memory.TaskApprovalStore, store *memory.Store) {
+	t.Helper()
+	tg.cfg.TaskApprovals = api
+	for _, resume := range []bool{false, true} {
+		task := followupTask(t, api)
+		raw, err := proto.Marshal(&pb.BotInboxItem{Id: "attention", Recipient: "worker", RequestedBy: task.Owner, TaskId: task.Id, Status: pb.InboxStatus_INBOX_STATUS_WAITING, CreatedAt: timestamppb.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Put(memory.BucketBotInbox, "worker:attention", raw); err != nil {
+			t.Fatal(err)
+		}
+		raced := false
+		s.cfg.TaskApprovals = &afterTaskRead{TaskApprovalAPI: api, after: func() {
+			raced = true
+			decided, err := api.DecideTaskApproval(t.Context(), &pb.DecideTaskApprovalRequest{Id: task.Id, Owner: task.Owner, Revision: task.Revision, Choice: pb.TaskApprovalChoice_TASK_APPROVAL_CHOICE_ONCE})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resume {
+				if _, err := api.ClaimTaskApproval(t.Context(), &pb.ClaimTaskApprovalRequest{Id: task.Id, Owner: task.Owner, Actor: task.Actor, Revision: decided.Record.Revision}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}}
+		page, err := s.telegramNotificationPage(t.Context(), "user:alice", "")
+		if !raced || err != nil || len(page.Events) != 1 || page.Events[0].Body != "Routine failed" {
+			t.Fatalf("decided task sent attention: raced=%t %+v %v", raced, page, err)
+		}
+		got, err := api.GetTaskApproval(t.Context(), &pb.GetTaskApprovalRequest{Id: task.Id, Owner: task.Owner})
+		want := pb.TaskApprovalState_TASK_APPROVAL_STATE_READY
+		if resume {
+			want = pb.TaskApprovalState_TASK_APPROVAL_STATE_RESUMING
+		}
+		if err != nil || got.GetRecord().GetState() != want {
+			t.Fatalf("raced task state: %v %v", got, err)
+		}
 	}
 }

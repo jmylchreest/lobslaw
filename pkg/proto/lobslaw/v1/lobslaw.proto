@@ -3569,6 +3569,8 @@ message GetTaskApprovalRequest {
   string owner = 2;
 }
 message ListTaskApprovalRequest {
+  // Restrict polling to decisions awaiting their owner.
+  bool waiting_only = 4;
   string owner = 1;
   int32 limit = 2;
   string after_id = 3;

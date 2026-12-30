@@ -24104,10 +24104,12 @@ func (x *GetTaskApprovalRequest) GetOwner() string {
 }
 
 type ListTaskApprovalRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Owner         string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
-	Limit         int32                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
-	AfterId       string                 `protobuf:"bytes,3,opt,name=after_id,json=afterId,proto3" json:"after_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Restrict polling to decisions awaiting their owner.
+	WaitingOnly   bool   `protobuf:"varint,4,opt,name=waiting_only,json=waitingOnly,proto3" json:"waiting_only,omitempty"`
+	Owner         string `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`
+	Limit         int32  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	AfterId       string `protobuf:"bytes,3,opt,name=after_id,json=afterId,proto3" json:"after_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -24140,6 +24142,13 @@ func (x *ListTaskApprovalRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListTaskApprovalRequest.ProtoReflect.Descriptor instead.
 func (*ListTaskApprovalRequest) Descriptor() ([]byte, []int) {
 	return file_lobslaw_v1_lobslaw_proto_rawDescGZIP(), []int{272}
+}
+
+func (x *ListTaskApprovalRequest) GetWaitingOnly() bool {
+	if x != nil {
+		return x.WaitingOnly
+	}
+	return false
 }
 
 func (x *ListTaskApprovalRequest) GetOwner() string {
@@ -28407,8 +28416,9 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	" \x01(\v2\x16.lobslaw.v1.TaskBudgetR\fbudgetLimits\">\n" +
 	"\x16GetTaskApprovalRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05owner\x18\x02 \x01(\tR\x05owner\"`\n" +
-	"\x17ListTaskApprovalRequest\x12\x14\n" +
+	"\x05owner\x18\x02 \x01(\tR\x05owner\"\x83\x01\n" +
+	"\x17ListTaskApprovalRequest\x12!\n" +
+	"\fwaiting_only\x18\x04 \x01(\bR\vwaitingOnly\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\x19\n" +
 	"\bafter_id\x18\x03 \x01(\tR\aafterId\"\xd0\x01\n" +

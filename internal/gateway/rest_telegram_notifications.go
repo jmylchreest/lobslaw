@@ -6,6 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/jmylchreest/lobslaw/internal/notify"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -35,7 +38,30 @@ func (s *Server) telegramNotificationPage(ctx context.Context, owner, cursor str
 	if s.cfg.Hearth != nil && s.cfg.Hearth.Quiet(owner, time.Now()) {
 		return notify.EventPage{Incomplete: true}, nil
 	}
-	return s.notificationEventPage(ctx, owner, cursor)
+	page, err := s.notificationEventPage(ctx, owner, cursor)
+	if err != nil || s.cfg.Telegram == nil || !s.cfg.Telegram.TaskDecisionsEnabled() {
+		return page, err
+	}
+	// Approval records own decision notices, including while the inbox lags a decision.
+	kept := page.Events[:0]
+	for _, event := range page.Events {
+		if event.TaskID != "" && strings.Contains(event.ID, ":attention:") {
+			_, err := s.cfg.Telegram.cfg.TaskApprovals.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Owner: owner, Id: event.TaskID})
+			if err != nil {
+				s.log.Warn("telegram: attention task lookup failed", "err", err)
+				if status.Code(err) != codes.NotFound && status.Code(err) != codes.PermissionDenied {
+					page.Incomplete = true
+					continue
+				}
+			}
+			if err == nil || status.Code(err) == codes.PermissionDenied {
+				continue
+			}
+		}
+		kept = append(kept, event)
+	}
+	page.Events = kept
+	return page, nil
 }
 
 func (s *Server) runTelegramNotifications(ctx context.Context) {
@@ -52,6 +78,7 @@ func (s *Server) runTelegramNotifications(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-s.cfg.Telegram.taskDecisionWake:
 		}
 	}
 }

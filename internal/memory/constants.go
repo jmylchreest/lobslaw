@@ -8,6 +8,7 @@ import (
 
 // Package policy defaults, resource limits, and protocol bounds.
 const (
+	bucketWaitingTasks                          = "task_waiting_v1"
 	reembedNormTolerance          float64       = 1e-5
 	searchCancelCheckInterval     int           = 256
 	embedOutboxMaxAttempts        uint32        = 5

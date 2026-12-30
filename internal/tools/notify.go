@@ -38,7 +38,19 @@ func RegisterNotifyBuiltins(b *Builtins, cfg NotifyConfig) error {
 	if cfg.Service == nil {
 		return errors.New("notify builtins: notify.Service required")
 	}
-	return b.Register("notify", newNotifyHandler(cfg.Service))
+	if err := b.Register("notify", newNotifyHandler(cfg.Service)); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.validators == nil {
+		b.validators = map[string]func(context.Context, map[string]string) error{}
+	}
+	b.validators["notify"] = func(ctx context.Context, args map[string]string) error {
+		_, err := prepareNotification(ctx, args, cfg.Service)
+		return err
+	}
+	return nil
 }
 
 // NotifyToolDefs returns the LLM-facing tool registration for
@@ -68,34 +80,11 @@ func NotifyToolDefs() []*types.ToolDef {
 
 func newNotifyHandler(svc Notifier) compute.BuiltinFunc {
 	return func(ctx context.Context, args map[string]string) ([]byte, int, error) {
-		identity, _ := turn.IdentityFrom(ctx)
-		userID := identity.NotifyRecipient(args["user_id"])
-		if userID == "" {
-			return nil, 2, errors.New("notify: user_id is required (this turn has no caller identity to fall back on)")
+		n, err := prepareNotification(ctx, args, svc)
+		if err != nil {
+			return nil, 2, err
 		}
-		text := args["text"]
-		if strings.TrimSpace(text) == "" {
-			return nil, 2, errors.New("notify: text is required")
-		}
-
-		n := notify.Notification{
-			BotID:             identity.BotID,
-			UserID:            userID,
-			Body:              text,
-			OriginatorChannel: identity.Channel,
-			OriginatorID:      identity.ChannelID,
-		}
-		// DECISION: an exempt call may use the owner's binding without falling back to the inbound chat.
-		if compute.ExposedOwnerNotification(ctx, userID) {
-			n.OriginatorID = ""
-		}
-		if raw := strings.TrimSpace(args["ttl_seconds"]); raw != "" {
-			secs, err := parseTTL(raw)
-			if err != nil {
-				return nil, 2, fmt.Errorf("notify: ttl_seconds: %w", err)
-			}
-			n.ExpiresAt = time.Now().Add(secs)
-		}
+		userID := n.UserID
 
 		if err := svc.Send(ctx, n); err != nil {
 			// Checked first: the inbox item is stored, so an error would invite a duplicate resend.
@@ -138,4 +127,44 @@ func parseTTL(raw string) (time.Duration, error) {
 		return 0, fmt.Errorf("must be seconds (\"30\") or duration (\"30s\", \"5m\"): %w", err)
 	}
 	return d, nil
+}
+
+func prepareNotification(ctx context.Context, args map[string]string, svc Notifier) (notify.Notification, error) {
+	identity, _ := turn.IdentityFrom(ctx)
+	userID := identity.NotifyRecipient(args["user_id"])
+	if userID == "" {
+		return notify.Notification{}, errors.New("notify: user_id is required (this turn has no caller identity to fall back on)")
+	}
+	text := args["text"]
+	if strings.TrimSpace(text) == "" {
+		return notify.Notification{}, errors.New("notify: text is required")
+	}
+
+	n := notify.Notification{
+		BotID:             identity.BotID,
+		UserID:            userID,
+		Body:              text,
+		OriginatorChannel: identity.Channel,
+		OriginatorID:      identity.ChannelID,
+	}
+	// DECISION: an exempt call may use the owner's binding without falling back to the inbound chat.
+	if compute.ExposedOwnerNotification(ctx, userID) {
+		n.OriginatorID = ""
+	}
+	if raw := strings.TrimSpace(args["ttl_seconds"]); raw != "" {
+		secs, err := parseTTL(raw)
+		if err != nil {
+			return notify.Notification{}, fmt.Errorf("notify: ttl_seconds: %w", err)
+		}
+		n.ExpiresAt = time.Now().Add(secs)
+	}
+
+	if validator, ok := svc.(interface {
+		Validate(context.Context, notify.Notification) error
+	}); ok {
+		if err := validator.Validate(ctx, n); err != nil {
+			return notify.Notification{}, err
+		}
+	}
+	return n, nil
 }

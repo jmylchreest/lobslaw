@@ -385,7 +385,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if err := s.initPush(); err != nil {
 		return fmt.Errorf("rest: web push: %w", err)
 	}
-	if s.cfg.Telegram != nil && s.cfg.Telegram.NotificationsEnabled() {
+	if s.cfg.Telegram != nil && (s.cfg.Telegram.NotificationsEnabled() || s.cfg.Telegram.TaskDecisionsEnabled()) {
 		s.cfg.Telegram.cfg.NotificationBotCheck = s.validateNotificationBot
 		if s.cfg.Hearth != nil {
 			s.cfg.Telegram.cfg.NotificationHold = s.cfg.Hearth.Quiet
@@ -425,7 +425,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.push != nil {
 		notificationWorkers.Go(func() { s.runPush(uploadCtx) })
 	}
-	if s.cfg.Telegram != nil && s.cfg.Telegram.NotificationsEnabled() {
+	if s.cfg.Telegram != nil && (s.cfg.Telegram.NotificationsEnabled() || s.cfg.Telegram.TaskDecisionsEnabled()) {
 		notificationWorkers.Go(func() { s.runTelegramNotifications(uploadCtx) })
 	}
 

@@ -347,7 +347,7 @@ func (s *TaskApprovalStore) GetTaskApproval(_ context.Context, q *pb.GetTaskAppr
 	}
 	return &pb.GetTaskApprovalResponse{Record: s.ownerTaskMetadata(r)}, nil
 }
-func (s *TaskApprovalStore) ListTaskApproval(_ context.Context, q *pb.ListTaskApprovalRequest) (*pb.ListTaskApprovalResponse, error) {
+func (s *TaskApprovalStore) ListTaskApproval(ctx context.Context, q *pb.ListTaskApprovalRequest) (*pb.ListTaskApprovalResponse, error) {
 	if q == nil || !validTaskIdentity(q.Owner) || q.Limit < 0 || q.Limit > MaxTaskApprovalListLimit {
 		return nil, status.Errorf(codes.InvalidArgument, "owner required; limit must be 0..%d", MaxTaskApprovalListLimit)
 	}
@@ -358,7 +358,18 @@ func (s *TaskApprovalStore) ListTaskApproval(_ context.Context, q *pb.ListTaskAp
 	out := &pb.ListTaskApprovalResponse{}
 	pageBytes := 0
 	stop := errors.New("page complete")
-	err := s.store.ForEach(BucketTaskApprovals, func(id string, raw []byte) error {
+	scan := func(fn func(string, []byte) error) error {
+		return s.store.ForEach(BucketTaskApprovals, fn)
+	}
+	if q.WaitingOnly {
+		scan = func(fn func(string, []byte) error) error {
+			return s.store.forEachWaitingTask(ctx, q.Owner, q.AfterId, s.now(), fn)
+		}
+	}
+	err := scan(func(id string, raw []byte) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if id <= q.AfterId {
 			return nil
 		}
@@ -369,11 +380,14 @@ func (s *TaskApprovalStore) ListTaskApproval(_ context.Context, q *pb.ListTaskAp
 		if r.Owner != q.Owner {
 			return nil
 		}
+		s.effectiveState(r)
+		if q.WaitingOnly && r.State != pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING {
+			return nil
+		}
 		if len(out.Records) == limit {
 			out.NextAfterId = out.Records[limit-1].Id
 			return stop
 		}
-		s.effectiveState(r)
 		// The owner's view can be larger than the stored record.
 		r = taskMetadata(r)
 		// Leave room for the response envelope and derived fields.

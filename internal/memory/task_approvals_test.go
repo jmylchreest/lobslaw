@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	bolt "go.etcd.io/bbolt"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -318,3 +320,84 @@ func TestTaskOperationProjectsFrozenParameters(t *testing.T) {
 
 // hiddenFixture builds dummy credential values at run time so the secret scanner has no literal to flag.
 func hiddenFixture(tag string) string { return "hidden-" + tag }
+
+func TestTaskApprovalWaitingOnlyHistory(t *testing.T) {
+	s := taskStore(t)
+	waiting := pauseTask(t, s, createTask(t, s, ""))
+	decided := approveTask(t, s, pauseTask(t, s, createTask(t, s, "")))
+	expired := pauseTask(t, s, createTask(t, s, ""))
+	s.now = func() time.Time { return expired.ExpiresAt.AsTime().Add(time.Second) }
+	page, err := s.ListTaskApproval(t.Context(), &pb.ListTaskApprovalRequest{Owner: waiting.Owner, WaitingOnly: true})
+	if err != nil || len(page.GetRecords()) != 0 {
+		t.Fatalf("expired waiting index: %v %v", page, err)
+	}
+	s.now = time.Now
+	// Unreadable finished history must not affect a poll for current decisions.
+	if err := s.store.loadDB().Update(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte(BucketTaskApprovals)).Put([]byte(decided.Id), []byte("unreadable history"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	page, err = s.ListTaskApproval(t.Context(), &pb.ListTaskApprovalRequest{Owner: waiting.Owner, WaitingOnly: true, Limit: 1})
+	if err != nil || len(page.GetRecords()) != 1 || page.Records[0].Id != waiting.Id || page.NextAfterId != waiting.Id {
+		t.Fatalf("waiting first page: %v %v", page, err)
+	}
+	page, err = s.ListTaskApproval(t.Context(), &pb.ListTaskApprovalRequest{Owner: waiting.Owner, WaitingOnly: true, Limit: 1, AfterId: page.NextAfterId})
+	if err != nil || len(page.GetRecords()) != 1 || page.Records[0].Id != expired.Id || page.NextAfterId != "" {
+		t.Fatalf("waiting second page: %v %v", page, err)
+	}
+	page, err = s.ListTaskApproval(t.Context(), &pb.ListTaskApprovalRequest{Owner: "user:bob", WaitingOnly: true})
+	if err != nil || len(page.GetRecords()) != 0 {
+		t.Fatalf("foreign waiting decisions: %v %v", page, err)
+	}
+	if _, err := s.CancelTaskApproval(t.Context(), &pb.CancelTaskApprovalRequest{Id: waiting.Id, Owner: waiting.Owner, Revision: waiting.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.Delete(BucketTaskApprovals, expired.Id); err != nil {
+		t.Fatal(err)
+	}
+	page, err = s.ListTaskApproval(t.Context(), &pb.ListTaskApprovalRequest{Owner: waiting.Owner, WaitingOnly: true})
+	if err != nil || len(page.GetRecords()) != 0 {
+		t.Fatalf("stale waiting index after writes: %v %v", page, err)
+	}
+}
+
+func TestTaskApprovalWaitingIndexReopen(t *testing.T) {
+	s := taskStore(t)
+	task := pauseTask(t, s, createTask(t, s, ""))
+	// Simulate a database last written by a binary without the derived waiting index.
+	if err := s.store.loadDB().Update(func(tx *bolt.Tx) error { return tx.DeleteBucket([]byte(bucketWaitingTasks)) }); err != nil {
+		t.Fatal(err)
+	}
+	var snapshot bytes.Buffer
+	if err := s.store.WriteSnapshot(&snapshot); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenStore(s.store.path, s.store.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := reopened.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	api, err := NewTaskApprovalStore(s.raft, reopened)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := api.ListTaskApproval(t.Context(), &pb.ListTaskApprovalRequest{Owner: task.Owner, WaitingOnly: true})
+	if err != nil || len(page.GetRecords()) != 1 || page.Records[0].Id != task.Id {
+		t.Fatalf("rebuilt waiting index: %v %v", page, err)
+	}
+	if err := reopened.RestoreFromSnapshot(bytes.NewReader(snapshot.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	page, err = api.ListTaskApproval(t.Context(), &pb.ListTaskApprovalRequest{Owner: task.Owner, WaitingOnly: true})
+	if err != nil || len(page.GetRecords()) != 1 || page.Records[0].Id != task.Id {
+		t.Fatalf("restored waiting index: %v %v", page, err)
+	}
+}

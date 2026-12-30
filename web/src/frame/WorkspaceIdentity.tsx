@@ -78,6 +78,7 @@ export function AccountMenu({ name, demo, groups, team, onGroupChange, settled }
     </button>
     {open && <ul className="hb-account-menu" id={menuId}>
       {name && <li className="hb-account-name">{name}</li>}
+      <li><Link to="/approvals" onClick={close}><Icon name="inbox" size={16} /> Requests</Link></li>
       <li><Link to="/settings/delivery" onClick={close}><Icon name="settings" size={16} /> Settings</Link></li>
       <li><a href={HEARTH_GUIDE} target="_blank" rel="noopener noreferrer" onClick={close}><Icon name="question" size={16} /> Help<span className="sr-only"> (opens in a new tab)</span></a></li>
       <li className="hb-account-workshop"><WorkspaceIdentity groups={groups} team={team} onGroupChange={onGroupChange} /></li>

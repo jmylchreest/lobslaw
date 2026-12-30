@@ -31,7 +31,7 @@ type telegramTaskAPI struct {
 
 func (f *telegramTaskAPI) ListTaskApproval(_ context.Context, q *pb.ListTaskApprovalRequest) (*pb.ListTaskApprovalResponse, error) {
 	f.list = q
-	return &pb.ListTaskApprovalResponse{Records: []*pb.TaskApprovalRecord{f.task}, NextAfterId: "next-task"}, nil
+	return &pb.ListTaskApprovalResponse{Records: []*pb.TaskApprovalRecord{f.task}}, nil
 }
 
 func (f *telegramTaskAPI) GetTaskApproval(_ context.Context, q *pb.GetTaskApprovalRequest) (*pb.GetTaskApprovalResponse, error) {
@@ -266,7 +266,7 @@ func TestTelegramTaskCommandIsPrivateAndBounded(t *testing.T) {
 		}
 		req.Shared, req.Args = false, "previous-task"
 		got := h.commands.Dispatch(t.Context(), req)
-		if fake.list == nil || fake.list.Owner != "user:alice" || fake.list.AfterId != "previous-task" || fake.list.Limit != telegramTaskPageSize || !strings.Contains(got, "/tasks next-task") {
+		if fake.list == nil || fake.list.Owner != "user:alice" || fake.list.AfterId != "" || fake.list.Limit != types.MaxTaskApprovalListLimit || strings.Contains(got, "Next page") {
 			t.Fatalf("pagination: list=%v reply=%q", fake.list, got)
 		}
 	})

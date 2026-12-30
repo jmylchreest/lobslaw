@@ -41,10 +41,13 @@ export function needsReview(job: Pick<Job, "state" | "task">, approvals: readonl
 /** A hob's conversation, or Home while there is no lead. */
 export const chatPath = (bot?: string) => bot ? `/bots/${encodeURIComponent(bot)}` : "/";
 
-export function inboxSummary(state: Snapshot | undefined, team: string | undefined, bots: Bot[], approvals: TaskApproval[], sessions: Record<string, SessionActivity>) {
+export function inboxSummary(state: Snapshot | undefined, team: string | undefined, bots: Bot[], approvals: TaskApproval[], sessions: Record<string, SessionActivity>, roster: Bot[] = bots) {
   const entries = (state?.deliveries || []).filter(d => !team || d.team === team);
   const waiting = (state?.jobs || []).filter(j => needsReview(j, approvals) && (!team || j.team === team));
-  const requests = approvals.filter(a => awaitsReader(a) && bots.some(b => a.actor === `bot:${b.id}`));
+  // A hob in no team asks every team's reader.
+  const requests = approvals.filter(a => awaitsReader(a) && (!team
+    || bots.some(b => a.actor === `bot:${b.id}`)
+    || !roster.some(b => a.actor === `bot:${b.id}` && b.group_id)));
   const otherApprovals = requests.filter(a => !waiting.some(j => j.task === a.id));
   const prompts = bots.filter(b => sessions[b.id]?.ask);
   return { entries, waiting, requests, otherApprovals, prompts,

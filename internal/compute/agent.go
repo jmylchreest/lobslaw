@@ -1191,6 +1191,9 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	turnStart := currentTurnStart(messages)
 	review := startReviewContinuation(ctx, req.TurnID, messages[turnStart:])
 	usedRounds := resumedToolRounds(messages[turnStart:], resuming) + review.usedRounds()
+	if out, stop, err := a.finishFailedReplay(ctx, req, messages, resp, cp, resuming, usedRounds); stop {
+		return out, err
+	}
 	checkpoint := a.startTurnCheckpoint(messages[turnStart:], resp, attribution)
 	recovery := &turnRecovery{providers: make(map[string]*recoveryPlan)}
 	ctx = context.WithValue(ctx, recoveryKey{}, recovery)
@@ -1303,6 +1306,33 @@ func (a *Agent) runLoop(ctx context.Context, req ProcessMessageRequest, messages
 	})
 }
 
+// finishFailedReplay handles the case where a resumed turn has exhausted tool rounds
+// but still has failed tool calls. It stops immediately if budget is exceeded, otherwise
+// forces a summary reply. Returns (result, stop=true, err) when it handled the replay.
+func (a *Agent) finishFailedReplay(ctx context.Context, req ProcessMessageRequest, messages []Message, resp *ProcessMessageResponse, cp *durableCheckpoint, resuming bool, usedRounds int) (*ProcessMessageResponse, bool, error) {
+	if !resuming || usedRounds < a.cfg.MaxToolLoops || len(resp.ToolCalls) == 0 {
+		return nil, false, nil
+	}
+	failed := false
+	for _, inv := range resp.ToolCalls {
+		if inv.Error != "" || inv.ExitCode != 0 {
+			failed = true
+			break
+		}
+	}
+	if !failed {
+		return nil, false, nil
+	}
+	if dec := req.Budget.Check(); dec.Exceeded {
+		out, err := cp.budgetStop(resp, messages, dec.ExceededOn, req.Budget.State())
+		return out, true, err
+	}
+	out, err := cp.settleThen(resp, func() (*ProcessMessageResponse, error) {
+		return a.forceSummaryReply(ctx, req, messages, resp, "tool_loop_exhausted")
+	})
+	return out, true, err
+}
+
 func stampTurnMetadata(ctx context.Context, resp *ProcessMessageResponse) {
 	resp.RoutingFloor = turn.RoutingFloorFrom(ctx)
 	resp.WorkRestrictions = turn.RestrictionsFrom(ctx)
@@ -1395,8 +1425,18 @@ func (a *Agent) resumeToolCalls(ctx context.Context, req ProcessMessageRequest, 
 				recordCollectedCosts(req.Budget, costs)
 				resp.ToolCalls = append(resp.ToolCalls, inv)
 				if err != nil {
-					messages[idx] = toolResultForTurn(ctx, tc, inv)
-					return messages, fmt.Errorf("resume tool call %q: %w", inv.ToolName, err)
+					if _, failed := errors.AsType[*taskExecutionCheckError](err); failed {
+						return messages, err
+					}
+					if stopped := turnAbandoned(ctx); stopped != nil {
+						return messages, stopped
+					}
+					if stopped := checkTaskExecution(ctx); stopped != nil {
+						return messages, stopped
+					}
+					a.logToolFailure(req, tc.Name, "approved replay failed", -1, err.Error())
+					inv.Error = "approved tool call could not be replayed"
+					resp.ToolCalls[len(resp.ToolCalls)-1] = inv
 				}
 				attribution.noteTool(inv, time.Since(toolStart), toolStart)
 				if confirmation != nil {
@@ -1598,6 +1638,9 @@ func (a *Agent) forceSummaryReply(
 
 	chatResp, err := a.callLLM(ctx, forcedReq, forced)
 	if err != nil {
+		if _, failed := errors.AsType[*taskExecutionCheckError](err); failed {
+			return resp, err
+		}
 		if abandoned := turnAbandoned(ctx); abandoned != nil {
 			return resp, abandoned
 		}
@@ -2371,7 +2414,7 @@ func (a *Agent) runModelToolCall(ctx context.Context, req ProcessMessageRequest,
 
 func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest, tc ToolCall, prepared *PreparedToolCall, reply catalogReply) (ToolInvocation, *pendingConfirmation, error) {
 	if err := checkTaskExecution(ctx); err != nil {
-		return ToolInvocation{}, nil, err
+		return ToolInvocation{}, nil, &taskExecutionCheckError{err}
 	}
 	if reply == (catalogReply{}) && prepared != nil && (prepared.CallID != tc.ID || prepared.ToolName != tc.Name || prepared.TurnID != req.TurnID || prepared.OriginalArguments != tc.Arguments) {
 		return ToolInvocation{}, nil, fmt.Errorf("prepared tool call does not match the pending call")
