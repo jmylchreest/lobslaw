@@ -537,6 +537,11 @@ try {
   assert.equal(await notFound.getByRole("link", { name: "Go home", exact: true }).getAttribute("href"), "/");
   assert.equal(await notFound.getByRole("link", { name: "Look in Files", exact: true }).getAttribute("href"), "/artifacts");
   await assertHobAccessibility(page);
+  // This page has no search bar, so its shortcut must not open one on the next page.
+  await page.keyboard.press("Control+k");
+  await notFound.getByRole("link", { name: "Look in Files", exact: true }).click();
+  await page.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0, "a shortcut pressed on the last page opened search");
   await page.goto(origin + "/settings");
   await page.waitForURL(origin + "/settings/delivery");
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
@@ -1695,7 +1700,9 @@ try {
     const box = await again.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= width, `Try now is off the side at ${width}px`);
     await page.unroute("**/v1/capabilities");
-    await again.click();
+    // Coming back online tries again without a press.
+    if (width === 390) await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    else await again.click();
     await page.locator(".hb-tabs, .hb-tabbar").first().waitFor();
     await startContext.close();
   }
@@ -2377,6 +2384,18 @@ try {
   rereadFails = false;
   held = Promise.resolve();
   otherTasks.length = 0;
+  // The Today sheet stays open under the drawer, so focus stays in the sheet.
+  await approvalsPage.setViewportSize({ width: 1024, height: 950 });
+  pipTask = drawerTask;
+  await approvalsPage.reload();
+  await approvalsPage.getByRole("button", { name: "Today", exact: true }).click();
+  const todaySheet = approvalsPage.getByRole("dialog", { name: "Today", exact: true });
+  await todaySheet.getByRole("listitem").filter({ hasText: "Pip needs your approval" }).getByRole("button", { name: "Review", exact: true }).click();
+  await drawer.getByRole("button", { name: "Approve once", exact: true }).click();
+  await drawer.waitFor({ state: "detached" });
+  await todaySheet.getByText("Nothing needs you.", { exact: true }).waitFor();
+  await expect(todaySheet.getByRole("heading", { name: "Today", exact: true }), "answering from the Today sheet dropped focus").toBeFocused();
+  await approvalsPage.setViewportSize({ width: 1440, height: 950 });
   // A budget extension ends on number fields and a disabled Extend button; Tab still goes round inside.
   pipTask = { ...drawerTask, operation: { ...drawerTask.operation, requiresBudgetExtension: true } };
   await approvalsPage.reload();

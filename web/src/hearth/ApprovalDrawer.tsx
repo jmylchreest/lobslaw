@@ -62,7 +62,15 @@ function focusQuestion(before: Set<string>, onThread: () => boolean, deadline = 
   });
 }
 
-/** Where focus goes when the control that had it was answered away: the next request on the same surface, else the Today heading, else the page. */
+/** Focuses the next request on the same surface, else the Today heading, else the page. */
+function focusNext(surface: Element | null) {
+  const next = surface?.querySelector<HTMLElement>(".hb-request-actions :is(button, a[href]):not(:disabled)")
+    ?? document.querySelector<HTMLElement>(".hb-today-head h2")
+    ?? document.getElementById("hearth-main");
+  next?.focus();
+}
+
+/** Moves focus on once the control that had it was answered away. */
 function focusAfterAnswer(from: HTMLElement, surface: Element | null, deadline = Date.now() + FOCUS_WAIT_MS) {
   // Someone who has moved on keeps their place.
   if (document.activeElement && document.activeElement !== document.body && document.activeElement !== from) return;
@@ -70,10 +78,7 @@ function focusAfterAnswer(from: HTMLElement, surface: Element | null, deadline =
     if (Date.now() < deadline) requestAnimationFrame(() => focusAfterAnswer(from, surface, deadline));
     return;
   }
-  const next = surface?.querySelector<HTMLElement>(".hb-request-actions :is(button, a[href]):not(:disabled)")
-    ?? document.querySelector<HTMLElement>(".hb-today-head h2")
-    ?? document.getElementById("hearth-main");
-  next?.focus();
+  focusNext(surface);
 }
 
 /** Moves focus on if the control it was handed back to goes away before the reader leaves it. */
@@ -134,8 +139,12 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
   const opener = request?.opener;
   const close = (answered: boolean) => {
     setRequest(undefined);
+    const main = document.getElementById("hearth-main");
     // An answered request takes its button with it, so focus the page.
-    if (answered || !opener?.isConnected) return document.getElementById("hearth-main")?.focus();
+    if (answered || !opener?.isConnected) main?.focus();
+    // It takes focus unless the Today sheet is still open under the drawer.
+    if (main && document.activeElement === main) return;
+    if (!opener?.isConnected) return focusNext(null);
     opener.focus();
     keepPlace(opener);
   };

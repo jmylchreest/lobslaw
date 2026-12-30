@@ -28,7 +28,13 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
   // Schedules has its own pause note.
   const onSchedules = !!useMatch({ path: "/schedules", end: true });
   const [commandOpen, setCommandOpen] = useState(false);
+  const onBoard = !!useMatch({ path: "/board", end: true });
+  const location = useLocation();
+  const match = matchPage(pages, location);
+  const page = match?.page;
+  const searchable = !page?.bare;
   useEffect(() => {
+    if (!searchable) return;
     const open = (event: KeyboardEvent) => {
       if (!isCommandShortcut(event)) return;
       event.preventDefault();
@@ -36,11 +42,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
     };
     document.addEventListener("keydown", open);
     return () => document.removeEventListener("keydown", open);
-  }, []);
-  const onBoard = !!useMatch({ path: "/board", end: true });
-  const location = useLocation();
-  const match = matchPage(pages, location);
-  const page = match?.page;
+  }, [searchable]);
   const { botId, threadId } = match?.params ?? {};
   const chat = page?.layout === "chat";
   const home = chat && !botId && !threadId;
