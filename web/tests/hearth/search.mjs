@@ -69,7 +69,7 @@ await workshop(async ({ browser, origin }) => {
     const turns = [];
     commandPage.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/v1/chat-turns") turns.push(request.url()); });
     await commandPage.goto(origin + "/schedules");
-    await commandPage.getByRole("heading", { name: "A rhythm for your Hobs.", level: 1, exact: true }).waitFor();
+    await commandPage.getByRole("heading", { name: "The week ahead", level: 1, exact: true }).waitFor();
     await commandPage.keyboard.press("ControlOrMeta+k");
     await query.fill("what changed overnight?");
     await commandPage.keyboard.press("End");

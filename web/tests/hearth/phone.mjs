@@ -160,7 +160,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     assert.ok(recordBox.x + recordBox.width <= 390, "Work record overflowed the phone");
     await assertTapArea("Work record", workRecord);
     // The bottom bar reaches Inbox and Schedules; More reaches Team, Files, All jobs, Settings and Search.
-    for (const [tab, path, heading] of [["Inbox", "/inbox", "Inbox"], ["Schedules", "/schedules", "A rhythm for your Hobs."]]) {
+    for (const [tab, path, heading] of [["Inbox", "/inbox", "Inbox"], ["Schedules", "/schedules", "Schedules"]]) {
       await sections.getByRole("link", { name: tab, exact: true }).click();
       await phonePage.waitForURL(origin + path);
       await phonePage.getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
