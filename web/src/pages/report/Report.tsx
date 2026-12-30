@@ -8,6 +8,7 @@ import { useDesk } from "../../frame/DeskProvider";
 import { date, reportChatPath } from "../../hearth/model";
 import { botName, clock } from "../../hearth/presentation";
 import { readReportSections } from "../../hearth/ReportReading";
+import { moveFocus } from "../../lib/focus";
 import { ReaderPage } from "../../templates/reader-page";
 import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";
@@ -19,8 +20,13 @@ import { useReportUpdates } from "./useReportUpdates";
 const files = { to: "/artifacts", label: "All files" };
 const written = (value: string) => new Date(value).toDateString() === new Date().toDateString() ? `today at ${clock(Date.parse(value))}` : date(value);
 
+/** Keyed, so nothing typed or open carries over to another report. */
 export function Report() {
   const { artifactId = "" } = useParams();
+  return <ReportView key={artifactId} artifactId={artifactId} />;
+}
+
+export function ReportView({ artifactId }: { artifactId: string }) {
   const { state, bots, setMessage } = useDesk();
   const [params, setParams] = useSearchParams();
   const a = state.artifacts?.find(x => x.id === artifactId);
@@ -68,8 +74,12 @@ export function Report() {
     shareButton.current?.focus();
   }
 
-  const keep = !kept && <Button tone="primary" icon="check" disabled={updates.updating || updates.sharing || updates.followingUp}
-    onClick={() => updates.keep(() => (picker.current ?? closeButton.current)?.focus())}>{compare ? `Keep version ${version.number}` : "Keep it"}</Button>;
+  function keepVersion() {
+    const from = document.activeElement;
+    updates.keep(() => moveFocus(from, picker.current ?? closeButton.current));
+  }
+
+  const keep = !kept && <Button tone="primary" icon="check" disabled={updates.updating || updates.sharing || updates.followingUp} onClick={keepVersion}>{compare ? `Keep version ${version.number}` : "Keep it"}</Button>;
 
   if (compare) return <ReaderPage title={a.title} intro={job && `You asked: “${job.outcome}”`} wide
     start={<Button ref={closeButton} icon="back" onClick={() => compareVersions(false)}>Close comparison</Button>}

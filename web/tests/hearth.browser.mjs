@@ -916,6 +916,20 @@ try {
   await switchAccount("Use sample owner");
   await page.goto(origin+path);
   await button("Share").click();
+  // A slow answer leaves focus with someone typing.
+  await page.getByLabel(/^Their Hob account/).fill("amira");
+  await button("Give access").click();
+  const amira = page.getByRole("list", { name: "People with access" }).getByRole("listitem").filter({ hasText: "amira" });
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const changes = url => url.pathname === `/v1/hearth${path}`;
+  await page.route(changes, async route => { await held; await route.continue(); });
+  await amira.getByRole("button", { name: "Stop sharing", exact: true }).click();
+  await page.getByLabel(/^Their Hob account/).fill("someone else");
+  release();
+  await expect(amira).toHaveCount(0);
+  await expect(page.getByLabel(/^Their Hob account/), "a slow answer pulled focus from the account field").toBeFocused();
+  await page.unroute(changes);
   const revocation = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === `/v1/hearth${path}` && r.request().postDataJSON()?.action === "revoke");
   await button("Stop sharing").click();
   assert.ok((await revocation).ok(), "revoking the share failed");

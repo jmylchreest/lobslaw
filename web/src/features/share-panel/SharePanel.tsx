@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ComponentProps } from "react";
 import { SubmitButton } from "../../components/ui";
+import { moveFocus } from "../../lib/focus";
 import { Button } from "../../ui/button";
 import "./share-panel.css";
 
@@ -29,6 +30,11 @@ export function SharePanel({ id, version, kept, demo, shares, link, account, onA
   useEffect(() => heading.current?.focus(), []);
   const people = Object.entries(shares);
 
+  function stop(who: string) {
+    const from = document.activeElement;
+    onStop(who, () => moveFocus(from, heading.current));
+  }
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(link);
@@ -57,7 +63,7 @@ export function SharePanel({ id, version, kept, demo, shares, link, account, onA
       <ul className="hb-share-people" aria-label="People with access">
         {people.map(([who, shared], i) => <li key={who}>
           <span><strong id={`${ids}who${i}`}>{who.replace(/^user:/, "")}</strong> <small>Version {shared}</small></span>
-          <Button describedBy={`${ids}who${i}`} onClick={() => onStop(who, () => heading.current?.focus())}>Stop sharing</Button>
+          <Button describedBy={`${ids}who${i}`} onClick={() => stop(who)}>Stop sharing</Button>
         </li>)}
       </ul>
       <div className="hb-share-link">
