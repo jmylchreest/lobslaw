@@ -866,8 +866,16 @@ try {
   await page.waitForURL(url => url.pathname === "/inbox");
   await link("Files").click();
   await page.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();
+  // Archiving hides the report from All and Unread, but keeps it.
+  const shelved = page.getByRole("main").getByRole("link", { name: /What people keep asking us/ });
+  const show = page.getByRole("group", { name: "Show", exact: true });
+  await expect(shelved).toHaveCount(0);
+  await show.getByRole("button", { name: /^Unread/ }).click();
+  await page.waitForURL(url => url.searchParams.get("show") === "unread");
+  await expect(shelved).toHaveCount(0);
+  await show.getByRole("button", { name: "Archived", exact: true }).click();
   await page.getByLabel("Search files").fill("What people keep");
-  await page.getByRole("main").getByRole("link", { name: /What people keep asking us/ }).click();
+  await shelved.click();
   const path = new URL(page.url()).pathname;
   assert.equal(await page.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link", { name: "Files", exact: true }).getAttribute("href"), "/artifacts");
   await page.getByLabel("What would you like changed or reviewed?").fill("Add a named next step");

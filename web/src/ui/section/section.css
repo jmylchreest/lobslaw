@@ -1,0 +1,2 @@
+.hb-section { display: grid; gap: 12px; }
+.hb .hb-section > h2 { margin: 0; font-size: var(--hb-heading-card); }

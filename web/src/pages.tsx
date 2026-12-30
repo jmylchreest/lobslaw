@@ -5,12 +5,13 @@ import { Conversation, HobProfile, Inbox, JobDetail, LegacyAssignment, NotFound 
 import { Board } from "./hearth/Board";
 import { GiveJob, MonitorForm, Schedules, Settings } from "./hearth/forms";
 import { AllJobs, JobThreadView } from "./hearth/JobThread";
-import { ArtifactView, Library, Shared } from "./hearth/library";
+import { ArtifactView, Shared } from "./hearth/library";
 import { BOARD_PATH } from "./hearth/phone";
 import { Team } from "./hearth/Team";
 import { SystemSettings } from "./hearth/SystemSettings";
 import { usePhoneLayout } from "./hearth/WorkspaceHeader";
 import { LearnedReviews } from "./routes/LearnedReviews";
+import { Files } from "./pages/files/Files";
 import { NewBot } from "./routes/NewBot";
 import { TaskApprovals } from "./routes/TaskApprovals";
 
@@ -37,7 +38,7 @@ export const pages: readonly Page[] = [
   { path: BOARD_PATH, title: "Board", element: <BoardPage />, menu: { icon: "board", label: "Board", tab: 2 } },
   { path: "/inbox", title: "Inbox", element: <Inbox />, menu: { icon: "inbox", label: "Inbox", tab: 3 } },
   { path: "/hobs", title: "Team", element: <Team />, menu: { icon: "hobs", label: "Team", tab: 6 } },
-  { path: "/artifacts", title: "Files", element: <Library />, menu: { icon: "files", label: "Files", tab: 5 } },
+  { path: "/artifacts", title: "Files", element: <Files />, menu: { icon: "files", label: "Files", tab: 5 } },
   { path: "/schedules", title: "Schedules", element: <Schedules />, menu: { icon: "clock", label: "Schedules", tab: 4 } },
   { path: "/threads", title: "Jobs", element: <AllJobs />, layout: "jobs", menu: { icon: "chat", label: "All jobs", search: false } },
   { path: "/settings/delivery", title: "Settings", element: <Settings />, menu: { icon: "settings", label: "Settings" } },

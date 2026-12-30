@@ -136,6 +136,14 @@ describe("Hob contrast", () => {
         expect(declaration(".hb-live-job-segments i[data-status=working]", "background", todayCss)).toMatch(/^repeating-linear-gradient\(90deg, var\(--hb-moss-ring\) 0 6px, transparent 6px 9px\)$/);
         expect(contrast(hb("moss-ring"), hb("card"), values), "running stripe on the card").toBeGreaterThanOrEqual(3);
       });
+      it("keeps file cards readable on every tint", () => {
+        for (const tint of ["green", "peach", "blue"]) {
+          expect(contrast(hb(`tint-${tint}-ink`), hb(`tint-${tint}`), values), tint).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const text of ["ink", "muted"]) {
+          expect(contrast(hb(text), hb("file-body"), values), `${text} on the card body`).toBeGreaterThanOrEqual(4.5);
+        }
+      });
       it("keeps focus rings, control boundaries, status rings and progress above 3:1", () => {
         for (const surface of surfaces) {
           expect(contrast(hb("control"), surface, values), `control on ${surface}`).toBeGreaterThanOrEqual(3);

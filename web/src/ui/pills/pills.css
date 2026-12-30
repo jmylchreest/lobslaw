@@ -1,0 +1,9 @@
+/* Padding keeps the focus ring inside the scroller. */
+.hb-pills { display: flex; gap: 10px; max-width: 100%; margin: -4px; padding: 4px; overflow-x: auto; }
+.hb .hb-pills button {
+  flex: none; min-height: 44px; padding: 0 18px; border: 1px solid transparent; border-radius: var(--hb-radius-pill);
+  background: var(--hb-tonal); color: var(--hb-ink); font: 600 var(--hb-text-control)/1.3 var(--hb-sans); white-space: nowrap;
+}
+.hb .hb-pills button:hover { background: var(--hb-tonal-hover); }
+.hb .hb-pills button[aria-pressed="true"] { background: var(--hb-button); color: var(--primary-ink); }
+@media (forced-colors: active) { .hb .hb-pills button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
