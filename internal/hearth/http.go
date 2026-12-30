@@ -565,7 +565,7 @@ func (s *Service) changeArtifact(r *http.Request, owner, id string, in artifactA
 			}
 			producer := w.Jobs[v.Job]
 			localOnly := v.LocalOnly || (producer != nil && producer.IsLocalOnly())
-			j := Job{ID: newID(), Created: time.Now().UTC(), State: "queued", Origin: in.Action + ":" + id, Exposed: true, Title: a.Title, Outcome: in.Text, Bot: b, Team: a.Team, Context: trimBytes(v.Text, 20000), LocalOnly: localOnly}
+			j := Job{ID: newID(), Created: time.Now().UTC(), State: "queued", Origin: in.Action + ":" + id, Title: a.Title, Outcome: in.Text, Bot: b, Team: a.Team, Context: trimBytes(v.Text, 20000), LocalOnly: localOnly}
 			for _, f := range v.Files {
 				if f.Format == "pdf" || f.Format == "csv" || f.Format == "md" {
 					j.Formats = append(j.Formats, f.Format)

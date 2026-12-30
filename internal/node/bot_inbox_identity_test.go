@@ -139,15 +139,15 @@ func TestHearthJobExposed(t *testing.T) {
 		job  hearth.Job
 		want bool
 	}{
-		{hearth.Job{}, false},
-		{hearth.Job{Origin: "schedule:abc"}, false},
-		{hearth.Job{Origin: "schedule:abc", Context: "pasted"}, true},
+		{hearth.Job{}, true},
+		{hearth.Job{OwnerWritten: true}, false},
+		{hearth.Job{Origin: "schedule:abc", OwnerWritten: true}, false},
+		{hearth.Job{Origin: "schedule:abc", OwnerWritten: true, Context: "pasted"}, true},
 		{hearth.Job{Context: "pasted"}, true},
 		{hearth.Job{Origin: "monitor:abc"}, true},
 		{hearth.Job{Origin: "revise:abc"}, true},
 		{hearth.Job{Origin: "handoff:abc"}, true},
-		{hearth.Job{Origin: "retry:abc"}, false},
-		{hearth.Job{Origin: "retry:abc", Exposed: true}, true},
+		{hearth.Job{Origin: "retry:abc"}, true},
 	} {
 		if got := hearthJobExposed(tc.job); got != tc.want {
 			t.Errorf("hearthJobExposed(origin %q, context %q) = %v, want %v", tc.job.Origin, tc.job.Context, got, tc.want)

@@ -322,12 +322,11 @@ func (n *Node) registerHearthProgress(h *hearth.Service) error {
 	return n.toolRegistry.Register(&types.ToolDef{Name: hearthProgressTool, Path: compute.BuiltinScheme + hearthProgressTool, RiskTier: types.RiskReversible, Description: "Show the owner what you are working on during a Hob job; it appears live on the job card. Call it when you start a new step, not for every action. Only your latest step is kept. Skip it for short replies.", ParametersSchema: schema})
 }
 
-// hearthJobExposed reports work carrying text the owner did not write; the prefixes cover jobs saved before Exposed.
+// hearthJobExposed reports work carrying text the owner did not write.
+// Owner-written jobs (console create, schedule) are private; everything else
+// — monitor, revise, handoff, retry of legacy jobs, and any job with attached
+// Context — is shared and exposed. Legacy jobs without the OwnerWritten flag
+// fail closed to shared.
 func hearthJobExposed(j hearth.Job) bool {
-	for _, p := range []string{"monitor:", "revise:", "handoff:"} {
-		if strings.HasPrefix(j.Origin, p) {
-			return true
-		}
-	}
-	return j.Exposed || j.Context != ""
+	return !j.OwnerWritten || j.Context != ""
 }
