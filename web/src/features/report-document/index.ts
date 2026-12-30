@@ -1,1 +1,1 @@
-export { ReportCompare, ReportDocument, ReportVersion, WorkRecord } from "./ReportDocument";
+export { ClearedEntry, ReportCompare, ReportDocument, ReportVersion, WorkRecord } from "./ReportDocument";

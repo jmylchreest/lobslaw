@@ -45,6 +45,13 @@ it("draws one template at every address built from pages/", () => {
   }
 });
 
+it("says why a report whose Inbox entry was cleared cannot be restored", () => {
+  const artifacts = [{ id: "sample", title: "Sample report", bot: "pip", team: "ours", versions: [{ number: 1, text: "Ready", date: "2026-12-30T09:00:00Z", job: "", files: [] }] }];
+  const entry = { id: "sample", kind: "result", text: "", artifact: "sample", title: "Sample report", bot: "pip", team: "ours", date: "2026-12-30T09:00:00Z", read: true, archived: true };
+  expect(render("/artifacts/sample", { ...state, artifacts })).toContain("stays under Archived");
+  expect(render("/artifacts/sample", { ...state, artifacts, deliveries: [entry] })).not.toContain("stays under Archived");
+});
+
 it("notices a template hidden inside another component", () => {
   const Hidden = () => <PanelPage title="Second">b</PanelPage>;
   const twice: Page = { ...sample, element: <PanelPage title="First"><Hidden /></PanelPage> };

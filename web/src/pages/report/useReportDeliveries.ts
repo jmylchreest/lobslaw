@@ -4,7 +4,7 @@ import type { Delivery } from "../../hearth/model";
 import { deliveryUpdate } from "../../hearth/presentation";
 import type { MenuItem } from "../../ui/menu";
 
-/** Marks a report read when opened, and offers the Inbox's actions. */
+/** Marks a report read when opened, and offers the Inbox's actions while its entry lasts. */
 export function useReportDeliveries(artifact: string | undefined) {
   const { state, mutate, setMessage } = useDesk();
   const [updating, startUpdate] = useTransition();
@@ -38,5 +38,5 @@ export function useReportDeliveries(artifact: string | undefined) {
     { label: archived ? "Restore" : "Archive", icon: archived ? "restore" : "archive", disabled: updating,
       onSelect: () => set("archived", !archived, archived ? "Restored to Files." : "Archived. It is under Archived in Files.") },
   ];
-  return items;
+  return { items, cleared: !!artifact && !deliveries.length };
 }

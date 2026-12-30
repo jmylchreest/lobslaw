@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { ChangeRequest, focusChangeRequest } from "../../features/change-request";
 import { DownloadButton } from "../../features/download-button";
-import { ReportCompare, ReportDocument, ReportVersion, WorkRecord } from "../../features/report-document";
+import { ClearedEntry, ReportCompare, ReportDocument, ReportVersion, WorkRecord } from "../../features/report-document";
 import { SharePanel } from "../../features/share-panel";
 import { useDesk } from "../../frame/DeskProvider";
 import { date, reportChatPath } from "../../hearth/model";
@@ -32,7 +32,7 @@ export function ReportView({ artifactId }: { artifactId: string }) {
   const a = state.artifacts?.find(x => x.id === artifactId);
   const version = a?.versions.find(x => x.number === Number(params.get("version"))) || a?.versions.at(-1);
   const updates = useReportUpdates(a, version);
-  const deliveryItems = useReportDeliveries(a?.id);
+  const delivery = useReportDeliveries(a?.id);
   const [revisions, setRevisions] = useState(false);
   const section = params.get("section");
   const shareButton = useRef<HTMLButtonElement>(null);
@@ -99,7 +99,7 @@ export function ReportView({ artifactId }: { artifactId: string }) {
       <DownloadButton artifact={a.id} version={version.number} files={version.files} />
       <Button ref={shareButton} tone={sharing ? "primary" : ""} icon="share" expanded={sharing} controls={sharing ? "hb-share" : undefined}
         onClick={() => sharing ? closeSharing() : setParam("section", "share", true)}>Share</Button>
-      <Menu label="More actions" icon="more" iconOnly items={[{ label: "Ask for changes", icon: "chat", onSelect: focusChangeRequest }, ...deliveryItems]} />
+      <Menu label="More actions" icon="more" iconOnly items={[{ label: "Ask for changes", icon: "chat", onSelect: focusChangeRequest }, ...delivery.items]} />
     </>}
     bar={<>
       {bots.some(b => b.id === a.bot) && <ButtonLink to={reportChatPath(a, version.number)} icon="chat">Ask {name}</ButtonLink>}
@@ -112,6 +112,7 @@ export function ReportView({ artifactId }: { artifactId: string }) {
       onStop={updates.revoke} onAnnounce={setMessage} onClose={closeSharing} />}>
     <ReportDocument key={version.number} text={version.text} demo={state.demo} />
     {job && <WorkRecord job={job} />}
+    {delivery.cleared && <ClearedEntry />}
     <ChangeRequest hob={name} others={bots.filter(b => b.enabled && b.id !== a.bot).map(b => ({ id: b.id, name: b.display_name || b.id }))}
       text={updates.text} onText={updates.setText} target={updates.target} onTarget={updates.setTarget}
       action={updates.followUp} onSubmit={updates.beginSubmit} busy={updates.followingUp} disabled={updates.updating || updates.sharing} />
