@@ -62,5 +62,5 @@ export const pages: readonly Page[] = [
   { path: "/jobs/new", element: <LegacyAssignment /> },
   { path: "/settings", element: <Navigate to="/settings/delivery" replace /> },
 
-  { path: "*", element: <NotFound /> },
+  { path: "*", element: <NotFound />, bare: true },
 ];

@@ -37,7 +37,7 @@ it("draws a page added to the list at its address, titled and lit in the header"
   expect(html).toContain("<h1>Sample page body</h1>");
   expect(html).toContain("<title>Sample page · Hob</title>");
   const tabs = html.match(/<nav class="hb-tabs" aria-label="Sections">(.*?)<\/nav>/s)![1];
-  expect(tabs).toMatch(/<a [^>]*aria-current="page"[^>]*href="\/sample-page"[^>]*><span>Sample page<\/span><\/a>/);
+  expect(tabs).toMatch(/<a [^>]*aria-current="page"[^>]*href="\/sample-page"[^>]*><svg.*?<\/svg><span>Sample page<\/span><\/a>/);
 });
 
 it("puts it under More on a phone, past the four tabs the bar holds", () => {

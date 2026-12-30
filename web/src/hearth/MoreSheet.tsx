@@ -12,7 +12,6 @@ export function MoreTab({ name, demo, places, page, onSearch }: Props) {
   const elsewhere = places.some(place => place.path === litPath(page));
   return <>
     <button type="button" className={elsewhere ? "active" : undefined} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-      <Icon name="more" />
       <span>More</span>
     </button>
     {open && <MoreSheet name={name} demo={demo} places={places} page={page} onClose={() => setOpen(false)} onSearch={onSearch} />}
@@ -37,7 +36,10 @@ export function MoreSheet({ name, demo, places, page, onClose, onSearch }: Props
   };
   return <dialog ref={dialog} className="hb-more-sheet" aria-labelledby={heading} onClose={onClose}
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
-    <h2 id={heading} className="sr-only">More</h2>
+    <div className="hb-more-head">
+      <h2 id={heading}>More</h2>
+      <button type="button" className="hb-icon-btn hb-more-close" aria-label="Close" onClick={close}><Icon name="close" size={20} /></button>
+    </div>
     <ul>
       {places.map(({ path, menu: { icon, label } }) => <li key={path}>
         <Link to={path} className={path === current ? "active" : ""} aria-current={path === current ? "page" : undefined} onClick={close}>
@@ -59,6 +61,5 @@ export function MoreSheet({ name, demo, places, page, onClose, onSearch }: Props
       </li>
     </ul>
     {(name || demo) && <p className="hb-more-who">{demo ? "Sample workshop" : `Signed in as ${name}`}</p>}
-    <button type="button" className="hb-btn hb-more-close" onClick={close}>Close</button>
   </dialog>;
 }

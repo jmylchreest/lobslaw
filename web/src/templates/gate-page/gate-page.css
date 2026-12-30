@@ -1,0 +1,40 @@
+.hb-gate { display: grid; align-items: center; min-height: 100dvh; box-sizing: border-box; padding: 24px max(24px, 7vw); }
+.hb-gate:focus { outline: none; }
+.hb-gate-card {
+  display: grid; gap: 14px; justify-items: start; box-sizing: border-box; width: min(100%, 420px); padding: 34px;
+  border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-float);
+}
+.hb-gate-card .hb-wordmark img { width: 150px; height: auto; }
+.hb .hb-gate-card h1 { font-size: 40px; letter-spacing: -.035em; }
+.hb-gate-card p { margin: 0; color: var(--hb-muted); }
+.hb .hb-gate-card p a { color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }
+.hb-gate-card code { color: var(--hb-ink); font: 600 .9em var(--hb-mono); overflow-wrap: anywhere; }
+.hb-gate-card .hb-btn.wide { width: 100%; }
+.hb-gate-links { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.hb .hb-gate-links :is(a, button) {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none;
+  color: var(--hb-ink); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+
+.hb-sign-in { display: grid; gap: 12px; width: 100%; }
+.hb-sign-in label { color: var(--hb-ink); font-weight: 600; }
+.hb .hb-sign-in :is(input, textarea) {
+  box-sizing: border-box; width: 100%; padding: 12px 16px; border: 1.5px solid var(--hb-control); border-radius: var(--hb-radius);
+  background: var(--hb-deep); color: var(--hb-ink); font: var(--hb-text-input)/1.5 var(--hb-sans);
+}
+.hb .hb-sign-in input { min-height: 60px; font-size: 24px; font-weight: 600; letter-spacing: .03em; text-align: center; }
+.hb .hb-sign-in textarea { font: 14px/1.5 var(--hb-mono); }
+.hb .hb-sign-in [aria-invalid="true"] { border-color: var(--hb-danger); }
+
+.hb-opening { box-sizing: border-box; min-height: 100dvh; padding: 18vh max(24px, 7vw) 0; color: var(--sky-ink); }
+.hb-opening:focus { outline: none; }
+.hb-opening p { margin: 12px 0 0; font-size: 20px; font-weight: 500; }
+.hb-opening .hb-opening-title { margin: 0; font: 600 40px/1.12 var(--hb-display); letter-spacing: -.035em; }
+
+@media (max-width: 900px) {
+  .hb-gate { align-items: end; justify-items: center; padding: 14px; }
+  .hb-gate-card { width: min(100%, 460px); padding: 24px 22px; }
+  .hb .hb-sign-in input { padding-inline: 8px; font-size: clamp(17px, 5vw, 24px); }
+  /* The house moves up to clear the card. */
+  .hb:has(.hb-gate) .hb-scenery { --scene-lift: 40vh; }
+}

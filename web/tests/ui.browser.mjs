@@ -58,22 +58,20 @@ try {
   await code.waitFor();
   assert.equal(await page.evaluate(() => window.isSecureContext), true);
   assert.equal(await page.getByRole("button", { name: "Install Hob" }).count(), 0, "install control appeared on login");
-  await page.getByRole("heading", { name: "Sign in to Hob", exact: true }).waitFor();
-  assert.equal(await page.getByText("Your team of helpers, on your own server.", { exact: true }).isVisible(), true);
-  assert.equal(await page.locator(".login-help li").count(), 2);
-  assert.equal(await page.locator(".login-help code").innerText(), "lobslaw login");
-  assert.equal(await page.getByRole("link", { name: "Don’t have a login token yet?" }).getAttribute("href"), "https://github.com/jmylchreest/lobslaw/blob/main/docs/user/CHANNELS.md#browser-console");
+  await page.getByRole("heading", { name: "Come on in", exact: true }).waitFor();
+  assert.equal(await page.getByText("Give a job to an AI team on your own server. It asks before it acts.").isVisible(), true);
+  assert.equal(await page.getByRole("link", { name: "Get a login token", exact: true }).getAttribute("href"), "https://github.com/jmylchreest/lobslaw/blob/main/docs/user/getting-started/sign-in.md");
 
   await code.fill("123");
-  assert.equal(await page.getByRole("button", { name: "Sign in with code" }).isDisabled(), true);
+  assert.equal(await page.getByRole("button", { name: "Sign in", exact: true }).isDisabled(), true);
   await code.press("Enter");
   assert.equal(submissions.length, 0, "incomplete code was submitted");
   await code.fill("1234 5678 9012 3456");
   await code.press("Enter");
-  await page.waitForFunction(() => document.querySelector(".login-form")?.getAttribute("aria-busy") === "true");
+  await page.waitForFunction(() => document.querySelector(".hb-sign-in")?.getAttribute("aria-busy") === "true");
   await page.getByRole("button", { name: "Signing in…", exact: true }).waitFor();
   // Repeated submit events must not exchange the same one-time code twice.
-  await page.locator(".login-form").evaluate((form) => {
+  await page.locator(".hb-sign-in").first().evaluate((form) => {
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   });
@@ -117,9 +115,9 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event("lobslaw:unauthorized")));
   await code.waitFor();
   await page.getByRole("heading", { name: "Welcome back", exact: true }).waitFor();
-  const tokenToggle = page.getByRole("button", { name: "Sign in with a token (advanced)", exact: true });
+  const tokenToggle = page.getByRole("button", { name: "Sign in with a token", exact: true });
   await tokenToggle.click();
-  const token = page.getByLabel("Token", { exact: true });
+  const token = page.getByLabel("Login token", { exact: true });
   assert.equal(await token.evaluate((input) => input === document.activeElement), true);
   await token.press("Escape");
   assert.equal(await token.count(), 0);
@@ -132,11 +130,11 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `login overflow at ${width}px`);
   }
   await page.emulateMedia({ reducedMotion: "reduce" });
-  assert.ok(await page.locator(".login-card").evaluate((card) => parseFloat(getComputedStyle(card).animationDuration) < 0.001), "reduced-motion preference ignored");
+  assert.equal(await page.locator(".hb-scenery").evaluate(scenery => scenery.getAnimations({ subtree: true }).length), 0, "reduced-motion preference ignored");
   // A rejected token says so, rather than that the person was signed out.
   rejectCode = true;
   await page.getByRole("button", { name: "Sign in with token", exact: true }).click();
-  await page.locator(".login-error").getByText("That token wasn’t accepted. Check it’s complete and hasn’t expired.", { exact: true }).waitFor();
+  await page.locator("#token-error").getByText("That token wasn’t accepted. Check it’s complete and hasn’t expired.", { exact: true }).waitFor();
   assert.equal(await page.getByText(/signed out/i).count(), 0, "a rejected token said the person was signed out");
   rejectCode = false;
   await page.getByRole("button", { name: "Sign in with token", exact: true }).click();

@@ -21,6 +21,8 @@ export interface Page {
   layout?: "chat" | "jobs";
   /** Hides the header on phones. */
   detail?: true;
+  /** No menu or header. */
+  bare?: true;
 }
 
 export type MenuPage = Page & { menu: NonNullable<Page["menu"]> };

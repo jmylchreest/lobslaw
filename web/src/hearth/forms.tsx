@@ -17,6 +17,7 @@ import { Icon } from "./Icon";
 import { GitHubPanel } from "./GitHubPanel";
 import { browserTimeZone, isTimeZone, timeZoneOrBrowser } from "./timezone";
 import { cadenceOptions, deliveryFormats, ONCE_MAX_DAYS, routineFrequency, runLabel, scheduleRequest, scheduleSentence, scheduleSuggestions, scheduleZone, timingProblem, weekdays, zoneDate, zoneOptions, type ScheduleTimingForm } from "./schedule";
+import { useScenerySettings } from "../features/scenery";
 import { themePreferences, useHearthTheme, type ThemePreference } from "./hearthTheme";
 
 const themeLabels: Record<ThemePreference, string> = { system: "System", light: "Light", dark: "Dark" };
@@ -968,7 +969,7 @@ const defaultQuietHours = { quietStart: "22:00", quietEnd: "07:00" };
 
 export function Settings() {
   const { state, user, bots, team, mutate, setMessage, debug, setDebug, showDailyBrief, setShowDailyBrief } = useDesk();
-  const theme = useHearthTheme();
+  const theme = useHearthTheme(), scenery = useScenerySettings();
   const [prefs, setPrefs] = useState<Prefs>(() => ({ ...state.prefs, timezone: timeZoneOrBrowser(state.prefs.timezone) }));
   const change = (key: keyof Prefs, value: string | boolean) => setPrefs((p) => ({ ...p, [key]: value }));
   const submitting = useRef(false);
@@ -1050,6 +1051,14 @@ export function Settings() {
           ))}
         </div>
       </fieldset>
+      <label className="hb-check hb-chat-preference">
+        <input type="checkbox" checked={scenery.followClock} onChange={(e) => scenery.setFollowClock(e.target.checked)} aria-describedby="clock-description" />
+        <span>Follow my time of day<small id="clock-description">Sunrise and sunset where you are.</small></span>
+      </label>
+      <label className="hb-check hb-chat-preference">
+        <input type="checkbox" checked={scenery.moving} onChange={(e) => scenery.setMoving(e.target.checked)} aria-describedby="motion-description" />
+        <span>Let the house move<small id="motion-description">Smoke, windows, trees and clouds.</small></span>
+      </label>
       <div className="hb-settings-spread">
         <div>
           <form className="hb-settings-form" action={save} onSubmit={beginSave}>

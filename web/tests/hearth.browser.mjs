@@ -534,8 +534,8 @@ try {
   await page.goto(origin + "/no-such-page");
   const notFound = page.getByRole("region", { name: "Nothing here", exact: true });
   await notFound.getByRole("heading", { name: "Nothing here", exact: true, level: 1 }).waitFor();
-  assert.equal(await notFound.getByRole("link", { name: "Back to chat", exact: true }).getAttribute("href"), "/");
-  assert.equal(await notFound.getByRole("link", { name: "Back to Inbox", exact: true }).getAttribute("href"), "/inbox");
+  assert.equal(await notFound.getByRole("link", { name: "Go home", exact: true }).getAttribute("href"), "/");
+  assert.equal(await notFound.getByRole("link", { name: "Look in Files", exact: true }).getAttribute("href"), "/artifacts");
   await assertHobAccessibility(page);
   await page.goto(origin + "/settings");
   await page.waitForURL(origin + "/settings/delivery");
@@ -613,7 +613,7 @@ try {
   await workspace.getByRole("link", { name: "Chat", exact: true }).click();
   await page.waitForURL(origin + "/");
   // The greeting fades in; contrast is read once it has settled.
-  await page.evaluate(() => Promise.allSettled(document.getAnimations().map(animation => animation.finished)));
+  await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(animation => animation.effect.getTiming().iterations !== Infinity).map(animation => animation.finished)));
   await keepsChannels();
   await openSettings();
   await page.waitForURL(origin + "/settings/delivery");
@@ -1661,6 +1661,19 @@ try {
   await settingsTab.reload();
   await expect(settingsTab.locator(".hb")).toHaveAttribute("data-theme", "dark");
   assert.ok(await themeChoice("System").isChecked(), "System was not kept after a reload");
+  // The scenery's two settings are kept in this browser.
+  const moving = () => settingsTab.locator(".hb-scenery").evaluate(el => el.getAnimations({ subtree: true }).filter(animation => animation.playState === "running").length);
+  const houseMoves = settingsTab.getByLabel("Let the house move"), followsClock = settingsTab.getByLabel("Follow my time of day");
+  assert.ok(await moving() > 0, "the house stood still by default");
+  await houseMoves.uncheck();
+  await followsClock.uncheck();
+  assert.equal(await moving(), 0, "the house kept moving when told not to");
+  await settingsTab.reload();
+  await expect(houseMoves).not.toBeChecked();
+  await expect(followsClock).not.toBeChecked();
+  await houseMoves.check();
+  await settingsTab.emulateMedia({ reducedMotion: "reduce" });
+  assert.equal(await moving(), 0, "the house moved for someone who asked for less motion");
   await themed.close();
 
   // Sign-in tells a stranger what Hob is, and explains a wrong code under the field it belongs to.
@@ -1668,26 +1681,13 @@ try {
     const signInContext = await browser.newContext({ viewport: { width, height }, colorScheme: theme, serviceWorkers: "block", reducedMotion: "reduce" });
     const page = await signInContext.newPage();
     page.on("pageerror", e => errors.push(e.message));
-    const pictures = [];
-    page.on("request", request => { if (request.url().includes("/hob/sign-in-")) pictures.push(new URL(request.url()).pathname); });
     await page.route("**/v1/session", route => route.fulfill({ status: 401, json: { error: route.request().method() === "POST" ? "invalid or expired login code" : "unauthorized" } }));
     await page.goto(origin);
     await expect(page.getByText("Give a job to an AI team on your own server. It asks before it acts.")).toBeVisible();
     await expect(page.getByRole("link", { name: "See how Hob works" })).toHaveAttribute("href", "https://github.com/jmylchreest/lobslaw#try-the-workshop");
-    await expect(page.getByRole("link", { name: "How to get a login token" })).toBeVisible();
-    // The picture is for wide screens, in the page's theme; a phone never downloads it and keeps the code field and button in view.
-    const picture = page.getByRole("img", { name: /^The sample workshop/ });
-    if (width > 1100) {
-      await expect(picture).toBeVisible();
-      await expect.poll(() => picture.evaluate(img => img.complete && img.naturalWidth)).toBe(1200);
-      assert.deepEqual(pictures, [`/hob/sign-in-${theme}.webp`], `the ${theme} page loaded the wrong picture`);
-    } else {
-      await expect(picture).toBeHidden();
-      await page.waitForLoadState("networkidle");
-      assert.deepEqual(pictures, [], "a phone downloaded the workshop picture");
-    }
+    await expect(page.getByRole("link", { name: "Get a login token" })).toBeVisible();
     const code = page.getByLabel("One-time code");
-    const signIn = page.getByRole("button", { name: /Sign in with code/ });
+    const signIn = page.getByRole("button", { name: "Sign in", exact: true });
     for (const target of [code, signIn]) {
       const box = await target.boundingBox();
       assert.ok(box && box.y >= 0 && box.y + box.height <= height, `${await target.evaluate(el => el.id || el.textContent)} is out of view at ${width}px`);
@@ -1699,7 +1699,7 @@ try {
     await expect(code).toBeFocused();
     await expect(code).toHaveAttribute("aria-invalid", "true");
     assert.equal(await code.getAttribute("aria-describedby"), "code-hint code-error");
-    assert.ok(await error.evaluate(el => !!el.closest(".field")?.querySelector("#code")), "the error is not under the code field");
+    assert.ok(await error.evaluate(el => !!el.closest(".hb-sign-in")?.querySelector("#code")), "the error is not under the code field");
     await assertHobAccessibility(page);
     await signInContext.close();
   }
@@ -1773,7 +1773,7 @@ try {
     const turns = [];
     commandPage.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/v1/chat-turns") turns.push(request.url()); });
     await commandPage.goto(origin + "/schedules");
-    await commandPage.getByRole("heading", { level: 1 }).waitFor();
+    await commandPage.getByRole("heading", { name: "A rhythm for your Hobs.", level: 1, exact: true }).waitFor();
     await commandPage.keyboard.press("ControlOrMeta+k");
     await query.fill("what changed overnight?");
     await commandPage.keyboard.press("End");

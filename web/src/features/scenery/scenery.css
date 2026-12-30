@@ -1,0 +1,45 @@
+.hb { display: flow-root; position: relative; isolation: isolate; }
+
+.hb-scenery {
+  --scene-width: max(100vw, 160vh);
+  --scene-height: max(62.5vw, 100vh);
+  position: fixed; inset: 0; z-index: -1; overflow: hidden; background: var(--verge-low, #27405a); pointer-events: none;
+}
+/* Narrow windows slide the picture so the house stays in view. */
+.hb-scenery > svg {
+  position: absolute; top: calc((100vh - var(--scene-height)) / 2 - var(--scene-lift, 0px)); right: min(0px, 50vw - .299 * var(--scene-width));
+  width: var(--scene-width); height: var(--scene-height);
+}
+
+.hb-scenery :is(.puff, .sway, .lantern) { transform-box: fill-box; }
+.hb-scenery .disc { transform: translate(var(--disc-x), var(--disc-y)); }
+.hb-scenery .drift { animation: hb-drift 60s ease-in-out infinite alternate; }
+.hb-scenery .drift.slow { animation-duration: 84s; animation-direction: alternate-reverse; }
+.hb-scenery .puff { transform-origin: 50% 50%; animation: hb-puff 7.5s linear infinite; }
+.hb-scenery .sway { transform-origin: 50% 100%; animation: hb-sway 4.5s ease-in-out infinite alternate; }
+.hb-scenery .lantern { transform-origin: 50% 0; animation: hb-swing 2.8s ease-in-out infinite alternate; }
+.hb-scenery .twinkle { animation: hb-twinkle 3.5s ease-in-out infinite; }
+.hb-scenery .flicker { animation: hb-flicker 4s ease-in-out infinite; }
+.hb-scenery .walker { opacity: .5; animation: hb-walk 9s ease-in-out infinite alternate; }
+.hb-scenery .firefly { animation: hb-firefly 4s ease-in-out infinite; }
+
+.hb-scenery.still * { animation: none; }
+.hb-scenery.still .walker { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .hb-scenery * { animation: none !important; transition: none !important; }
+  .hb-scenery .walker { opacity: 0; }
+}
+@media (forced-colors: active) { .hb-scenery { display: none; } }
+
+@keyframes hb-drift { from { transform: translateX(-3.5%); } to { transform: translateX(4.5%); } }
+@keyframes hb-puff {
+  0% { transform: translate(0, 6px) scale(.4); opacity: 0; }
+  16% { opacity: .7; }
+  100% { transform: translate(48px, -170px) scale(2.6); opacity: 0; }
+}
+@keyframes hb-sway { from { transform: rotate(-1.2deg); } to { transform: rotate(1.4deg); } }
+@keyframes hb-swing { from { transform: rotate(-5deg); } to { transform: rotate(5deg); } }
+@keyframes hb-twinkle { 50% { opacity: .2; } }
+@keyframes hb-flicker { 0%, 100% { opacity: 1; } 40% { opacity: .84; } 55% { opacity: .97; } 70% { opacity: .78; } }
+@keyframes hb-walk { 0%, 12% { transform: translateX(-26px); } 45%, 60% { transform: translateX(8px); } 100% { transform: translateX(40px); } }
+@keyframes hb-firefly { 0%, 100% { opacity: .1; transform: translate(0, 0); } 50% { opacity: 1; transform: translate(12px, -16px); } }

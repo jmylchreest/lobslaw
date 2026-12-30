@@ -12,6 +12,8 @@ import { setRoster } from "./theme";
 import { Company } from "./routes/Company";
 import { Config } from "./routes/Config";
 import { NewBot } from "./routes/NewBot";
+import { Opening } from "./frame/gates";
+import { Stage } from "./frame/Stage";
 import { pages } from "./pages";
 import { Hearth } from "./hearth/Hearth";
 import { TaskApprovals } from "./routes/TaskApprovals";
@@ -36,7 +38,7 @@ export function App() {
  */
 function Console() {
   const caps = useLoad(() => api.capabilities());
-  if (caps.loading) return <div className="center"><Spinner /></div>;
+  if (caps.loading) return <Stage><Opening /></Stage>;
   if (caps.error) return <><DiscoveryError error={caps.error} /><button className="btn" onClick={caps.reload}>Retry discovery</button></>;
   if (!caps.data) return null;
 

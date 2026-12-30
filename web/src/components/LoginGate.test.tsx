@@ -68,7 +68,7 @@ describe("sign-in actions", () => {
   it("keeps sign-in pending text, spinner and form busy state", () => {
     state.pending = true;
     const { html } = render();
-    expect(html).toContain('class="login-form" aria-busy="true"');
+    expect(html).toContain('class="hb-sign-in" aria-busy="true"');
     expect(html).toContain('class="btn-spinner" aria-hidden="true"');
     expect(html).toContain("Signing in…");
     expect(html).toMatch(/<input[^>]*id="code"[^>]*disabled=""/);
@@ -86,15 +86,14 @@ describe("sign-in actions", () => {
 describe("sign-in guidance", () => {
   it("greets a first-time visitor and explains Hob and the first steps", () => {
     const { html } = render();
-    expect(html).toContain('id="login-title">Sign in to Hob</h1>');
+    expect(html).toContain(">Come on in</h1>");
     expect(html).not.toContain("Welcome back");
     expect(html).toContain("Give a job to an AI team on your own server. It asks before it acts.");
     expect(html).toContain('href="https://github.com/jmylchreest/lobslaw#try-the-workshop">See how Hob works</a>');
-    expect(html).toContain("<li>Ask the server’s owner to add you and give you a login token.</li>");
-    expect(html).toContain("<li>On the server, run <code>lobslaw login --config &lt;path&gt;</code> with your login token.</li>");
-    expect(html).toContain("<li>Enter the code here within five minutes.</li>");
-    expect(html).toContain('href="https://github.com/jmylchreest/lobslaw/blob/main/docs/user/getting-started/sign-in.md">How to get a login token</a>');
-    expect(html).toContain("Sign in with a token (advanced)");
+    expect(html).toContain("16 digits. It works once, for five minutes.");
+    expect(html).toContain("On the server, run <code>lobslaw login --config &lt;path&gt;</code> with your login token.");
+    expect(html).toContain('href="https://github.com/jmylchreest/lobslaw/blob/main/docs/user/getting-started/sign-in.md">Get a login token</a>');
+    expect(html).toContain("Sign in with a token");
   });
 
   it.each(["code", "jwt"])("remembers successful %s sign-in with only a non-secret flag and welcomes returning visitors", async (field) => {
@@ -106,7 +105,9 @@ describe("sign-in guidance", () => {
     await action(null, data);
     expect(localStorage.setItem).toHaveBeenCalledExactlyOnceWith("hob:signed-in:v1", "true");
     vi.mocked(localStorage.getItem).mockReturnValue("true");
-    expect(render().html).toContain('id="login-title">Welcome back</h1>');
+    const { html } = render();
+    expect(html).toContain(">Welcome back</h1>");
+    expect(html).not.toContain("See how Hob works");
     expect(localStorage.getItem).toHaveBeenCalledWith("hob:signed-in:v1");
   });
 
@@ -117,7 +118,7 @@ describe("sign-in guidance", () => {
     data.set("code", "123456");
     await action(null, data);
     expect(localStorage.setItem).not.toHaveBeenCalled();
-    expect(render().html).toContain('id="login-title">Sign in to Hob</h1>');
+    expect(render().html).toContain(">Come on in</h1>");
   });
 
   it("still permits sign-in when browser storage is blocked", async () => {
@@ -125,7 +126,7 @@ describe("sign-in guidance", () => {
     vi.mocked(localStorage.setItem).mockImplementation(() => { throw new Error("Storage blocked"); });
     vi.spyOn(api, "loginCode").mockResolvedValue({ user_id: "user:test" });
     const { html, action, onIn } = render();
-    expect(html).toContain("Sign in to Hob");
+    expect(html).toContain("Come on in");
     const data = new FormData();
     data.set("code", "123456");
     expect(await action(null, data)).toBeNull();
@@ -143,9 +144,9 @@ describe("sign-in guidance", () => {
   it("puts a code error under the code field and ties the two together", () => {
     state.error = new ApiError(401, "invalid or expired login code");
     const { html } = render();
-    const field = html.slice(html.indexOf('<div class="field">'), html.indexOf("</form>"));
+    const field = html.slice(html.indexOf("<form"), html.indexOf("</form>"));
     expect(field).toMatch(/<input[^>]*aria-describedby="code-hint code-error"[^>]*aria-invalid="true"/);
-    expect(field).toContain('<div class="login-error" id="code-error" role="alert">');
+    expect(field).toContain('<div id="code-error" role="alert">');
     expect(html.match(/role="alert"/g)).toHaveLength(1);
   });
 });
