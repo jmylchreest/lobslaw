@@ -26,7 +26,8 @@ export function Menu({ label, icon, iconOnly, items }: { label: string; icon: Ic
     onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
     <Button ref={toggle} icon={icon} iconOnly={iconOnly} expanded={open} controls={open ? id : undefined} onClick={() => setOpen(!open)}>{label}</Button>
     {open && <ul className="hb-menu-list" id={id}>
-      {items.map(item => <li key={item.href ?? item.label}>
+      {/* Keyed by place, as "Mark read" can change under someone's focus. */}
+      {items.map((item, i) => <li key={i}>
         {item.href !== undefined
           ? <a href={item.href} download={item.download} onClick={close}><Content item={item} /></a>
           : <button type="button" disabled={item.disabled} onClick={() => { close(); item.onSelect(); }}><Content item={item} /></button>}

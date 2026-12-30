@@ -7,6 +7,7 @@ import { Hearth } from "./hearth/Hearth";
 import { MoreSheet } from "./hearth/MoreSheet";
 import type { Snapshot } from "./hearth/model";
 import { pages } from "./pages";
+import { PanelPage } from "./templates/panel-page";
 
 const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[], phone: false }));
 vi.mock("react", async original => ({
@@ -26,11 +27,43 @@ const state = { jobs: [], artifacts: [], deliveries: [], schedules: [], monitors
 beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
 afterEach(() => { harness.phone = false; vi.unstubAllGlobals(); });
 
-function render(path: string) {
+function render(path: string, snapshot = state, list = withSample) {
   harness.index = 0;
-  harness.values = [false, [], [], state, [], [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
-  return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth pages={withSample} /></MemoryRouter>);
+  harness.values = [false, [], [], snapshot, [], [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
+  return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth pages={list} /></MemoryRouter>);
 }
+
+const templatesDrawn = (html: string) => html.match(/class="hb-(page-layout|gate-card)"/g)?.length ?? 0;
+
+// Views a page picks from its address.
+const views: Record<string, string[]> = {
+  "/artifacts": ["?show=unread", "?show=archived"],
+  "/artifacts/:artifactId": ["?version=1", "?section=share", "?section=followup"],
+};
+
+it("draws one template at every address and view built from pages/", () => {
+  const built = Object.values(import.meta.glob<Record<string, unknown>>("./pages/*/*.tsx", { eager: true })).flatMap(module => Object.values(module));
+  const moved = pages.filter(page => built.includes((page.element as { type?: unknown }).type));
+  const report = { id: "sample", title: "Sample report", bot: "pip", team: "ours", versions: [{ number: 1, text: "Ready", date: "2026-12-30T09:00:00Z", job: "", files: [] }] };
+  const addresses = moved.flatMap(({ path }) => ["", ...views[path] ?? []].map(view => path.replace(/:\w+/, "sample") + view));
+  expect(addresses).toContain("/artifacts?show=archived");
+  for (const address of addresses) for (const snapshot of [state, { ...state, artifacts: [report] }]) {
+    expect(templatesDrawn(render(address, snapshot)), address).toBe(1);
+  }
+});
+
+it("says why a report whose Inbox entry was cleared cannot be restored", () => {
+  const artifacts = [{ id: "sample", title: "Sample report", bot: "pip", team: "ours", versions: [{ number: 1, text: "Ready", date: "2026-12-30T09:00:00Z", job: "", files: [] }] }];
+  const entry = { id: "sample", kind: "result", text: "", artifact: "sample", title: "Sample report", bot: "pip", team: "ours", date: "2026-12-30T09:00:00Z", read: true, archived: true };
+  expect(render("/artifacts/sample", { ...state, artifacts })).toContain("stays under Archived");
+  expect(render("/artifacts/sample", { ...state, artifacts, deliveries: [entry] })).not.toContain("stays under Archived");
+});
+
+it("notices a template hidden inside another component", () => {
+  const Hidden = () => <PanelPage title="Second">b</PanelPage>;
+  const twice: Page = { ...sample, element: <PanelPage title="First"><Hidden /></PanelPage> };
+  expect(templatesDrawn(render(twice.path, state, [twice]))).toBe(2);
+});
 
 it("draws a page added to the list at its address, titled and lit in the header", () => {
   const html = render("/sample-page");

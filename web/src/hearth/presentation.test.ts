@@ -199,6 +199,17 @@ it("shows unread and archived separately, archived only when every delivery is",
   expect(fileGroups(half, "ours", { ...query, show: "archived" }, now).groups).toEqual([]);
 });
 
+it("leaves out a version that was archived unread", () => {
+  const unread = (current: Partial<Delivery>, show: FileQuery["show"] = "all") => {
+    const deliveries = [sent("a", { artifact: "report", archived: true, read: false }), sent("b", { artifact: "report", ...current })];
+    const found = fileGroups({ artifacts: saved.artifacts.slice(0, 1), deliveries }, "ours", { ...query, show }, now);
+    return [found.unread, found.groups[0].files[0].unread.map(d => d.id)];
+  };
+  expect(unread({ read: true })).toEqual([0, []]);
+  expect(unread({ read: false })).toEqual([1, ["b"]]);
+  expect(unread({ read: true, archived: true }, "archived")).toEqual([0, ["a"]]);
+});
+
 it("keeps a file archived after a full Inbox clears its entry", () => {
   const cleared = { ...saved, deliveries: saved.deliveries.filter(d => d.id !== "g1") };
   const shown = (show: FileQuery["show"]) => fileGroups(cleared, "ours", { ...query, show }, now).groups.flatMap(g => g.files.map(f => f.title));

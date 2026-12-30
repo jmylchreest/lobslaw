@@ -4,11 +4,12 @@ import type { Delivery } from "../../hearth/model";
 import { deliveryUpdate } from "../../hearth/presentation";
 import type { MenuItem } from "../../ui/menu";
 
-/** Marks a report read when opened, and offers the Inbox's actions. */
-export function useReportDeliveries(artifact: string | undefined) {
+/** Marks a report read when seen, and offers the Inbox's actions while its entry lasts. */
+export function useReportDeliveries(artifact: string | undefined, version: number | undefined) {
   const { state, mutate, setMessage } = useDesk();
   const [updating, startUpdate] = useTransition();
-  const opened = useRef<string>(undefined);
+  const opened = useRef(false);
+  const seen = useRef(new Set<string>());
   const deliveries = artifact ? (state.deliveries || []).filter(d => d.artifact === artifact) : [];
 
   async function update(targets: Delivery[], value: { read?: boolean; archived?: boolean }, said?: string) {
@@ -22,12 +23,14 @@ export function useReportDeliveries(artifact: string | undefined) {
     }
   }
 
-  // Once per visit, so Mark unread is left alone.
+  // Everything on opening, then each new version once it is on screen. Never twice, so Mark unread is left alone.
   useEffect(() => {
-    if (!artifact || opened.current === artifact) return;
-    opened.current = artifact;
-    void update(deliveries.filter(d => !d.read), { read: true });
-  }, [artifact]);
+    if (!artifact) return;
+    const fresh = deliveries.filter(d => !seen.current.has(d.id) && (!opened.current || d.version === version));
+    opened.current = true;
+    for (const d of fresh) seen.current.add(d.id);
+    void update(fresh.filter(d => !d.read), { read: true });
+  }, [artifact, version, deliveries.map(d => d.id).join()]);
 
   const read = deliveries.every(d => d.read);
   const archived = deliveries.every(d => d.archived);
@@ -38,5 +41,5 @@ export function useReportDeliveries(artifact: string | undefined) {
     { label: archived ? "Restore" : "Archive", icon: archived ? "restore" : "archive", disabled: updating,
       onSelect: () => set("archived", !archived, archived ? "Restored to Files." : "Archived. It is under Archived in Files.") },
   ];
-  return items;
+  return { items, cleared: !!artifact && !deliveries.length };
 }

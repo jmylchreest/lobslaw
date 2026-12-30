@@ -32,3 +32,8 @@ export function WorkRecord({ job }: { job: Job }) {
     Job assigned {date(job.created)}. <Link to={`/jobs/${encodeURIComponent(job.id)}`}>View work record · {labels[job.state] || job.state}</Link>
   </p>;
 }
+
+/** With no Inbox entry left, there is nothing to restore. */
+export function ClearedEntry() {
+  return <p className="hb-report-record">Your Inbox was full and cleared this report’s entry, so it stays under Archived.</p>;
+}

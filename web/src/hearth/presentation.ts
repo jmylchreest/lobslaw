@@ -245,15 +245,17 @@ function artifactFile(artifact: Artifact, deliveries: readonly Delivery[], { sea
   const match = artifact.versions.some(v =>
     (!format || (format === "note" ? !v.files?.length : v.files?.some(f => f.format === format))) &&
     [artifact.title, v.text, ...(v.files || []).map(f => f.name)].some(t => t.toLowerCase().includes(search)));
+  // A full Inbox clears archived entries only, so none left means archived.
+  const archived = deliveries.every(d => d.archived);
   const item: FileItem = {
     key: `artifact:${artifact.id}`, to: `/artifacts/${encodeURIComponent(artifact.id)}`,
     title: artifact.title, bot: artifact.bot, date: latest.date,
     format: files.map(f => formatName(f.format)).join(" · ") || "Note",
     version: latest.number > 1 ? latest.number : undefined,
     approved: latest.number === artifact.approved,
-    // A full Inbox clears archived entries only, so none left means archived.
-    archived: deliveries.every(d => d.archived),
-    unread: deliveries.filter(d => !d.read),
+    archived,
+    // A version put away unread does not mark the file unread.
+    unread: deliveries.filter(d => !d.read && d.archived === archived),
   };
   return { item, match };
 }
