@@ -1,51 +1,35 @@
-import { createContext, useCallback, use, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useMatch, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { api } from "../api";
 import { Markdown } from "../components/Markdown";
 import { useChatSessions } from "../components/ChatSessions";
-import { MascotPortrait } from "../components/Mascot";
 import { BotRoom } from "../routes/BotRoom";
 import { useLoad } from "../components/ui";
 import { startersFor } from "./hobStarters";
-import { NewBot } from "../routes/NewBot";
-import { TaskApprovals } from "../routes/TaskApprovals";
-import { LearnedReviews } from "../routes/LearnedReviews";
-import { ArtifactView, Library, Shared } from "./library";
-import { GiveJob, Schedules, Settings, MonitorForm } from "./forms";
-import { SystemSettings } from "./SystemSettings";
-import { date, hearthApi, inQuietHours, labels, reportChatPath, type Artifact, type Delivery, type Snapshot } from "./model";
-import { Icon, type IconName } from "./Icon";
+import { AppFrame } from "../frame/AppFrame";
+import { DeskProvider, useDesk } from "../frame/DeskProvider";
+import type { Page } from "../frame/page";
+import { pulseStatus } from "../frame/pulseStatus";
+import { Button } from "../ui/button";
+import { date, labels, reportChatPath, type Artifact, type Delivery } from "./model";
+import { Icon } from "./Icon";
 import { ReportReading, readReportSections } from "./ReportReading";
-import { HobPortrait, PortraitSlots, workshopPortraits } from "./HobPortrait";
+import { HobPortrait, renderHearthPortrait } from "./HobPortrait";
 import { ScheduleReceiptCard, useScheduleReceipts } from "./ScheduleReceiptCard";
 import type { ConversationPresentation } from "../routes/BotRoom";
-import { CatchUpButton, TodayPanel, TodaySheet, useTodayColumn, useTodayPanelVisibility } from "./TodayPanel";
+import { CatchUpButton, TodayPanel, TodaySheet, useTodayColumn } from "./TodayPanel";
 import { TeachOnce } from "./TeachOnce";
-import { botName, clock, deliveryKind, deliveryTag, deliveryUpdate, fileKilobytes, groupDeliveries, hobRole, hobStatus, inboxSummary, isActiveJob, isSampleRequest, listTime, approveVersion, needsYouLabel, plainText, requestCopy, type InboxSummary } from "./presentation";
-import { pageTitle } from "./pageTitle";
-import { ApprovalDrawerProvider, PendingRequestCard, RequestActions, TASK_DECIDED } from "./ApprovalDrawer";
-import { Team } from "./Team";
+import { botName, clock, deliveryKind, deliveryTag, deliveryUpdate, fileKilobytes, groupDeliveries, hobRole, isActiveJob, isSampleRequest, listTime, approveVersion, needsYouLabel, plainText, requestCopy } from "./presentation";
+import { PendingRequestCard, RequestActions } from "./ApprovalDrawer";
 import { HobManage, removeHob, setWorking } from "./HobManage";
-import { progressForHob, progressView, serverNow } from "./progress";
-import { usePhoneLayout, WorkspaceHeader } from "./WorkspaceHeader";
-import { MoreTab } from "./MoreSheet";
-import { NeedsYouBanner, PhoneChips } from "./PhoneBar";
-import { BOARD_PATH, hobRequests } from "./phone";
-import { AccountMenu, HomeWordmark, personName, sessionName, WorkspaceIdentity } from "./WorkspaceIdentity";
-import { useHearthTheme } from "./hearthTheme";
-import { CommandBar } from "./CommandBar";
-import { isCommandShortcut } from "./commandItems";
-import { AllJobs, JobThreadRows, JobThreadView } from "./JobThread";
-import { channelThreads, jobThreads, threadLabel, type JobThread } from "./jobThreads";
-import { liveJobsForRoom } from "./liveJobs";
-import { Board } from "./Board";
-import { isDockShortcut } from "./boardCards";
+import { serverNow } from "./progress";
+import { personName } from "./WorkspaceIdentity";
+import { threadLabel } from "./jobThreads";
+import "./styles/system-settings.css";
 import "./workshop.css";
 import "./styles/today.css";
 import "./styles/drawer.css";
 import "./styles/new-job.css";
-import { NewJob } from "./NewJob";
-import { emptyDraft, type Attempts, type JobDraft } from "./newJobDraft";
 import "./styles/inbox.css";
 import "./styles/team.css";
 import "./styles/schedule.css";
@@ -55,355 +39,19 @@ import "./styles/thread.css";
 import "./styles/board.css";
 import "./styles/phone.css";
 
-interface Desk { inbox:InboxSummary; work:InboxItem[]; state:Snapshot; bots:Bot[]; team?:Group; user:string; reload:()=>Promise<void>; setRoster:(update:(bots:Bot[])=>Bot[])=>void; mutate:<T = unknown>(path:string,value:unknown)=>Promise<T>; setMessage:(value:string)=>void; coordinator?:Bot; approvals:TaskApproval[]; taskRecords:TaskApproval[]; debug:boolean; setDebug:(value:boolean)=>void; showDailyBrief:boolean; setShowDailyBrief:(value:boolean)=>void; threads:JobThread[]; newJob:(job?:Partial<JobDraft>)=>void; topActions:HTMLDivElement|null }
-const Context = createContext<Desk | null>(null);
-export const useDesk = () => use(Context)!;
 export function Badge({state}:{state:string}) {return <span className={`hb-badge ${state}`}>{labels[state]||state}</span>}
 export const Portrait = HobPortrait;
-const renderHearthPortrait = (id: string, size: number, state?: "working" | "waiting") => <Portrait bot={id} size={size} state={state}/>;
-function pulseStatus(state:Snapshot|undefined) {
-  const at=Date.parse(state?.last||"");
-  if(!Number.isFinite(at) || state?.last.startsWith("0001")) return {warning:true,label:"Checking the Hearth", time:"Waiting for the first check"};
-  const seconds=Math.max(0,(Date.now()-at)/1000);
-  if(seconds>45) return {warning:true,label:"Last Hearth check", time:date(state?.last)};
-  return {warning:false,label:"Hearth is awake", time:seconds<10?"Checked just now":`Checked ${Math.floor(seconds)} seconds ago`};
-}
 function isToday(value:string) {return new Date(value).toDateString() === new Date().toDateString()}
-const closedWork = new Set(["done", "failed", "cancelled"]);
-const applePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 function excerpt(text:string) {
   const plain=plainText(text).split(/\n\s*\n/)[0].replace(/^[ \t]*[-+] /gm,"").replace(/\s*\n\s*/g," · ");
   return plain.length>102?plain.slice(0,100).replace(/\s+\S*$/,"…"):plain;
 }
-export function Button({children,onClick,tone="",pressed,disabled}:{children:ReactNode;onClick:()=>void;tone?:string;pressed?:boolean;disabled?:boolean}){return <button className={`hb-btn ${tone}`} type="button" aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}</button>}
-let audio:AudioContext|undefined;
-export async function chime(){try{audio ||= new AudioContext();await audio.resume();for(const [i,n] of [485,625].entries()){const t=audio.currentTime+i*.11,o=audio.createOscillator(),g=audio.createGain();o.frequency.value=n;g.gain.setValueAtTime(.035,t);g.gain.exponentialRampToValueAtTime(.0001,t+.2);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+.21)}}catch{/* This browser doesn't allow sound. */}}
 
-export function Hearth() {
-  // Schedules says when checks are paused, so other places don't repeat it there. Matched as the router does, so /schedules/ and /Schedules count too.
-  const onSchedules = !!useMatch({ path: "/schedules", end: true });
-  const { sessions } = useChatSessions();
-  const [debug, setDebugMode] = useState(() => localStorage.getItem("hob-chat-debug") === "true");
-  const [approvals, setApprovals] = useState<TaskApproval[]>([]);
-  const [work, setWork] = useState<InboxItem[]>([]);
-  const [state, setState] = useState<Snapshot>();
-  const [roster, setRoster] = useState<Bot[]>([]);
-  // Hob writes bump this epoch, so a read in flight when one lands knows its list is stale.
-  const rosterEpoch = useRef(0);
-  const [groups, setGroups] = useState<Group[]>([]);
-  const [user, setUser] = useState("");
-  const [userName, setUserName] = useState("");
-  const [group, setGroup] = useState("");
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const [commandOpen, setCommandOpen] = useState(false);
-  useEffect(() => {
-    // Registered only while the Hearth is mounted, so ⌘K does nothing on the rest of the console.
-    const open = (event: KeyboardEvent) => {
-      if (!isCommandShortcut(event)) return;
-      event.preventDefault();
-      setCommandOpen(true);
-    };
-    document.addEventListener("keydown", open);
-    return () => document.removeEventListener("keydown", open);
-  }, []);
-  const onBoard = !!useMatch({ path: "/board", end: true });
-  const [dock, setDock] = useState(false);
-  const seen = useRef<Set<string> | null>(null);
-  const [jobDraft, setJobDraft] = useState<JobDraft>();
-  // Kept after New job closes, so reopening it finds what was typed.
-  const keptJob = useRef(emptyDraft);
-  // Outlives the dialog, so a job whose reply was lost is never started twice.
-  const [jobAttempts] = useState<Attempts>(() => new Map());
-  const newJob = useCallback((job?: Partial<JobDraft>) => setJobDraft(keptJob.current = { ...(keptJob.current.text.trim() ? keptJob.current : emptyDraft), ...job }), []);
-  const { key: visit } = useLocation();
-
-  function setDebug(value: boolean) {
-    localStorage.setItem("hob-chat-debug", String(value));
-    setDebugMode(value);
-  }
-
-  const load = useCallback(async () => {
-    try {
-      const data = await hearthApi.get<Snapshot>();
-      setState(data);
-      setError("");
-      const ids = new Set((data.deliveries || []).filter(d => d.kind === "result").map(d => d.id));
-      const fresh = seen.current && [...ids].some(id => !seen.current!.has(id));
-      if (fresh && !document.hidden && data.prefs.sound && !inQuietHours(data.prefs)) void chime();
-      seen.current = ids;
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, []);
-
-  const loadContext = useCallback(async () => {
-    const epoch = rosterEpoch.current;
-    try {
-      const [bots, teams, session] = await Promise.all([api.listBots(), api.listGroups(), api.session()]);
-      if (epoch === rosterEpoch.current) setRoster(bots);
-      setGroups(teams);
-      setUser(session.user_id);
-      setUserName(sessionName(session));
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, []);
-
-  // Roster writes go through here so the epoch above marks reads that started before them.
-  const updateRoster = useCallback((update: (bots: Bot[]) => Bot[]) => { rosterEpoch.current++; setRoster(update); }, []);
-
-  useEffect(() => {
-    void loadContext();
-    void load();
-    const timer = setInterval(() => {
-      if (!document.hidden) void load();
-    }, 2200);
-    return () => clearInterval(timer);
-  }, [load, loadContext]);
-
-  useEffect(() => {
-    let live = true;
-    const refresh = () => {
-      void api.taskApprovals().then(data => {
-        if (live) setApprovals(data.records || []);
-      }).catch(() => {});
-      void api.activity(120).then(data => {
-        if (live) setWork(data);
-      }).catch(() => {});
-    };
-    refresh();
-    const interval = setInterval(() => {
-      if (!document.hidden) refresh();
-    }, 7000);
-    const completed = () => {
-      refresh();
-      void loadContext();
-    };
-    window.addEventListener("lobslaw:chat-completed", completed);
-    window.addEventListener(TASK_DECIDED, refresh);
-    return () => {
-      live = false;
-      clearInterval(interval);
-      window.removeEventListener("lobslaw:chat-completed", completed);
-      window.removeEventListener(TASK_DECIDED, refresh);
-    };
-  }, [loadContext]);
-
-  async function mutate<T,>(path: string, value: unknown) {
-    const result = await hearthApi.post<T>(path, value);
-    await load();
-    return result;
-  }
-
-  function retry() {
-    void load();
-    void loadContext();
-  }
-
-  const team = groups.find(g => g.id === group) || groups.find(g => g.is_default) || groups[0];
-  const [showDailyBrief, setShowDailyBrief] = useTodayPanelVisibility(user, team?.id);
-  const bots = roster.filter(b => !team || b.group_id === team.id);
-  const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
-  const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
-  const teamApprovals = summary.requests;
-  // Hearth jobs are narrowed to this workshop's; work started in chat belongs to its lead.
-  const leadWork = coordinator ? liveJobsForRoom(coordinator.id, bots.map(b => b.id), [], work, approvals).jobs : [];
-  const threads = jobThreads({ jobs: state?.jobs || [], live: leadWork, lead: coordinator?.id, deliveries: state?.deliveries || [] })
-    .filter(thread => thread.kind === "chat" || !team || thread.job?.team === team.id);
-  // Layout follows the route <Routes> renders: useMatch decodes the path and matches it as the routes below do.
-  const home = !!useMatch("/");
-  const botRoute = useMatch("/bots/:botId"), newBot = !!useMatch("/bots/new");
-  const chatBot = newBot ? undefined : botRoute?.params.botId;
-  const threadRoute = useMatch("/threads/:threadId");
-  const chat = home || !!chatBot || !!threadRoute;
-  // The hob list is chat navigation, so only chat and job threads show it; every other page is full width.
-  const threadPage = [useMatch("/threads"), useMatch("/jobs/:jobId")].some(Boolean);
-  const wide = !chat && !threadPage;
-  const approvalsRoute = !!useMatch("/approvals/*");
-  const profileRoute = useMatch("/hobs/:botId");
-  const details = [useMatch("/inbox/:deliveryId"), useMatch("/artifacts/:artifactId"), profileRoute, useMatch("/jobs/:jobId")];
-  const mobileDetail = details.some(Boolean);
-  const titleBot = chatBot ?? profileRoute?.params.botId;
-  const place = threadRoute ? threads.find(t => t.id === threadRoute.params.threadId)?.title : titleBot && botName(bots, titleBot);
-  const title = pageTitle(useLocation(), summary.needsYou, place);
-  const pulse = pulseStatus(state);
-  const phone = usePhoneLayout();
-  const { theme } = useHearthTheme();
-  const navIds = useId();
-  // On phones the room's buttons sit in the header's top row, so the hob's name row can go.
-  const [topActions, setTopActions] = useState<HTMLDivElement | null>(null);
-  const docking = onBoard && !phone;
-  useEffect(() => {
-    if (!docking) return;
-    const toggle = (event: KeyboardEvent) => {
-      if (!isDockShortcut(event)) return;
-      event.preventDefault();
-      setDock(open => !open);
-    };
-    document.addEventListener("keydown", toggle);
-    return () => document.removeEventListener("keydown", toggle);
-  }, [docking]);
-  // Desktop sections sit in the header; phones keep a bottom bar, with the rest under More.
-  const sections: { to: string; icon: IconName; label: string }[] = phone ? [
-    { to: "/", icon: "chat", label: "Chat" },
-    { to: BOARD_PATH, icon: "board", label: "Board" },
-    { to: "/inbox", icon: "inbox", label: "Inbox" },
-    { to: "/schedules", icon: "clock", label: "Schedules" },
-  ] : [
-    { to: "/", icon: "chat", label: "Chat" },
-    { to: "/board", icon: "board", label: "Board" },
-    { to: "/inbox", icon: "inbox", label: "Inbox" },
-    { to: "/schedules", icon: "clock", label: "Schedules" },
-    { to: "/artifacts", icon: "files", label: "Files" },
-    { to: "/hobs", icon: "hobs", label: "Team" },
-  ];
-  const sectionNav = (
-    <nav className={phone ? "hb-tabbar" : "hb-tabs"} aria-label="Sections">
-      {sections.map(({ to, icon, label }, index) => {
-        // Counts describe the link, so its name stays the section's name.
-        const needs = to === "/inbox" ? summary.needsYou : 0;
-        const unread = to === "/inbox" ? summary.unread : 0;
-        const id = `${navIds}-${index}`;
-        const meta = [needs > 0 && `${id}-needs`, unread > 0 && `${id}-unread`].filter(Boolean).join(" ");
-        const content = <>
-          {phone && <Icon name={icon} />}
-          <span id={meta ? `${id}-name` : undefined}>{label}</span>
-          {needs > 0 && <span className="hb-tab-count attention" id={`${id}-needs`}>{needs}<span className="sr-only"> {needs === 1 ? "needs" : "need"} you</span></span>}
-          {unread > 0 && <span className="hb-tab-count" id={`${id}-unread`}>{unread}<span className="sr-only"> unread</span></span>}
-        </>;
-        const naming = { "aria-labelledby": meta ? `${id}-name` : undefined, "aria-describedby": meta || undefined };
-        // Chat stays current in any hob's conversation, which NavLink cannot express.
-        return to === "/"
-          ? <Link key={to} to={to} className={chat ? "active" : ""} aria-current={chat ? "page" : undefined} {...naming}>{content}</Link>
-          : <NavLink key={to} to={to} className={({ isActive }) => isActive || to === "/inbox" && approvalsRoute ? "active" : ""} {...naming}>{content}</NavLink>;
-      })}
-      {phone && <MoreTab name={userName} demo={!!state?.demo} onSearch={() => setCommandOpen(true)} />}
-    </nav>
-  );
-
-  return (
-    <PortraitSlots value={workshopPortraits(bots)}>
-      <title>{title}</title>
-      <div className={`hb${mobileDetail ? " hb-focused" : ""}${chat ? " hb-chat-workspace" : ""}`} data-theme={theme}>
-        <a className="hb-skip" href="#hearth-main">Skip to content</a>
-        {phone ? <WorkspaceHeader groups={groups} team={team} onGroupChange={setGroup} actionsRef={setTopActions}>
-          <PhoneChips bots={bots} coordinator={coordinator} state={state} approvals={teamApprovals} work={work} inbox={summary} threads={threads}
-            currentBot={home ? coordinator?.id : chatBot} currentThread={threadRoute?.params.threadId} />
-        </WorkspaceHeader> : (
-          <header className="hb-header">
-            <div className="hb-brand">
-              <HomeWordmark />
-              <WorkspaceIdentity groups={groups} team={team} onGroupChange={setGroup}/>
-            </div>
-            {sectionNav}
-            <button type="button" className="hb-search" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K" title={`Jump to job, hob or file (${applePlatform() ? "⌘K" : "Ctrl K"})`} onClick={() => setCommandOpen(true)}>
-              <Icon name="search" size={14}/><span>Jump to job, hob or file</span><kbd aria-hidden="true">{applePlatform() ? "⌘K" : "Ctrl K"}</kbd>
-            </button>
-            {docking && <button type="button" className="hb-dock-toggle" aria-pressed={dock} aria-keyshortcuts="Meta+J Control+J" onClick={() => setDock(open => !open)}>
-              <Icon name="chat" size={14}/><span>Chat</span><kbd aria-hidden="true">{applePlatform() ? "⌘J" : "Ctrl J"}</kbd>
-            </button>}
-            <AccountMenu name={userName} demo={!!state?.demo} groups={groups} team={team} onGroupChange={setGroup}/>
-          </header>
-        )}
-        <div className={`hb-layout${wide ? " wide" : ""}`}>
-          {!phone && !wide && <aside className="hb-channels">
-            <nav className="hb-channel-list" aria-label="Conversations">
-              <div className="hb-channel-group" role="group" aria-labelledby={`${navIds}-hobs`}>
-                <div className="hb-eyebrow" id={`${navIds}-hobs`}>Hobs</div>
-                {[...(coordinator ? [coordinator] : []), ...bots.filter(b => b.id !== coordinator?.id)].map(b => {
-                  const isCoordinator = b.id === coordinator?.id;
-                  const active = chatBot === b.id || isCoordinator && home;
-                  const status = hobStatus(b, state, teamApprovals, sessions, work);
-                  const requests = hobRequests(summary, sessions, b.id);
-                  const tone = status === "Working" ? "working" : status === "Needs you" ? "attention" : "";
-                  // A working lead names how many hobs hold work it handed out and that is still open.
-                  const helping = isCoordinator && status === "Working"
-                    ? new Set(work.filter(i => i.sender === `bot:${b.id}` && i.recipient !== b.id && !closedWork.has(i.status)).map(i => i.recipient)).size : 0;
-                  const line = helping ? `coordinating ${helping} ${helping === 1 ? "hob" : "hobs"}` : status.toLowerCase();
-                  const trailing = requests > 0 ? `, ${requests} ${requests === 1 ? "request" : "requests"}` : isCoordinator ? ", lead" : "";
-                  // A working hob's fresh report sits under its name; the link's name stays the hob and its state.
-                  const report = status === "Working" ? progressForHob(state?.progress, b.id) : undefined;
-                  const view = report && progressView(report, serverNow(state));
-                  const progress = view && !view.stale ? view : undefined;
-                  const reported = progress && `${navIds}-${b.id}-progress`;
-                  return (
-                    <Link to={isCoordinator ? "/" : `/bots/${encodeURIComponent(b.id)}`} className={[active && "active", tone].filter(Boolean).join(" ")} key={b.id} aria-current={active ? "page" : undefined}
-                      aria-label={`${b.display_name || b.id}, ${line}${trailing}`} aria-describedby={reported}>
-                      <span className={`hb-ring ${tone}`} aria-hidden="true"><Portrait bot={b.id} size={28} /></span>
-                      {progress ? <span className="hb-channel-text">
-                        <span className="hb-channel-name">{b.display_name || b.id}</span>
-                        <span className="hb-channel-status" id={reported}><span className="sr-only">Working · </span><bdi>{progress.step}</bdi>{progress.percent !== undefined && <> <span className="hb-channel-percent">{progress.percent}%</span></>}</span>
-                      </span> : <span className="hb-channel-name">{b.display_name || b.id}</span>}
-                      {requests > 0 ? <span className="hb-count">{requests}</span> : isCoordinator && <span className="hb-channel-role">lead</span>}
-                    </Link>
-                  );
-                })}
-                {state && !state.demo && <NavLink to="/bots/new" className="hb-channel-link">Add agent</NavLink>}
-              </div>
-              {threads.length > 0 && <JobThreadRows threads={channelThreads(threads, serverNow(state))} current={threadRoute?.params.threadId} labelId={`${navIds}-threads`} />}
-            </nav>
-            {(pulse.warning || !!error || state?.prefs.checksPaused && !onSchedules) && <div className="hb-pulse">
-              <b><Icon name="pulse" size={16} /> {error ? "Hearth status unavailable" : pulse.label}</b>
-              <p>{pulse.time}</p>
-              {state?.prefs.checksPaused && !onSchedules && <p>Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
-              <Link to="/settings/delivery">Settings →</Link>
-            </div>}
-          </aside>}
-          <main id="hearth-main" tabIndex={-1}>
-            {error && <div className="hb-notice" role="alert">{state ? "Latest status unavailable. " : ""}{error} <Button onClick={retry}>Retry</Button></div>}
-            {/* Phones have no rail heartbeat, so a pause is said here; Schedules already says it. */}
-            {state?.prefs.checksPaused && !onSchedules && <p className="hb-notice hb-paused-note">Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
-            {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
-            {!state ? (!error && <p className="hb-loading">Opening your workspace…</p>) : (
-              <Context value={{ inbox: summary, work, state, bots, team, user, reload: load, setRoster: updateRoster, mutate, setMessage, coordinator, approvals: teamApprovals, taskRecords: approvals, debug, setDebug, showDailyBrief, setShowDailyBrief, threads, newJob, topActions }}>
-                <MascotPortrait value={renderHearthPortrait}>
-                <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)} quietSample={state.demo && !state.chatStarted}
-                  threadPath={id => id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>
-                  {phone && chat && <NeedsYouBanner />}
-                  <Routes>
-                    <Route path="/" element={<Conversation ready={!!user} onChanged={loadContext} />} />
-                    <Route path="/coordinator" element={<Navigate to="/" replace />} />
-                    <Route path="/board" element={<Board dock={docking && dock} onDock={setDock} />} />
-                    <Route path="/inbox" element={<Inbox />} />
-                    <Route path="/inbox/:deliveryId" element={<Inbox />} />
-                    <Route path="/hobs" element={<Team />} />
-                    <Route path="/hobs/:botId" element={<HobProfile />} />
-                    <Route path="/jobs/new" element={<LegacyAssignment />} />
-                    <Route path="/jobs/:jobId" element={<JobDetail />} />
-                    <Route path="/threads" element={<AllJobs />} />
-                    <Route path="/threads/:threadId" element={<JobThreadView />} />
-                    <Route path="/artifacts" element={<Library />} />
-                    <Route path="/artifacts/:artifactId" element={<ArtifactView />} />
-                    <Route path="/shared/:artifactId" element={<Shared />} />
-                    <Route path="/schedules" element={<Schedules />} />
-                    <Route path="/schedules/new" element={<GiveJob key={visit} />} />
-                    <Route path="/schedules/monitor" element={<MonitorForm />} />
-                    <Route path="/settings" element={<Navigate to="/settings/delivery" replace />} />
-                    <Route path="/settings/delivery" element={<Settings />} />
-                    <Route path="/settings/system" element={<SystemSettings />} />
-                    <Route path="/bots/new" element={<NewBot hearth group={team} onCreated={loadContext} />} />
-                    <Route path="/bots/:botId" element={<Conversation ready={!!user} onChanged={loadContext} />} />
-                    <Route path="/approvals" element={<TaskApprovals />} />
-                    <Route path="/approvals/:taskId" element={<TaskApprovals />} />
-                    <Route path="/learned" element={<LearnedReviews />} />
-                    <Route path="*" element={<NotFound />} />
-                  </Routes>
-                  {jobDraft && <NewJob initial={jobDraft} attempts={jobAttempts} onDraft={draft => { keptJob.current = draft; }} onClose={() => setJobDraft(undefined)} />}
-                </ApprovalDrawerProvider>
-                </MascotPortrait>
-              </Context>
-            )}
-          </main>
-        </div>
-        {phone && sectionNav}
-        {state && <CommandBar open={commandOpen} onClose={() => setCommandOpen(false)} bots={bots} coordinator={coordinator} demo={state.demo} onNewJob={newJob} />}
-      </div>
-    </PortraitSlots>
-  );
+export function Hearth({ pages }: { pages: readonly Page[] }) {
+  return <DeskProvider><AppFrame pages={pages}/></DeskProvider>;
 }
 
-function NotFound(){
+export function NotFound(){
   return <section className="hb-page hb-not-found" aria-labelledby="not-found-title">
     <div className="hb-card elevated">
       <span className="hb-eyebrow">Page not found</span>
@@ -417,14 +65,15 @@ function NotFound(){
   </section>;
 }
 
-function LegacyAssignment(){
+export function LegacyAssignment(){
   const [params]=useSearchParams();const {bots}=useDesk();const bot=bots.find(b=>b.id===params.get("bot"));
   if(params.has("schedule"))return <Navigate to="/schedules/new" replace/>;
   return <Navigate to={bot?`/bots/${encodeURIComponent(bot.id)}`:"/"} replace/>;
 }
 
-function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<void>}){
-  const {botId}=useParams();const {state,bots,coordinator,team,user,inbox,taskRecords,work,debug,showDailyBrief,threads,newJob,topActions}=useDesk();
+export function Conversation(){
+  const {botId}=useParams();const {state,bots,coordinator,team,user,inbox,taskRecords,work,debug,showDailyBrief,threads,newJob,topActions,reloadTeam}=useDesk();
+  const ready=!!user;
   const {sessions}=useChatSessions();
   const [params,setParams]=useSearchParams();
   const id=botId||coordinator?.id;
@@ -475,7 +124,7 @@ function Conversation({ready,onChanged}:{ready:boolean;onChanged:()=>Promise<voi
   // The Today panel carries the decisions while it shows, so the header pill steps aside.
   const decisions=!column&&inbox.needsYou>0?<Link className="hb-decision-pill" to="/inbox?filter=needs">{inbox.needsYou} {inbox.needsYou===1?"decision":"decisions"} waiting</Link>:undefined;
   const closeSheet=()=>{setSheet(false);todayButton.current?.focus()};
-  return <div className={`hb-conversation${column?" with-today":""}`}><BotRoom key={JSON.stringify([user,team?.id,bot.id])} conversationId={bot.id} onChanged={()=>void onChanged()} presentation={{main,onNewJob:text=>newJob({bot:main?"":bot.id,...(text&&{text})}),role:hobRole(bot),demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
+  return <div className={`hb-conversation${column?" with-today":""}`}><BotRoom key={JSON.stringify([user,team?.id,bot.id])} conversationId={bot.id} onChanged={()=>void reloadTeam()} presentation={{main,onNewJob:text=>newJob({bot:main?"":bot.id,...(text&&{text})}),role:hobRole(bot),demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
     taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports,progress:state.progress,now:serverNow(state)},pending:pending.length?pending:undefined,
     suggestions:main&&state.chatExample?[{label:"Try an example",text:state.chatExample}]
       :main&&!state.demo&&serverTools?startersFor(bot.tools,serverTools.map(t=>t.name)).slice(0,3).map(s=>({label:s.start,text:s.first,firstOnly:true})):undefined,you:personName(user),
@@ -512,7 +161,7 @@ function NeedsCard({bot,name,when,heading,title,detail,children}:{bot:string;nam
   </article>;
 }
 
-function Inbox(){
+export function Inbox(){
   const {state,bots,inbox,mutate,setMessage,taskRecords}=useDesk();const {deliveryId}=useParams();const [query,setQuery]=useSearchParams();const navigate=useNavigate();
   const reader=useRef<HTMLElement>(null);const versionBadge=useRef<HTMLSpanElement>(null);
   const {sessions}=useChatSessions();
@@ -641,7 +290,7 @@ function Inbox(){
   </div>;
 }
 
-function HobProfile(){
+export function HobProfile(){
   const {botId=""}=useParams();const {bots,state,mutate,reload,setRoster,setMessage,team}=useDesk();const b=bots.find(b=>b.id===botId);const navigate=useNavigate();const [text,setText]=useState(state.notes?.[botId]||"");
   // The write's own response updates the roster, so a list read that cannot complete leaves no stale switch or ghost hob.
   useEffect(()=>setText(state.notes?.[botId]||""),[botId,state.notes?.[botId]]);
@@ -649,7 +298,7 @@ function HobProfile(){
   return <div className="hb-page"><Link to="/hobs">← Your team</Link><div className="hb-byline hb-profile"><Portrait bot={b.id} size={75}/><div><h1>{b.display_name}</h1><p>{hobRole(b)}</p></div></div><div className="hb-actions"><Link className="hb-btn primary" to={`/bots/${encodeURIComponent(b.id)}`}>Chat with {b.display_name||b.id}</Link><Link className="hb-btn" to={`/schedules/monitor?bot=${b.id}`}>Add a monitor</Link></div><div className="hb-card stack"><h2>What {b.display_name} knows</h2><label htmlFor="hob-note">Standing notes</label><textarea id="hob-note" rows={4} maxLength={4000} value={text} onChange={e=>setText(e.target.value)}/><div><Button tone="primary" onClick={()=>void mutate("notes",{bot:b.id,team:team?.id||"",text}).then(()=>setMessage("Notes saved")).catch(e=>setMessage(e.message))}>Save notes</Button></div></div><HobManage bot={b} leadsTeam={team?.coordinator_bot_id===b.id?team.name:undefined} loadImpact={()=>api.botDeleteImpact(b.id)} onWorking={enabled=>setWorking(b,enabled,{updateBot:api.updateBot,reload,saved:bot=>setRoster(bots=>bots.map(x=>x.id===bot.id?bot:x)),setMessage})} onDelete={()=>removeHob(b,{deleteBot:api.deleteBot,reload,removed:()=>setRoster(bots=>bots.filter(x=>x.id!==b.id)),navigate,setMessage})}/><h2>Work history</h2><ul className="hb-joblist">{(state.jobs||[]).filter(j=>j.bot===b.id).map(j=><li key={j.id}><Link to={`/jobs/${j.id}`}>{j.title}</Link> <Badge state={j.state}/></li>)}</ul></div>;
 }
 
-function JobDetail(){
+export function JobDetail(){
   const {jobId}=useParams();const {state,bots,mutate,setMessage,taskRecords}=useDesk();const j=state.jobs?.find(a=>a.id===jobId);
   if(!j)return <p className="hb-empty">Job not found.</p>;
   const name=botName(bots,j.bot),b=bots.find(b=>b.id===j.bot);

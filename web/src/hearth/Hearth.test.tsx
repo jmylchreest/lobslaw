@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { pages } from "../pages";
 import { Hearth } from "./Hearth";
 
 vi.mock("../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }) }));
@@ -9,7 +10,7 @@ beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
 afterEach(() => vi.unstubAllGlobals());
 
 function workspace(path: string) {
-  const html = renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth /></MemoryRouter>);
+  const html = renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth pages={pages} /></MemoryRouter>);
   return html.match(/<nav class="hb-tabs" aria-label="Sections">(.*?)<\/nav>/s)![1];
 }
 

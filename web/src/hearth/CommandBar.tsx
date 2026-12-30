@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Bot } from "../api";
+import type { Page } from "../frame/page";
 import { Icon } from "./Icon";
 import { HobPortrait as Portrait } from "./HobPortrait";
 import { searchWorkspace } from "./model";
@@ -10,10 +11,10 @@ import {
   type CommandGroup, type CommandOption, type WorkspaceState,
 } from "./commandItems";
 
-type Props = { open: boolean; onClose: () => void; bots: Bot[]; coordinator?: Bot; demo: boolean; onNewJob: () => void };
+type Props = { pages: readonly Page[]; open: boolean; onClose: () => void; bots: Bot[]; coordinator?: Bot; demo: boolean; onNewJob: () => void };
 
 /** The ⌘K bar: a modal dialog with a combobox input over a listbox of local items, hobs and workspace results. */
-export function CommandBar({ open, onClose, bots, coordinator, demo, onNewJob }: Props) {
+export function CommandBar({ pages, open, onClose, bots, coordinator, demo, onNewJob }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
@@ -43,7 +44,7 @@ export function CommandBar({ open, onClose, bots, coordinator, demo, onNewJob }:
   }
 
   const { theme } = useHearthTheme();
-  const groups = commandGroups({ text, bots, coordinator, demo, theme, workspace });
+  const groups = commandGroups({ pages, text, bots, coordinator, demo, theme, workspace });
   const ask = askOption(text, coordinator);
   const options = [...groups.flatMap(g => g.options), ...(ask ? [ask] : [])];
   const current = options.find(o => o.key === active && enabled(o)) ? active : options.find(enabled)?.key;

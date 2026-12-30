@@ -1,0 +1,64 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { menuPages, morePages, type Page } from "./frame/page";
+import { commandGroups } from "./hearth/commandItems";
+import { Hearth } from "./hearth/Hearth";
+import { MoreSheet } from "./hearth/MoreSheet";
+import type { Snapshot } from "./hearth/model";
+import { pages } from "./pages";
+
+const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[], phone: false }));
+vi.mock("react", async original => ({
+  ...await original<typeof import("react")>(),
+  useState: (initial: unknown) => {
+    const index = harness.index++;
+    return [index in harness.values ? harness.values[index] : typeof initial === "function" ? initial() : initial, vi.fn()];
+  },
+}));
+vi.mock("./components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }) }));
+vi.mock("./hearth/WorkspaceHeader", async original => ({ ...await original<typeof import("./hearth/WorkspaceHeader")>(), usePhoneLayout: () => harness.phone }));
+
+const sample: Page = { path: "/sample-page", title: "Sample page", menu: { icon: "files", label: "Sample page", tab: 7 }, element: <h1>Sample page body</h1> };
+const withSample = [...pages, sample];
+const state = { jobs: [], artifacts: [], deliveries: [], schedules: [], monitors: [], demo: true, last: "", now: "", prefs: { timezone: "UTC" } } as unknown as Snapshot;
+
+beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
+afterEach(() => { harness.phone = false; vi.unstubAllGlobals(); });
+
+function render(path: string) {
+  harness.index = 0;
+  harness.values = [false, [], [], state, [], [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
+  return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth pages={withSample} /></MemoryRouter>);
+}
+
+it("draws a page added to the list at its address, titled and lit in the header", () => {
+  const html = render("/sample-page");
+  expect(html).toContain("<h1>Sample page body</h1>");
+  expect(html).toContain("<title>Sample page · Hob</title>");
+  const tabs = html.match(/<nav class="hb-tabs" aria-label="Sections">(.*?)<\/nav>/s)![1];
+  expect(tabs).toMatch(/<a [^>]*aria-current="page"[^>]*href="\/sample-page"[^>]*><span>Sample page<\/span><\/a>/);
+});
+
+it("puts it under More on a phone, past the four tabs the bar holds", () => {
+  harness.phone = true;
+  const bar = render("/sample-page").match(/<nav class="hb-tabbar".*?<\/nav>/s)![0];
+  expect(bar).not.toContain('href="/sample-page"');
+  expect(bar).toMatch(/<button type="button" class="active" aria-haspopup="dialog"/);
+  harness.values = [];
+  const sheet = renderToStaticMarkup(<MemoryRouter><MoreSheet name="" demo places={morePages(withSample)} page={sample} onClose={vi.fn()} onSearch={vi.fn()} /></MemoryRouter>);
+  expect(sheet).toMatch(/<a [^>]*aria-current="page"[^>]*href="\/sample-page"/);
+});
+
+it("lists it under Go to in the search bar", () => {
+  const [goTo] = commandGroups({ pages: withSample, text: "sample", bots: [], demo: true, theme: "light", workspace: { status: "idle" } });
+  expect(goTo.label).toBe("Go to");
+  expect(goTo.options).toMatchObject([{ key: "go-sample-page", label: "Sample page", to: "/sample-page" }]);
+});
+
+it("gives each page its own address and each parent a place in the menu", () => {
+  const paths = pages.map(page => page.path);
+  expect(new Set(paths).size).toBe(paths.length);
+  const menu = new Set(menuPages(pages).map(page => page.path));
+  for (const page of pages) if (page.parent) expect(menu, page.path).toContain(page.parent);
+});

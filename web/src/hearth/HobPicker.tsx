@@ -1,5 +1,5 @@
 import type { Bot, Group } from "../api";
-import { Portrait } from "./Hearth";
+import { HobPortrait as Portrait } from "./HobPortrait";
 import type { JobInput, Snapshot } from "./model";
 import { botName, hobRole } from "./presentation";
 

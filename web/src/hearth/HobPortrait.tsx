@@ -67,3 +67,5 @@ export function HobPortrait({ bot, state, size = 45, slot }: {
     <path d="M28 46Q32 49 36 46" stroke="#683d32" strokeLinecap="round" strokeWidth="1.2" fill="none"/>
   </svg>;
 }
+
+export const renderHearthPortrait = (id: string, size: number, state?: "working" | "waiting") => <HobPortrait bot={id} size={size} state={state}/>;

@@ -1,5 +1,6 @@
 import { ApiError } from "../api";
 import type { Bot } from "../api";
+import { menuPages, type Page } from "../frame/page";
 import type { IconName } from "./Icon";
 import type { SearchKind, SearchResponse, SearchResult } from "./model";
 import { HEARTH_GUIDE, hobRole, listTime } from "./presentation";
@@ -40,15 +41,13 @@ export type WorkspaceState =
   | { status: "done"; results: SearchResult[] }
   | { status: "error" };
 
-const goTo: CommandOption[] = [
-  { kind: "go", key: "go-chat", label: "Main chat", icon: "chat", to: "/" },
-  { kind: "go", key: "go-board", label: "Board", icon: "board", to: "/board" },
-  { kind: "go", key: "go-inbox", label: "Inbox", icon: "inbox", to: "/inbox" },
-  { kind: "go", key: "go-hobs", label: "Team", icon: "hobs", to: "/hobs" },
-  { kind: "go", key: "go-files", label: "Files", icon: "files", to: "/artifacts" },
-  { kind: "go", key: "go-schedules", label: "Schedules", icon: "clock", to: "/schedules" },
-  { kind: "go", key: "go-settings", label: "Settings", icon: "settings", to: "/settings/delivery" },
-  { kind: "link", key: "go-help", label: "Help", icon: "question", href: HEARTH_GUIDE },
+const help: CommandOption = { kind: "link", key: "go-help", label: "Help", icon: "question", href: HEARTH_GUIDE };
+
+const goTo = (pages: readonly Page[]): CommandOption[] => [
+  ...menuPages(pages).flatMap(({ path, menu: { icon, label, search } }): CommandOption[] => search === false ? [] : [
+    { kind: "go", key: `go-${label.toLowerCase().replaceAll(" ", "-")}`, label: search ?? label, icon, to: path },
+  ]),
+  help,
 ];
 
 function actions(hobsOnDuty: boolean, demo: boolean, theme: Theme): CommandOption[] {
@@ -70,15 +69,15 @@ const fold = (text: string) => text.toLocaleLowerCase();
 const matches = (query: string, ...fields: string[]) => fields.some(field => fold(field).includes(query));
 
 /** The bar's groups for a query: local items, hobs from the loaded bot list, the workspace (dated as the Inbox dates them), then the Ask row. */
-export function commandGroups({ text, bots, coordinator, demo, theme, workspace, dateLabel = listTime }: {
-  text: string; bots: Bot[]; coordinator?: Bot; demo: boolean; theme: Theme; workspace: WorkspaceState; dateLabel?: (date: string) => string;
+export function commandGroups({ pages, text, bots, coordinator, demo, theme, workspace, dateLabel = listTime }: {
+  pages: readonly Page[]; text: string; bots: Bot[]; coordinator?: Bot; demo: boolean; theme: Theme; workspace: WorkspaceState; dateLabel?: (date: string) => string;
 }): CommandGroup[] {
   const query = fold(text.trim());
   const onDuty = bots.filter(b => b.enabled);
   const nameOf = (id: string) => bots.find(b => b.id === id)?.display_name || id;
   const local = (options: CommandOption[]) => options.filter(o => (o.kind === "go" || o.kind === "job" || o.kind === "link" || o.kind === "theme") && (!query || matches(query, o.label)));
   const groups: CommandGroup[] = [
-    { key: "go", label: "Go to", options: local(goTo) },
+    { key: "go", label: "Go to", options: local(goTo(pages)) },
     { key: "actions", label: "Actions", options: local(actions(onDuty.length > 0, demo, theme)) },
   ];
   if (!query) return groups.filter(g => g.options.length);

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { pages } from "../pages";
 import { Hearth } from "./Hearth";
 import type { Snapshot } from "./model";
 
@@ -30,7 +31,7 @@ function render(route: string, state: string, extra: Partial<Snapshot> = {}, tas
   harness.index = 0;
   harness.values = [false, approvals, [], snapshot, [{ id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }],
     [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
-  return renderToStaticMarkup(<MemoryRouter initialEntries={[route]}><Hearth/></MemoryRouter>);
+  return renderToStaticMarkup(<MemoryRouter initialEntries={[route]}><Hearth pages={pages}/></MemoryRouter>);
 }
 
 const inbox = (state: string, extra?: Partial<Snapshot>, task?: string) => render("/inbox?filter=needs", state, extra, task).match(/<article class="hb-needs-card"[^>]*>(.*?)<\/article>/s)![1];
@@ -113,7 +114,7 @@ it("opens the thread of work the lead handed a hob in chat from its working card
   const bots = [{ id: "bracken", display_name: "Bracken", enabled: true, is_coordinator: true, group_id: "ours" }, { id: "pip", display_name: "Pip", enabled: true, group_id: "ours" }];
   harness.index = 0;
   harness.values = [false, [], work, snapshot, bots, [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
-  const page = renderToStaticMarkup(<MemoryRouter initialEntries={["/hobs"]}><Hearth/></MemoryRouter>);
+  const page = renderToStaticMarkup(<MemoryRouter initialEntries={["/hobs"]}><Hearth pages={pages}/></MemoryRouter>);
   const pip = page.match(/<article class="hb-team-card working" aria-labelledby="team-pip">(.*?)<\/article>/s)![0];
   expect(pip).toMatch(/href="\/threads\/turn-1"[^>]*>Open job thread</);
   expect(pip).not.toContain("Watch");

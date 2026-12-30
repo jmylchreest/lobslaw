@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { morePages } from "../frame/page";
+import { pages } from "../pages";
 import { Hearth } from "./Hearth";
 import { MoreSheet } from "./MoreSheet";
 import { AccountMenu, sessionName } from "./WorkspaceIdentity";
@@ -37,7 +39,7 @@ function render(path: string, snapshot = state) {
   harness.values = [false, [], [], snapshot,
     [{ id: "bracken", display_name: "Bracken", enabled: true, is_coordinator: true, group_id: "ours" }],
     [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "e.e. Hollow", "", "", ""];
-  return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth/></MemoryRouter>);
+  return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth pages={pages}/></MemoryRouter>);
 }
 
 it("keeps the brand, workshop and account in the header, identical across Home, Inbox, Team, Schedules, Settings and Approvals", () => {
@@ -98,7 +100,7 @@ it("says how many hobs a working lead is coordinating", () => {
     { id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }, { id: "pip", display_name: "Pip", enabled: true, group_id: "ours" }];
   harness.values = [false, [], [item("a", "fern", "claimed"), item("b", "pip", "waiting"), item("c", "pip", "claimed"), item("d", "bracken", "claimed"), item("e", "fern", "done")],
     state, bots, [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
-  const html = renderToStaticMarkup(<MemoryRouter initialEntries={["/"]}><Hearth/></MemoryRouter>);
+  const html = renderToStaticMarkup(<MemoryRouter initialEntries={["/"]}><Hearth pages={pages}/></MemoryRouter>);
   expect(html.match(/<nav class="hb-channel-list".*?<\/nav>/s)![0]).toContain('aria-label="Bracken, coordinating 2 hobs, lead"');
 });
 
@@ -192,7 +194,7 @@ it("shows a display name as written and tidies only an id", () => {
   expect(sessionName({ user_id: "user:james" })).toBe("James");
   harness.index = 0;
   harness.values = [];
-  const sheet = renderToStaticMarkup(<MemoryRouter><MoreSheet name="e.e. cummings" demo={false} onClose={vi.fn()} onSearch={vi.fn()}/></MemoryRouter>);
+  const sheet = renderToStaticMarkup(<MemoryRouter><MoreSheet name="e.e. cummings" demo={false} places={morePages(pages)} onClose={vi.fn()} onSearch={vi.fn()}/></MemoryRouter>);
   expect(sheet).toContain("Signed in as e.e. cummings");
 });
 

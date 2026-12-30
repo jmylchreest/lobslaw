@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
+import { matchPage } from "../frame/page";
+import { pages } from "../pages";
 import { pageTitle } from "./pageTitle";
 
-const title = (pathname: string, needsYou = 0, name?: string) => pageTitle({ pathname }, needsYou, name);
+const title = (pathname: string, needsYou = 0, name?: string) => pageTitle(matchPage(pages, { pathname })?.page.title, needsYou, name);
 
 it("names the page, as the router matches it", () => {
   expect(["/", "/board", "/Board/", "/inbox", "/inbox/d1", "/schedules/new", "/artifacts/a1", "/hobs", "/threads", "/settings/delivery", "/no-such-page"].map(path => title(path)))

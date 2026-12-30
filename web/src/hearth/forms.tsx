@@ -4,7 +4,10 @@ import { pollSerially, SubmitButton, Switch, useAsyncAction } from "../component
 import { api, request } from "../api";
 import { PushControls } from "../components/PushControls";
 import { InstallApp } from "../components/Pwa";
-import { Button, chime, Portrait, useDesk } from "./Hearth";
+import { useDesk } from "../frame/DeskProvider";
+import { chime } from "../lib/chime";
+import { Button } from "../ui/button";
+import { Portrait } from "./Hearth";
 import { HobPicker, jobTaker } from "./HobPicker";
 import { carriedJob } from "./newJobDraft";
 import { botName } from "./presentation";

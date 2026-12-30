@@ -1,6 +1,7 @@
 import go from "../../../internal/hearth/search.go?raw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type Bot } from "../api";
+import { pages } from "../pages";
 import type { SearchResponse, SearchResult } from "./model";
 import {
   askOption, commandGroups, commandKey, COMPOSER_WAIT_FRAMES, focusDraftAfterRelease, isAppPath, isCommandShortcut, serverQuery, WorkspaceSearch,
@@ -16,7 +17,7 @@ const bots = [bracken, fern, pip];
 const result = (id: string, title: string, extra: Partial<SearchResult> = {}): SearchResult =>
   ({ type: "artifact", id, title, snippet: "", link: `/artifacts/${id}`, bot: "fern", date: "2026-12-08T17:10:00Z", ...extra });
 const groups = (text: string, workspace: WorkspaceState = { status: "idle" }, list = bots) =>
-  commandGroups({ text, bots: list, coordinator: bracken, demo: true, theme: "light", workspace, dateLabel: () => "8 Dec" });
+  commandGroups({ pages, text, bots: list, coordinator: bracken, demo: true, theme: "light", workspace, dateLabel: () => "8 Dec" });
 const shape = (text: string, workspace?: WorkspaceState, list?: Bot[]) =>
   groups(text, workspace, list).map(g => [g.label, g.options.map(o => o.key)]);
 
@@ -44,13 +45,13 @@ describe("server limits", () => {
 describe("result grouping", () => {
   it("offers only Go to and Actions for an empty query", () => {
     expect(shape("")).toEqual([
-      ["Go to", ["go-chat", "go-board", "go-inbox", "go-hobs", "go-files", "go-schedules", "go-settings", "go-help"]],
+      ["Go to", ["go-chat", "go-board", "go-inbox", "go-team", "go-files", "go-schedules", "go-settings", "go-help"]],
       ["Actions", ["act-job", "act-schedule", "act-monitor", "act-theme"]],
     ]);
   });
 
   it("offers Add a hob outside the sample workshop", () => {
-    const live = commandGroups({ text: "", bots, coordinator: bracken, demo: false, theme: "light", workspace: { status: "idle" }, dateLabel: String });
+    const live = commandGroups({ pages, text: "", bots, coordinator: bracken, demo: false, theme: "light", workspace: { status: "idle" }, dateLabel: String });
     expect(live[1].options.map(o => o.key)).toContain("act-hob");
   });
 
@@ -74,7 +75,7 @@ describe("result grouping", () => {
     try {
       const today = new Date(2026, 11, 9, 21, 4).toISOString(), older = new Date(2026, 11, 8, 17, 10).toISOString();
       const workspace: WorkspaceState = { status: "done", results: [result("a", "Pricing today", { date: today }), result("b", "Pricing before", { date: older })] };
-      const metas = commandGroups({ text: "pricing", bots, coordinator: bracken, demo: true, theme: "light", workspace }).find(g => g.key === "workspace")!.options.map(o => o.kind === "result" && o.meta);
+      const metas = commandGroups({ pages, text: "pricing", bots, coordinator: bracken, demo: true, theme: "light", workspace }).find(g => g.key === "workspace")!.options.map(o => o.kind === "result" && o.meta);
       expect(metas).toEqual(["File · Fern · 9:04 PM", "File · Fern · Dec 8"]);
     } finally {
       vi.useRealTimers();
@@ -122,7 +123,7 @@ describe("result grouping", () => {
 
   it("offers the theme the workshop is not in", () => {
     const action = (theme: "light" | "dark", text = "") =>
-      commandGroups({ text, bots, coordinator: bracken, demo: true, theme, workspace: { status: "idle" }, dateLabel: String })
+      commandGroups({ pages, text, bots, coordinator: bracken, demo: true, theme, workspace: { status: "idle" }, dateLabel: String })
         .find(g => g.key === "actions")?.options.find(o => o.key === "act-theme");
     expect(action("light")).toEqual({ kind: "theme", key: "act-theme", label: "Switch to dark theme", icon: "theme", theme: "dark" });
     expect(action("dark")).toMatchObject({ label: "Switch to light theme", theme: "light" });
