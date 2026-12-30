@@ -23,6 +23,14 @@ var ErrUpgradeConflict = errors.New("upgrade transition conflict")
 // errLocalOnlyBeforeContract marks a contract refusal that a lagging follower may retry later.
 var errLocalOnlyBeforeContract = errors.New("local-only work requires a newer active data contract")
 
+// localOnlyContractError carries the contract a follower must reach before retrying a refusal.
+type localOnlyContractError struct {
+	error
+	required uint32
+}
+
+func (e localOnlyContractError) Unwrap() error { return e.error }
+
 func readContract(tx *bolt.Tx) (dataformat.ContractState, error) {
 	state := dataformat.ContractState{Active: 1}
 	for _, name := range teamBuckets {
@@ -226,14 +234,17 @@ var continuationFloorField = (&pb.Continuation{}).ProtoReflect().Descriptor().Fi
 
 // localOnlyRefused gates work restrictions at 17 and persisted execution floors at 19.
 func localOnlyRefused(entry *pb.LogEntry, active uint32) error {
-	if active >= contractSessionFloor {
-		return nil
-	}
-	if containsLocalOnly(entry.ProtoReflect(), active) {
-		return fmt.Errorf("%w: work carries local-only restriction", errLocalOnlyBeforeContract)
-	}
-	if hasLocalOnlyPayload(entry, active) {
-		return fmt.Errorf("%w: batch carries local-only payload", errLocalOnlyBeforeContract)
+	// Check the highest requirement first so a prepared lower contract cannot make a mixed write retryable.
+	for _, required := range []uint32{contractSessionFloor, contractLocalOnly} {
+		if active >= required {
+			continue
+		}
+		if containsLocalOnly(entry.ProtoReflect(), required-1) {
+			return localOnlyContractError{fmt.Errorf("%w: work carries local-only restriction", errLocalOnlyBeforeContract), required}
+		}
+		if hasLocalOnlyPayload(entry, required-1) {
+			return localOnlyContractError{fmt.Errorf("%w: batch carries local-only payload", errLocalOnlyBeforeContract), required}
+		}
 	}
 	return nil
 }

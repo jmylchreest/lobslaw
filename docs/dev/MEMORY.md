@@ -645,8 +645,9 @@ document. `compute.Compactor` is the caller that composes the two.
 `LoadTranscript` returns the summary and only the messages after it, so the
 compacted head is represented once rather than twice.
 
-At contract 17, each append ratchets `SessionRecord.routing_floor` alongside the
-sticky `local_only` marker. Both survive retention and folding until Forget.
+At data contract 19, each append ratchets `SessionRecord.routing_floor` alongside
+the sticky session `local_only` marker; both are refused at contracts 17 and 18 and
+survive retention and folding until Forget. `WorkRestrictions.local_only` requires contract 17.
 Compaction restores the snapshot's restrictions before summary and title calls;
 the queue's context merge independently protects coalesced jobs.
 

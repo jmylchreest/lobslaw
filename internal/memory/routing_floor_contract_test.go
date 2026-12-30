@@ -1,11 +1,14 @@
 package memory
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/raft"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -62,6 +65,10 @@ func TestStoredRoutingFloorContract(t *testing.T) {
 					if !refused {
 						continue
 					}
+					var refusal localOnlyContractError
+					if !errors.As(err, &refusal) || refusal.required != contractSessionFloor {
+						t.Errorf("%T proposal lost required contract 19: %v", entry.Payload, err)
+					}
 					if above := fieldAbove(entry.ProtoReflect(), active); entry.GetArchiveBatch() == nil && entry.GetShareBatch() == nil && above != contractSessionFloor {
 						t.Errorf("field contract walker lost execution floor: %d", above)
 					}
@@ -72,6 +79,66 @@ func TestStoredRoutingFloorContract(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestForwardRequiredContract(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name     string
+		active   uint32
+		prepared uint32
+		work     bool
+		want     error
+	}{
+		{"session-floor-steady-17", contractLocalOnly, 0, false, ErrProposalRefused},
+		{"session-floor-prepared-18", contractLocalOnly, contractHearthLocalOnly, false, ErrProposalRefused},
+		{"session-floor-prepared-19", contractHearthLocalOnly, contractSessionFloor, false, ErrForwardUnavailable},
+		{"work-local-only-prepared-17", contractSessionCAS, contractLocalOnly, true, ErrForwardUnavailable},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			follower := controlCluster(t)[1]
+			store := follower.fsm.store
+			activateDirect(t, store, test.active)
+			if test.prepared != 0 {
+				prepare := &pb.UpgradeCommand{Action: "prepare", TransitionId: test.name, Target: test.prepared,
+					ExpectedEpoch: 0, MembershipIndex: 1, MemberIds: []string{"a", "b", "c", "d"}}
+				if err := store.applyUpgrade(prepare, 1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			follower.SetLeaderDialer(func(context.Context, string) (*grpc.ClientConn, error) {
+				t.Error("contract-refused write must not dial the leader")
+				return nil, errors.New("unexpected leader dial")
+			})
+			entry := &pb.LogEntry{Op: pb.LogOp_LOG_OP_PUT, Id: "session",
+				Payload: &pb.LogEntry_Session{Session: &pb.SessionRecord{Id: "session", RoutingFloor: "local"}}}
+			required := contractSessionFloor
+			if test.work {
+				entry.Payload = &pb.LogEntry_ScheduledTask{ScheduledTask: &pb.ScheduledTaskRecord{
+					Id: "routine", WorkRestrictions: &pb.WorkRestrictions{LocalOnly: true},
+				}}
+				required = contractLocalOnly
+			}
+			raw, err := proto.Marshal(entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if follower.IsLeader() || follower.LeaderAddress() == "" {
+				t.Fatal("test node must be a follower with a known leader")
+			}
+			_, err = follower.ApplyOrForward(t.Context(), raw, time.Second)
+			if !errors.Is(err, test.want) {
+				t.Fatalf("ApplyOrForward = %v, want %v", err, test.want)
+			}
+			if errors.Is(err, ErrProposalRefused) == errors.Is(err, ErrForwardUnavailable) {
+				t.Fatalf("refusal and retryable outage must be mutually exclusive: %v", err)
+			}
+			var refusal localOnlyContractError
+			if !errors.As(err, &refusal) || refusal.required != required || !errors.Is(err, errLocalOnlyBeforeContract) {
+				t.Fatalf("ApplyOrForward lost required contract %d: %v", required, err)
+			}
+		})
 	}
 }
 
