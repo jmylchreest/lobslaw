@@ -4,11 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RoutineHistory, Snapshot } from "../../hearth/model";
 import { Schedules } from "./Schedules";
 
-const fixture = vi.hoisted(() => ({ histories: [] as RoutineHistory[], state: {} as object }));
+const fixture = vi.hoisted(() => ({ histories: [] as RoutineHistory[], state: {} as object, phone: false }));
 vi.mock("react", async original => {
   const react = await original<typeof import("react")>();
   return { ...react, useState: (initial: unknown) => [Array.isArray(initial) ? fixture.histories : initial, vi.fn()] };
 });
+vi.mock("../../hearth/WorkspaceHeader", () => ({ usePhoneLayout: () => fixture.phone }));
 vi.mock("../../frame/DeskProvider", () => ({
   useDesk: () => ({ state: fixture.state, bots: [], team: { id: "ours" }, mutate: vi.fn(), setMessage: vi.fn() }),
 }));
@@ -24,7 +25,7 @@ function render(state: object = {}, histories: RoutineHistory[] = []) {
 }
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-26T10:00:00Z")); });
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); fixture.phone = false; });
 
 it("lists owner-authorised bot routines, their next run and their history", () => {
   const html = render({}, [{ id: "routine", source: "bot", owner: "user:alice", bot: "worker", title: "Morning brief", timezone: "Europe/London", schedule: "0 9 * * *", nextRun: "2026-12-27T09:00:00Z", paused: false,
@@ -64,6 +65,14 @@ it("shows only this team's schedules and watches", () => {
   expect(html).toContain('role="switch" aria-checked="true"');
   expect(html).not.toContain("Their brief");
   expect(html).toContain("Nothing being watched yet.");
+});
+
+it("does not call a day empty before bot routines have loaded", () => {
+  fixture.phone = true;
+  // It is Saturday, and this runs on Mondays.
+  const html = render({ schedules: [{ ...schedule, cadence: "weekly", date: "2026-12-28", next: "2026-12-28T09:00:00Z" }] });
+  expect(html).toContain("No known runs on this day.");
+  expect(html).not.toContain("Nothing on this day.");
 });
 
 it("has no switch for a finished one-off", () => {

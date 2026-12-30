@@ -29,18 +29,18 @@ export function Schedules() {
   const phone = usePhoneLayout();
   const zone = scheduleZone(state.prefs.timezone);
   const [histories, setHistories] = useState<RoutineHistory[]>([]);
-  const [historyError, setHistoryError] = useState(false);
+  const [history, setHistory] = useState<"loading" | "read" | "failed">("loading");
   // History changes at most once a run, so poll slowly.
   useEffect(() => {
     const controller = new AbortController();
     const stop = pollSerially(async () => {
       try {
         setHistories(await request<RoutineHistory[]>("/v1/hearth/routine-history", { signal: controller.signal }));
-        setHistoryError(false);
+        setHistory("read");
       } catch {
         if (!controller.signal.aborted) {
           setHistories([]);
-          setHistoryError(true);
+          setHistory("failed");
         }
       }
     }, routineHistoryPollMs);
@@ -130,7 +130,7 @@ export function Schedules() {
       </Notice>
     </KeepFocus>}
     note="Pausing a schedule stops future runs. A job already running keeps going until you stop it. Jobs and watches carry on through quiet hours.">
-    {!!entries.size && (phone ? <WeekList days={days} partial={!!nextOnly || historyError} /> : <WeekColumns days={days} />)}
+    {!!entries.size && (phone ? <WeekList days={days} partial={!!nextOnly || history !== "read"} /> : <WeekColumns days={days} />)}
     {days.every(day => !day.entries.length) && <p>{!nextRun ? "No upcoming runs" : due(nextRun) ? "A run is due now." : `Nothing in the next seven days. Next run · ${date(nextRun, zone)}`}</p>}
     {weekNote && <p>{weekNote}</p>}
     <Columns>
@@ -157,7 +157,7 @@ export function Schedules() {
           {scheduleSuggestions.map(s => <Row key={s.title} title={s.title} detail={s.outcome}
             end={<ButtonLink to={`/schedules/new?example=${encodeURIComponent(s.title)}`} label={`Use ${s.title}`}>Use this</ButtonLink>} />)}
         </RowList>}</KeepFocus>
-        {historyError && <p role="status">Routine history is unavailable. Try again shortly.</p>}
+        {history === "failed" && <p role="status">Routine history is unavailable. Try again shortly.</p>}
         <KeepFocus>{!!botRoutines.length && <Section title="Bot routines">
           <RowList>
             {botRoutines.map(row => <Row key={row.id} lead={<HobPortrait bot={row.bot} size={38} />} title={row.title}
