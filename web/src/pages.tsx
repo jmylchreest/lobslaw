@@ -4,6 +4,7 @@ import type { Page } from "./frame/page";
 import { Conversation, HobProfile, LegacyAssignment, NotFound } from "./hearth/Hearth";
 import { GiveJob, MonitorForm } from "./hearth/forms";
 import { Team } from "./hearth/Team";
+import { chatPath } from "./hearth/presentation";
 import { LearnedReviews } from "./routes/LearnedReviews";
 import { inboxAddress, isOldChatLink, jobsAddress } from "./lib/oldAddresses";
 import { Files } from "./pages/files/Files";
@@ -22,7 +23,7 @@ import { TaskApprovals } from "./routes/TaskApprovals";
 function HomeAddress() {
   const { coordinator } = useDesk();
   const { search } = useLocation();
-  return coordinator && isOldChatLink(search) ? <Navigate to={`/bots/${encodeURIComponent(coordinator.id)}${search}`} replace /> : <Home />;
+  return coordinator && isOldChatLink(search) ? <Navigate to={`${chatPath(coordinator.id)}${search}`} replace /> : <Home />;
 }
 
 function InboxAddress() {
@@ -30,7 +31,16 @@ function InboxAddress() {
 }
 
 function OldJobsAddress() {
-  return <Navigate to={jobsAddress(useLocation().search)} replace />;
+  const { pathname, search } = useLocation();
+  return <Navigate to={jobsAddress(pathname, search)} replace />;
+}
+
+/** The old address of the lead's chat. */
+function CoordinatorAddress() {
+  const { coordinator, read } = useDesk();
+  // The lead is not known until the hobs load.
+  if (!coordinator && read.hobs === undefined) return null;
+  return <Navigate to={`${chatPath(coordinator?.id)}${useLocation().search}`} replace />;
 }
 
 /** A delivery with a saved file reads as that report. */
@@ -79,7 +89,7 @@ export const pages: readonly Page[] = [
 
   // Old addresses.
   { path: "/inbox", element: <InboxAddress /> },
-  { path: "/coordinator", element: <Navigate to="/" replace /> },
+  { path: "/coordinator", element: <CoordinatorAddress /> },
   { path: "/jobs/new", element: <LegacyAssignment /> },
   { path: "/board", element: <OldJobsAddress /> },
   { path: "/threads", element: <OldJobsAddress /> },

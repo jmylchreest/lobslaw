@@ -126,4 +126,3 @@ export function recordRows(thread: JobThread, entries: readonly ThreadEntry[], {
   }
   return rows;
 }
-

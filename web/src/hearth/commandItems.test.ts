@@ -148,7 +148,7 @@ describe("focus after Ask", () => {
 
   it("waits for the Enter that chose Ask to be released before focusing the composer", () => {
     const { keys, composer, env, run, listening } = setup("what changed?");
-    focusDraftAfterRelease("what changed?", "Enter", env);
+    focusDraftAfterRelease("what changed?", "Enter", "/", env);
     run(3);
     expect(composer.focus).not.toHaveBeenCalled();
     keys.dispatchEvent(keyup("Shift"));
@@ -163,7 +163,7 @@ describe("focus after Ask", () => {
 
   it("focuses after a click once main chat has seeded the draft", () => {
     const { composer, env, run, frames } = setup("", "/inbox");
-    focusDraftAfterRelease("hello", undefined, env);
+    focusDraftAfterRelease("hello", undefined, "/", env);
     run();
     expect(composer.focus).not.toHaveBeenCalled();
     env.path = () => "/";
@@ -176,7 +176,7 @@ describe("focus after Ask", () => {
 
   it("never focuses a composer holding anything but the asked text", () => {
     const { composer, env, run, frames, listening } = setup("my unsent note");
-    focusDraftAfterRelease("hello", undefined, env);
+    focusDraftAfterRelease("hello", undefined, "/", env);
     run(COMPOSER_WAIT_FRAMES + 1);
     expect(frames).toHaveLength(0);
     expect(composer.focus).not.toHaveBeenCalled();
@@ -185,7 +185,7 @@ describe("focus after Ask", () => {
 
   it("gives up when the keyup is lost and the reader moves on", () => {
     const { keys, composer, where, env, run, frames, listening } = setup("hello");
-    focusDraftAfterRelease("hello", "Enter", env);
+    focusDraftAfterRelease("hello", "Enter", "/", env);
     run(2);
     expect(listening()).toBe(1);
     where.path = "/inbox";
@@ -201,7 +201,7 @@ describe("focus after Ask", () => {
   it("gives up when the window loses focus or the page is hidden", () => {
     for (const [target, type] of [["keys", "blur"], ["page", "visibilitychange"]] as const) {
       const s = setup("hello");
-      focusDraftAfterRelease("hello", "Enter", s.env);
+      focusDraftAfterRelease("hello", "Enter", "/", s.env);
       s[target].dispatchEvent(new Event(type));
       expect(s.listening()).toBe(0);
       s.keys.dispatchEvent(keyup("Enter"));
@@ -212,7 +212,7 @@ describe("focus after Ask", () => {
 
   it("gives up after the frame budget when the key is never released", () => {
     const { composer, env, run, frames, listening } = setup("hello");
-    focusDraftAfterRelease("hello", "Enter", env);
+    focusDraftAfterRelease("hello", "Enter", "/", env);
     run(COMPOSER_WAIT_FRAMES + 1);
     expect(frames).toHaveLength(0);
     expect(listening()).toBe(0);

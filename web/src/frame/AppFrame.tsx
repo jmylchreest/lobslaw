@@ -25,7 +25,7 @@ import { useChatBeside } from "./useChatBeside";
 const applePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function AppFrame({ pages }: { pages: readonly Page[] }) {
-  const { state, error, retry, message, setMessage, groups, team, setGroup, userName, bots, coordinator, inbox: summary, approvals: teamApprovals, work, threads, mutate, newJob, jobDraft, jobAttempts, keepJob, closeJob, setTopActions } = useFrameDesk();
+  const { state, error, retry, message, setMessage, groups, team, setGroup, userName, bots, coordinator, inbox: summary, approvals: teamApprovals, work, threads, mutate, newJob, jobDraft, jobAttempts, keepJob, closeJob, setTopActions, prefSaving } = useFrameDesk();
   // Schedules has its own pause note.
   const onSchedules = !!useMatch({ path: "/schedules", end: true });
   const [commandOpen, setCommandOpen] = useState(false);
@@ -79,7 +79,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
               <button type="button" className="hb-search" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K" title={`Jump to job, hob or file (${applePlatform() ? "⌘K" : "Ctrl K"})`} onClick={() => setCommandOpen(true)}>
                 <Icon name="search" size={14}/><span>Jump to job, hob or file</span><kbd aria-hidden="true">{applePlatform() ? "⌘K" : "Ctrl K"}</kbd>
               </button>
-              <AccountMenu name={userName} demo={state.demo} groups={groups} team={team} onGroupChange={setGroup}/>
+              <AccountMenu name={userName} demo={state.demo} groups={groups} team={team} onGroupChange={setGroup} settled={prefSaving.settled}/>
             </div>
           </header>
         )}

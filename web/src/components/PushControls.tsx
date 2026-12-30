@@ -4,6 +4,7 @@ import { setRoster } from "../theme";
 import { mascotSVG } from "./Mascot";
 import { clearLocalPush, pushBindingEpoch, savePushBinding } from "../pushBinding";
 import { Switch, useAsyncAction } from "./ui";
+import "./pwa.css";
 
 async function cacheAgentIcons() {
   const bots = await api.listBots();

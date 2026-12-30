@@ -26,6 +26,7 @@ import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../hearth/liv
 import type { Progress } from "../hearth/model";
 import { jobCommand } from "../hearth/newJobDraft";
 import { clock } from "../hearth/presentation";
+import { placeAt, placedLine, type Place } from "../lib/place";
 
 /** One bot, one room.
  *
@@ -51,9 +52,12 @@ type Entry =
   | { kind: "posted"; id: string; at: number; node: ReactNode };
 
 type RoomPortrait = (id: string, size: number, state?: "working" | "waiting") => ReactNode;
-/** Where a reader had scrolled to in each conversation, as a line and its distance from the top. */
-const places = new Map<string, { line: number; offset: number }>();
-const lines = (pane: Element) => [...pane.querySelectorAll(".thread-in :is(.msg, p, li, pre, tr, h1, h2, h3, h4)")];
+/** Where a reader had scrolled to in each conversation. */
+const places = new Map<string, Place>();
+const lines = (pane: Element) => [...pane.querySelectorAll(".thread-in :is(.msg, p, li, pre, tr, h1, h2, h3, h4)")].map(el => {
+  const { messageId, workId, jobId, request } = el.closest<HTMLElement>("[data-message-id], [data-work-id], [data-job-id], [data-request]")?.dataset ?? {};
+  return { el, entry: messageId ?? workId ?? jobId ?? request, text: el.textContent };
+});
 
 export interface ConversationPresentation {
   /** Names the conversation, so the panel and the full page share a scroll position. */
@@ -222,7 +226,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       return;
     }
     if (!ask && kept.current && !selectedWork) {
-      const line = lines(pane)[kept.current.line];
+      const line = placedLine(lines(pane), kept.current)?.el;
       if (line) pane.scrollTop += line.getBoundingClientRect().top - pane.getBoundingClientRect().top - kept.current.offset;
       lastScrollTop.current = pane.scrollTop;
       return;
@@ -248,10 +252,10 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     return () => {
       observer.disconnect();
       if (!place || kept.current || !pane.isConnected) return;
-      const top = pane.getBoundingClientRect().top, tops = lines(pane).map(line => line.getBoundingClientRect().top - top);
+      const top = pane.getBoundingClientRect().top, all = lines(pane), tops = all.map(({ el }) => el.getBoundingClientRect().top - top);
       const line = tops.findIndex(offset => offset >= 0);
       if (follow.current || line < 0) places.delete(place);
-      else places.set(place, { line, offset: tops[line] });
+      else places.set(place, placeAt(all, line, tops[line]));
     };
   }, [threadMounted]);
   useEffect(() => {
@@ -417,7 +421,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 const entry = e.kind === "said" ? <Said key={e.id} e={e} bot={bot} portrait={portrait} debug={!presentation || !!presentation.debug} you={presentation ? presentation.you || "You" : undefined} />
                 : e.kind === "live-job" ? <LiveJobCard key={`job-${e.job.id}`} job={e.job} title={e.title} names={names} portrait={portrait} demo={presentation?.demo}
                     reports={live?.reports.filter(report => report.turn === e.job.id) ?? []} progress={live?.progress} now={live?.now} onChanged={() => { reloadWork(); reloadFeed(); }} />
-                : e.kind === "posted" ? <div className="hb-publication" key={e.id}>{e.node}</div>
+                : e.kind === "posted" ? <div className="hb-publication" key={e.id} data-message-id={e.id}>{e.node}</div>
                 : e.kind === "sent" ? <Handoff key={`s-${e.item.id}`} item={e.item} names={names} />
                 : e.kind === "exchange" ? <AgentExchangeCard key={`x-${e.item.id}`} item={e.item} reply={e.reply} viewer={bot.id} names={names} portrait={portrait} task={tasks.get(e.item.task_id || e.reply?.task_id || "")} />
                 : <Work key={e.item.id} item={e.item} botId={bot.id} onChanged={reloadWork} arrived={arrivals.has(e.item.id)} presentation={presentation} />;

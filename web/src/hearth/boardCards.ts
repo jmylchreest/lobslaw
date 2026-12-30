@@ -2,6 +2,7 @@ import { threadLabel, type JobThread } from "./jobThreads";
 import type { Progress } from "./model";
 import { progressForWork, progressView, SECOND, MINUTE, HOUR } from "./progress";
 import { DAY_MS } from "./presentation";
+import { dayIn } from "../lib/when";
 
 /** The three groups of jobs, in reading order. */
 export type BoardColumn = "needs" | "progress" | "done";
@@ -37,8 +38,6 @@ export interface BoardCard {
   moved: number;
 }
 
-const startOfDay = (now: number) => new Date(now).setHours(0, 0, 0, 0);
-
 /** The group a thread sits in. */
 export function boardColumn(thread: Pick<JobThread, "tone" | "open">): BoardColumn {
   if (thread.tone === "attention") return "needs";
@@ -46,9 +45,9 @@ export function boardColumn(thread: Pick<JobThread, "tone" | "open">): BoardColu
 }
 
 /** Open jobs always show; finished ones only if they ended in the window. */
-export function inBoardTime(thread: Pick<JobThread, "ended">, time: BoardTime, now: number) {
+export function inBoardTime(thread: Pick<JobThread, "ended">, time: BoardTime, now: number, zone: string) {
   if (time === "all" || thread.ended === undefined) return true;
-  return thread.ended >= (time === "today" ? startOfDay(now) : now - WEEK_MS);
+  return time === "today" ? dayIn(thread.ended, zone) >= dayIn(now, zone) : thread.ended >= now - WEEK_MS;
 }
 
 /** The hob doing the work now: a Hearth job's own hob, or the step in hand for work handed out from chat. */
@@ -80,13 +79,13 @@ export function boardCard(thread: JobThread, column: BoardColumn, progress: read
 }
 
 /** Each group's jobs for the chosen time and hob, waiting and working newest first, done by when it finished. */
-export function boardColumns(threads: readonly JobThread[], { time, hob, progress, now }: {
-  time: BoardTime; hob: string; progress?: readonly Progress[] | null; now: number;
+export function boardColumns(threads: readonly JobThread[], { time, hob, progress, now, zone }: {
+  time: BoardTime; hob: string; progress?: readonly Progress[] | null; now: number; zone: string;
 }): Record<BoardColumn, BoardCard[]> {
   const columns: Record<BoardColumn, BoardCard[]> = { needs: [], progress: [], done: [] };
   for (const thread of threads) {
     const column = boardColumn(thread);
-    if (inBoardTime(thread, time, now) && boardHasHob(thread, hob)) columns[column].push(boardCard(thread, column, progress, now));
+    if (inBoardTime(thread, time, now, zone) && boardHasHob(thread, hob)) columns[column].push(boardCard(thread, column, progress, now));
   }
   columns.needs.sort((a, b) => b.thread.at - a.thread.at);
   columns.progress.sort((a, b) => b.thread.at - a.thread.at);

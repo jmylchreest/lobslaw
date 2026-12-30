@@ -106,9 +106,9 @@ try {
   failNext = 400;
   await tailRow.getByRole("spinbutton").fill("300");
   await tailRow.getByRole("button", { name: "Save" }).click();
-  const bad = tailRow.getByRole("alert").filter({ hasText: "must exceed compute.context.compact_max_summary_tokens" });
+  const bad = tailRow.getByRole("alert").filter({ hasText: "Must exceed the summary budget (600)" });
   await bad.waitFor();
-  assert.equal((await bad.innerText()).startsWith("Compute.context.tail_tokens must exceed"), true, "Go prefix was not stripped");
+  assert.equal((await bad.innerText()).startsWith("Must exceed"), true, "a Go prefix or config key was not stripped");
   assert.ok(await inRow(tailRow), "focus left the row after a refused save");
   assert.equal(await tailRow.getByRole("spinbutton").inputValue(), "300");
 
@@ -142,7 +142,7 @@ try {
   assert.ok(await inRow(tailRow), "focus left the row after a reset");
 
   // A writer sees TOML with a copy button; secrets are hidden.
-  await page.getByRole("link", { name: "System settings →" }).click();
+  await page.getByRole("link", { name: "System settings", exact: true }).click();
   await page.waitForURL(`${origin}/settings/system`);
   await page.getByRole("heading", { name: "System settings", exact: true }).waitFor();
   const toml = page.locator(".hb-file-toml code").first();

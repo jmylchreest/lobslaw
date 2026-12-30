@@ -1,6 +1,7 @@
-.hb-section:has(> .hb-setting-row) { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; }
-.hb-section:has(> .hb-setting-row) > h2 { padding-bottom: 8px; }
-.hb .hb-section:has(> .hb-setting-row) > p { margin: 0; padding: 8px 0; }
+/* Rows and forms may sit one level down. */
+.hb-section:has(> .hb-setting-row, > * > .hb-setting-row, > form) { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; }
+.hb-section:has(> .hb-setting-row, > * > .hb-setting-row, > form) > h2 { padding-bottom: 8px; }
+.hb .hb-section:has(> .hb-setting-row, > * > .hb-setting-row, > form) > p { margin: 0; padding: 8px 0; }
 .hb-setting-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; padding: 10px 0; border-top: 1px solid var(--hb-rule); }
 .hb-setting-text { flex: 1 1 190px; min-width: 0; overflow-wrap: anywhere; }
 .hb .hb-setting-label, .hb .hb-setting-hint { margin: 0; }
@@ -9,14 +10,8 @@
 .hb-setting-label a { display: inline-block; padding-block: 2px; color: inherit; }
 .hb-setting-more { display: flex; flex-basis: 100%; flex-wrap: wrap; align-items: end; gap: 10px; min-width: 0; }
 .hb-setting-more:empty { display: none; }
-/* A shared control with its own note: the note takes a line of its own. */
-.hb-setting-row > .pwa-install { display: contents; }
-.hb .hb-setting-row > .pwa-install .hint { flex-basis: 100%; margin: 0; color: var(--hb-muted); font-size: var(--hb-text-small); }
-.hb .hb-setting-row > .pwa-install > .btn { min-height: 44px; }
 .hb-save-status { flex-basis: 100%; font-size: var(--hb-text-small); }
 .hb-save-status:not(:has(span:not(:empty))) { position: absolute; }
 .hb-save-status [role="status"] { color: var(--hb-muted); }
 .hb-save-status [role="alert"] { color: var(--hb-danger); }
-.hb .hb-setting-more .pwa-install .btn { min-height: 44px; padding: 0 18px; border: 0; border-radius: var(--hb-radius-pill); background: var(--hb-tonal); color: var(--hb-ink); font: 600 var(--hb-text-control)/1.3 var(--hb-sans); }
-.hb .hb-setting-more .pwa-install .btn:hover { background: var(--hb-tonal-hover); }
-.hb .hb-setting-more .pwa-install .hint { margin: 8px 0 0; color: var(--hb-muted); font-size: var(--hb-text-small); }
+@media (max-width: 660px) { .hb-setting-label a { display: flex; align-items: center; min-height: 44px; } }

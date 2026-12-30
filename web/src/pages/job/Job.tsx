@@ -6,7 +6,7 @@ import { JobBrief } from "../../features/job-brief";
 import { JobConversation, type JobConversationHandle } from "../../features/job-conversation";
 import { JobRecord } from "../../features/job-record";
 import { useDesk } from "../../frame/DeskProvider";
-import { jobThreads, threadLabel, type JobThread } from "../../hearth/jobThreads";
+import { ALL_JOBS_PATH, jobThreads, threadLabel, type JobThread } from "../../hearth/jobThreads";
 import { date } from "../../hearth/model";
 import { botName, isActiveJob } from "../../hearth/presentation";
 import { TeachOnce } from "../../hearth/TeachOnce";
@@ -30,7 +30,7 @@ export function Job() {
     ?? jobThreads({ jobs: (state.jobs ?? []).filter(job => job.id === id), live: [], deliveries: state.deliveries ?? [] })[0];
   if (thread) return <JobView key={thread.id} thread={thread} />;
   if (!user) return <ScenePage title="Opening the job…">{null}</ScenePage>;
-  return <ScenePage title="Job not found" intro="This job isn’t in the workshop now." actions={<ButtonLink to="/jobs">All jobs</ButtonLink>}>{null}</ScenePage>;
+  return <ScenePage title="Job not found" intro="This job isn’t in the workshop now." actions={<ButtonLink to={ALL_JOBS_PATH}>All jobs</ButtonLink>}>{null}</ScenePage>;
 }
 
 export function JobView({ thread }: { thread: JobThread }) {

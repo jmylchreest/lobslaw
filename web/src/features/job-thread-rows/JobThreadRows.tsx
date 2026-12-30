@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { threadLabel, threadPath, type JobThread } from "../../hearth/jobThreads";
+import { ALL_JOBS_PATH, threadLabel, threadPath, type JobThread } from "../../hearth/jobThreads";
 import "./job-thread-rows.css";
 
 /** One job in a list of threads: its number coloured by state, its title, and the state and request count in words. */
@@ -19,6 +19,6 @@ export function JobThreadRows({ threads, labelId }: { threads: readonly JobThrea
   return <div className="hb-thread-group" role="group" aria-labelledby={labelId}>
     <div className="hb-eyebrow" id={labelId}>Job threads</div>
     {threads.map(thread => <ThreadRow key={thread.id} thread={thread} />)}
-    <Link className="hb-channel-link" to="/jobs">All jobs</Link>
+    <Link className="hb-channel-link" to={ALL_JOBS_PATH}>All jobs</Link>
   </div>;
 }

@@ -13,8 +13,6 @@ export interface Page {
     label: string;
     /** Header position. Phones show the first four, then More. */
     tab?: number;
-    /** Name in search, if different. False hides it there. */
-    search?: string | false;
   };
   /** Menu page to keep lit. */
   parent?: string;

@@ -6,6 +6,7 @@ import { Icon } from "./Icon";
 import { HobPortrait as Portrait } from "./HobPortrait";
 import { searchWorkspace } from "./model";
 import { setThemePreference, useHearthTheme } from "./hearthTheme";
+import { chatPath } from "./presentation";
 import {
   askOption, commandGroups, commandKey, enabled, focusDraftAfterRelease, isAppPath, WorkspaceSearch,
   type CommandGroup, type CommandOption, type WorkspaceState,
@@ -68,8 +69,8 @@ export function CommandBar({ pages, open, onClose, bots, coordinator, demo, onNe
     close();
     switch (option.kind) {
       case "ask":
-        navigate(coordinator ? `/bots/${encodeURIComponent(coordinator.id)}` : "/", { state: { firstTask: option.text } });
-        focusDraftAfterRelease(option.text, heldKey);
+        navigate(chatPath(coordinator?.id), { state: { firstTask: option.text } });
+        focusDraftAfterRelease(option.text, heldKey, chatPath(coordinator?.id));
         break;
       case "job":
         onNewJob();

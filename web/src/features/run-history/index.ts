@@ -1,1 +1,1 @@
-export { RunHistory } from "./RunHistory";
+export { RunHistory, CheckHistory } from "./RunHistory";

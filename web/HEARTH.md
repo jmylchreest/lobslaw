@@ -33,7 +33,7 @@ On **Home**, **Jobs**, **Files**, **Schedules**, **Settings**, a report and a no
 
 Your bot routines are listed under **Bot routines**. The week shows only their next run. Expand **Run history** for recent dispatches, skips, execution and pending approvals. **Stored in Inbox** is workspace evidence; **Delivery: unknown** means there is no delivery evidence for that occurrence.
 
-**Settings** saves each change as you make it and says **Saved.** once the server has accepted it. A refused change goes back, with the reason. If someone else has changed the same preference meanwhile, theirs is kept and shown. Under **How hard they work** are the cluster-wide limits on each turn. These wait for **Save**, show who last changed them, and only an operator can change them. **System settings** lists what still needs `config.toml` and a restart.
+**Settings** saves each change as you make it and says **Saved.** once the server has accepted it. A refused change goes back, with the reason, and leaving the page does not stop a save. Preferences have no revision, so if two people change the same one, the later save wins. Under **How hard they work** are the cluster-wide limits on each turn. These wait for **Save**, show who last changed them, and only an operator can change them. **System settings** lists what still needs `config.toml` and a restart.
 
 **Appearance** in Settings switches between **System**, **Light** and **Dark**. System follows the device; the choice is saved in this browser. The lane behind each page follows your clock, with a rough sunrise and sunset for your time zone. Turn off **Follow my time of day** to keep it daytime, or **Let the house move** to keep it still.
 
@@ -41,7 +41,7 @@ On a phone, **Home** shows one request at a time, with **Later** moving to the n
 
 ![A new custom schedule on Mondays and Thursdays, with its plain-English summary and next four runs.](../docs/images/hob/new-schedule.png)
 
-Run the workshop browser test after building the web assets:
+Run the workshop browser tests after building the web assets:
 
 ```sh
 go build -o /absolute/path/to/hob-preview ./cmd/hob-preview
@@ -50,6 +50,8 @@ HOB_PREVIEW_BIN=/absolute/path/to/hob-preview npm --prefix web run test:hearth
 ```
 
 Set `CHROME_BIN` to use an already installed Chromium or Chrome. CI builds the binary and runs this target with Playwright's Chromium.
+
+The checks are in `web/tests/hearth`, one script per page or feature, each with its own workshop and sample data. They run three at a time. Name some to run only those, such as `npm --prefix web run test:hearth -- board today`, or run one on its own with `node web/tests/hearth/board.mjs`.
 
 ## Enable on a node
 
