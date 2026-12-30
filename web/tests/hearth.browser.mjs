@@ -3554,6 +3554,21 @@ try {
     await besidePage.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: /Pip/ }).click();
     await about(main, "What people keep asking us").waitFor();
     await sends(main, "support-report", pipVersion, "opening a hob from the list lost its report");
+
+    // An old link to a version that is gone leaves the draft's report alone.
+    const follow = to => besidePage.evaluate(to => {
+      history.pushState({ key: `link-${to}` }, "", to);
+      dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+    }, to);
+    for (const gone of ["report=long-brief&version=99", "report=support-report&version=1", "report=nowhere&version=1", "report=long-brief"]) {
+      await follow(`/bots/bracken?${gone}`);
+      await expect(main.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("Is this finished?");
+      await expect(about(main, "Long brief"), `${gone} replaced the draft's report`).toBeVisible();
+    }
+    await besidePage.setViewportSize({ width: 1280, height: 700 });
+    await besidePage.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Files", exact: true }).click();
+    if (await inPanel("Chat with Bracken").count()) await inPanel("Chat with Bracken").click();
+    await sends(panel, "long-brief", 1, "a link to a missing version took the report off the draft");
     await besidePage.goto(origin + "/artifacts/long-brief");
 
     // Any number of hobs leaves room for the message box.
