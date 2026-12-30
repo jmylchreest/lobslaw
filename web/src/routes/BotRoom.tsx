@@ -229,6 +229,8 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     if (!follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
     // Instant, because smooth scrolls lag behind text that is still streaming in.
     pane.scrollTo({ top: pane.scrollHeight, behavior: "instant" });
+    // So a scroll up before the next frame still counts as the reader's.
+    if (follow.current) lastScrollTop.current = pane.scrollTop;
   });
   // Re-pin whenever the thread's content changes.
   useLayoutEffect(() => pin(), [said, work, feed, working, partial, ask, settings, selectedWork]);

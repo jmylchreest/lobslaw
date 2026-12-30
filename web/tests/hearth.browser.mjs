@@ -3506,6 +3506,8 @@ try {
     await inPanel("Chat with Extra 39").waitFor({ state: "attached" });
     const card = await panel.boundingBox(), send = await inPanel("Send").boundingBox();
     assert.ok(send.y + send.height <= card.y + card.height, "many hobs pushed Send out of the panel");
+    const name = await hobName.boundingBox(), close = await inPanel("Close chat").boundingBox();
+    assert.ok(close.x > name.x + name.width && close.y < card.y + 80, "many hobs pushed Close onto its own row");
     assert.deepEqual(errors, []);
     await besideContext.close();
   }
