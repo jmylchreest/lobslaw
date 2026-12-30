@@ -23,13 +23,24 @@ it("builds pages from components only", () => {
   expect(broken).toEqual([]);
 });
 
-const uses = (text: string, names: string[]) => names.flatMap(name => Array<string>([...text.matchAll(new RegExp(`<${name}\\b`, "g"))].length).fill(name));
+/** What is wrong with a page's templates, if anything. */
+function templateFault(text: string, templates: string[]) {
+  const used = templates.flatMap(name => [...text.matchAll(new RegExp(`(\\breturn\\s*\\(?\\s*)?<${name}\\b`, "g"))].map(match => ({ name, whole: !!match[1] })));
+  const names = [...new Set(used.map(use => use.name))];
+  if (names.length !== 1) return `must use one template from templates/, but uses ${names.join(" and ") || "none"}`;
+  if (used.some(use => !use.whole)) return `puts ${names[0]} inside something else; return it as the whole page`;
+}
 
-it("counts a template each time it is used", () => {
-  expect(uses("<PanelPage><PanelPage/></PanelPage><GatePage/>", ["PanelPage", "GatePage"])).toEqual(["PanelPage", "PanelPage", "GatePage"]);
+it("allows one template per view, never two at once", () => {
+  const fault = (text: string) => templateFault(text, ["PanelPage", "GatePage"]);
+  expect(fault("if (!a) return <PanelPage/>; return (\n  <PanelPage>a</PanelPage>)")).toBeUndefined();
+  expect(fault("return <><PanelPage/><PanelPage/></>")).toContain("inside something else");
+  expect(fault("return <PanelPage><PanelPage/></PanelPage>")).toContain("inside something else");
+  expect(fault("if (!a) return <GatePage/>; return <PanelPage/>")).toContain("PanelPage and GatePage");
+  expect(fault("return <p/>")).toContain("none");
 });
 
-it("gives every page exactly one template", () => {
+it("gives every page one template", () => {
   const templates = [...new Set(sources("templates").map(file => file.split("/")[1]))].filter(name => name !== "page-layout")
     .map(name => name.replace(/(?:^|-)(\w)/g, (_, letter: string) => letter.toUpperCase()));
   // A folder under pages/ is one page, parts and all.
@@ -38,10 +49,7 @@ it("gives every page exactly one template", () => {
     const page = file.split("/").slice(0, 2).join("/");
     pages.set(page, `${pages.get(page) ?? ""}\n${code[file]}`);
   }
-  const broken = [...pages].flatMap(([page, text]) => {
-    const used = uses(text, templates);
-    return used.length === 1 ? [] : [`${page} must render one template from templates/, but renders ${used.join(" and ") || "none"}`];
-  });
+  const broken = [...pages].map(([page, text]) => [page, templateFault(text, templates)]).filter(([, fault]) => fault).map(found => found.join(" "));
   expect(pages.size).toBeGreaterThan(0);
   expect(broken).toEqual([]);
 });

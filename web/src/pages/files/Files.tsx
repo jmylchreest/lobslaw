@@ -26,7 +26,9 @@ export function Files() {
   const [sort, setSort] = useState<FileQuery["sort"]>("newest");
   const { groups, unread, total } = fileGroups(state, team?.id, { show, search, format, bot, sort });
 
+  // Notes open in the Inbox, which only marks what is clicked there.
   function markRead(file: FileItem) {
+    if (!file.to.startsWith("/inbox/")) return;
     const update = deliveryUpdate(file.unread, { read: true });
     if (update) void mutate(`deliveries/${update.id}`, update.body).catch(e => setMessage((e as Error).message));
   }

@@ -1,0 +1,2 @@
+.hb .hb-btn.icon-only { flex: none; width: 44px; padding: 0; }
+@media (forced-colors: active) { .hb .hb-btn.primary { border: 3px solid; } }

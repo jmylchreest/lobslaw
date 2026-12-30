@@ -10,7 +10,7 @@ const card = (item: FileItem) => renderToStaticMarkup(<MemoryRouter><FileCard fi
 it("links the file and says its version, approval and hob", () => {
   const html = card(file);
   expect(html).toContain('href="/artifacts/a"');
-  for (const words of ["Brief", "version 2", "Approved", "from Pip"]) expect(html).toContain(words);
+  for (const words of ["Brief", "version 2", "Kept", "from Pip"]) expect(html).toContain(words);
   expect(html).not.toContain("unread");
 });
 

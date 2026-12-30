@@ -12,7 +12,7 @@ import type { Page } from "../frame/page";
 import { pulseStatus } from "../frame/pulseStatus";
 import { GatePage } from "../templates/gate-page";
 import { Button } from "../ui/button";
-import { date, labels, reportChatPath, type Artifact, type Delivery } from "./model";
+import { date, fileHref, labels, reportChatPath, type Artifact, type Delivery } from "./model";
 import { Icon } from "./Icon";
 import { ReportReading, readReportSections } from "./ReportReading";
 import { HobPortrait, renderHearthPortrait } from "./HobPortrait";
@@ -135,10 +135,10 @@ export function Conversation(){
   </div>;
 }
 
-export function Files({artifact,version,shared=false}:{artifact:Artifact;version:number;shared?:boolean}){
+export function Files({artifact,version}:{artifact:Artifact;version:number}){
   const files=artifact.versions.find(v=>v.number===version)?.files||[];
   if(!files.length)return null;
-  return <section className="hb-files"><h3>Attached files</h3>{files.map(f=><a key={f.format} href={`/v1/hearth/${shared?"shared":"artifacts"}/${encodeURIComponent(artifact.id)}/${version}/${encodeURIComponent(f.format)}`} download={f.name}><span className="hb-file-tag">{f.format.toUpperCase()}</span><span><b>{f.name}</b><small>{fileKilobytes(f.size)} KB</small></span><strong>Download <Icon name="download" size={15}/></strong></a>)}</section>;
+  return <section className="hb-files"><h3>Attached files</h3>{files.map(f=><a key={f.format} href={fileHref(artifact.id,version,f.format)} download={f.name}><span className="hb-file-tag">{f.format.toUpperCase()}</span><span><b>{f.name}</b><small>{fileKilobytes(f.size)} KB</small></span><strong>Download <Icon name="download" size={15}/></strong></a>)}</section>;
 }
 /** Download chips for a version's files: the type as a tag, then the file name. */
 function FileChips({artifact,version}:{artifact:Artifact;version:number}){

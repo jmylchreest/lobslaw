@@ -1,0 +1,109 @@
+import { useEffect, useRef, useState } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
+import { ChangeRequest, focusChangeRequest } from "../../features/change-request";
+import { DownloadButton } from "../../features/download-button";
+import { ReportCompare, ReportDocument, ReportVersion, WorkRecord } from "../../features/report-document";
+import { SharePanel } from "../../features/share-panel";
+import { useDesk } from "../../frame/DeskProvider";
+import { date, reportChatPath } from "../../hearth/model";
+import { botName, clock } from "../../hearth/presentation";
+import { readReportSections } from "../../hearth/ReportReading";
+import { ReaderPage } from "../../templates/reader-page";
+import { Button } from "../../ui/button";
+import { ButtonLink } from "../../ui/button-link";
+import { Menu } from "../../ui/menu";
+import { SelectPill } from "../../ui/select-pill";
+import { useReportDeliveries } from "./useReportDeliveries";
+import { useReportUpdates } from "./useReportUpdates";
+
+const files = { to: "/artifacts", label: "All files" };
+const written = (value: string) => new Date(value).toDateString() === new Date().toDateString() ? `today at ${clock(Date.parse(value))}` : date(value);
+
+export function Report() {
+  const { artifactId = "" } = useParams();
+  const { state, bots, setMessage } = useDesk();
+  const [params, setParams] = useSearchParams();
+  const a = state.artifacts?.find(x => x.id === artifactId);
+  const version = a?.versions.find(x => x.number === Number(params.get("version"))) || a?.versions.at(-1);
+  const updates = useReportUpdates(a, version);
+  const deliveryItems = useReportDeliveries(a?.id);
+  const [revisions, setRevisions] = useState(false);
+  const section = params.get("section");
+  const shareButton = useRef<HTMLButtonElement>(null);
+  const compareButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const picker = useRef<HTMLSelectElement>(null);
+  const toggled = useRef(false);
+  useEffect(() => { if (section === "followup") focusChangeRequest(); }, [section, a?.id]);
+  // Opening or closing a comparison swaps the button that had focus.
+  useEffect(() => {
+    if (!toggled.current) return;
+    toggled.current = false;
+    (revisions ? closeButton : compareButton).current?.focus();
+  }, [revisions]);
+
+  if (!a || !version) return <ReaderPage title="Report not found" back={files} status="That report isn’t here.">
+    <ButtonLink to="/artifacts">Look in Files</ButtonLink>
+  </ReaderPage>;
+
+  const base = a.versions.find(x => x.number === version.base) || a.versions.find(x => x.number === version.number - 1);
+  const name = botName(bots, a.bot);
+  const job = state.jobs?.find(j => j.id === version.job);
+  const compare = revisions && !!base;
+  const kept = a.approved === version.number;
+  const sharing = section === "share" && !compare;
+
+  function compareVersions(on: boolean) {
+    toggled.current = true;
+    setRevisions(on);
+  }
+  function setParam(key: string, value: string | null, replace = false) {
+    const next = new URLSearchParams(params);
+    if (value === null) next.delete(key);
+    else next.set(key, value);
+    setParams(next, { replace });
+  }
+  function closeSharing() {
+    setParam("section", null, true);
+    shareButton.current?.focus();
+  }
+
+  const keep = !kept && <Button tone="primary" icon="check" disabled={updates.updating || updates.sharing || updates.followingUp}
+    onClick={() => updates.keep(() => (picker.current ?? closeButton.current)?.focus())}>{compare ? `Keep version ${version.number}` : "Keep it"}</Button>;
+
+  if (compare) return <ReaderPage title={a.title} intro={job && `You asked: “${job.outcome}”`} wide
+    start={<Button ref={closeButton} icon="back" onClick={() => compareVersions(false)}>Close comparison</Button>}
+    bar={keep}>
+    <ReportCompare>
+      <ReportVersion key={base.number} artifact={a.id} version={base} demo={state.demo} />
+      <ReportVersion key={version.number} artifact={a.id} version={version} demo={state.demo} />
+    </ReportCompare>
+  </ReaderPage>;
+
+  return <ReaderPage title={a.title} back={files}
+    eyebrow={`${name}, ${written(version.date)}${readReportSections(version.text, state.demo)?.sample ? " · Sample report" : ""}`}
+    start={<SelectPill ref={picker} label="Version" icon={kept ? "check" : undefined} value={String(version.number)}
+      onChange={value => setParam("version", value)}
+      options={a.versions.map(v => ({ value: String(v.number), label: `Version ${v.number}${v.number === a.approved ? ", kept" : ""}` }))} />}
+    end={<>
+      <DownloadButton artifact={a.id} version={version.number} files={version.files} />
+      <Button ref={shareButton} tone={sharing ? "primary" : ""} icon="share" expanded={sharing} controls={sharing ? "hb-share" : undefined}
+        onClick={() => sharing ? closeSharing() : setParam("section", "share", true)}>Share</Button>
+      <Menu label="More actions" icon="more" iconOnly items={[{ label: "Ask for changes", icon: "chat", onSelect: focusChangeRequest }, ...deliveryItems]} />
+    </>}
+    bar={<>
+      {bots.some(b => b.id === a.bot) && <ButtonLink to={reportChatPath(a, version.number)} icon="chat">Ask {name}</ButtonLink>}
+      {base && <Button ref={compareButton} onClick={() => compareVersions(true)}>Compare</Button>}
+      {keep}
+    </>}
+    aside={sharing && <SharePanel id="hb-share" version={version.number} kept={kept} demo={state.demo} shares={a.shares || {}}
+      link={Object.keys(a.shares || {}).length ? `${window.location.origin}/shared/${encodeURIComponent(a.id)}` : ""} account={updates.account} onAccount={updates.setAccount}
+      action={updates.share} onSubmit={updates.beginSubmit} busy={updates.sharing} disabled={updates.updating || updates.followingUp}
+      onStop={updates.revoke} onAnnounce={setMessage} onClose={closeSharing} />}>
+    <ReportDocument key={version.number} text={version.text} demo={state.demo} />
+    {job && <WorkRecord job={job} />}
+    <ChangeRequest hob={name} others={bots.filter(b => b.enabled && b.id !== a.bot).map(b => ({ id: b.id, name: b.display_name || b.id }))}
+      text={updates.text} onText={updates.setText} target={updates.target} onTarget={updates.setTarget}
+      action={updates.followUp} onSubmit={updates.beginSubmit} busy={updates.followingUp} disabled={updates.updating || updates.sharing} />
+  </ReaderPage>;
+}

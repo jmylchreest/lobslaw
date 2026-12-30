@@ -6,6 +6,8 @@
 }
 .hb .hb-select-pill select:hover { background: var(--hb-tonal-hover); }
 .hb-select-pill .hb-icon { position: absolute; right: 16px; transform: rotate(90deg); pointer-events: none; }
+.hb-select-pill.with-icon > .hb-icon:first-child { right: auto; left: 16px; transform: none; }
+.hb .hb-select-pill.with-icon select { padding-left: 40px; }
 @media (forced-colors: active) { .hb .hb-select-pill select { border: 1px solid; } }
 @media (max-width: 660px) {
   .hb .hb-select-pill select { padding: 0 30px 0 14px; }

@@ -5,13 +5,14 @@ import { Conversation, HobProfile, Inbox, JobDetail, LegacyAssignment, NotFound 
 import { Board } from "./hearth/Board";
 import { GiveJob, MonitorForm, Schedules, Settings } from "./hearth/forms";
 import { AllJobs, JobThreadView } from "./hearth/JobThread";
-import { ArtifactView, Shared } from "./hearth/library";
 import { BOARD_PATH } from "./hearth/phone";
 import { Team } from "./hearth/Team";
 import { SystemSettings } from "./hearth/SystemSettings";
 import { usePhoneLayout } from "./hearth/WorkspaceHeader";
 import { LearnedReviews } from "./routes/LearnedReviews";
 import { Files } from "./pages/files/Files";
+import { Report } from "./pages/report/Report";
+import { SharedReport } from "./pages/report/SharedReport";
 import { NewBot } from "./routes/NewBot";
 import { TaskApprovals } from "./routes/TaskApprovals";
 
@@ -47,8 +48,8 @@ export const pages: readonly Page[] = [
   { path: "/hobs/:botId", title: "Team", element: <HobProfile />, parent: "/hobs", detail: true },
   { path: "/jobs/:jobId", title: "Jobs", element: <JobDetail />, layout: "jobs", detail: true },
   { path: "/threads/:threadId", title: "Jobs", element: <JobThreadView />, layout: "chat", parent: "/" },
-  { path: "/artifacts/:artifactId", title: "Files", element: <ArtifactView />, parent: "/artifacts", detail: true },
-  { path: "/shared/:artifactId", title: "Files", element: <Shared /> },
+  { path: "/artifacts/:artifactId", title: "Files", element: <Report />, parent: "/artifacts", detail: true },
+  { path: "/shared/:artifactId", title: "Files", element: <SharedReport /> },
   { path: "/schedules/new", title: "Schedules", element: <NewSchedulePage />, parent: "/schedules" },
   { path: "/schedules/monitor", title: "Schedules", element: <MonitorForm />, parent: "/schedules" },
   { path: "/settings/system", title: "Settings", element: <SystemSettings />, parent: "/settings/delivery" },

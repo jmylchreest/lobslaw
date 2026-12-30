@@ -1,0 +1,47 @@
+.hb-readpage-page { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 40px; padding: 22px 24px 40px; }
+.hb-readpage-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.hb-readpage-start, .hb-readpage-end { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
+.hb-readpage-end { justify-content: flex-end; margin-left: auto; }
+.hb-readpage-bar { display: contents; }
+.hb-readpage-back { display: none; }
+.hb-readpage-body { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 24px 48px; min-width: 0; }
+.hb-readpage-column { box-sizing: border-box; width: 100%; max-width: 672px; min-width: 0; margin-inline: auto; overflow-wrap: anywhere; }
+.hb-readpage-page.wide .hb-readpage-body { gap: 0; }
+.hb-readpage-page.wide .hb-readpage-column { max-width: none; padding-inline: 7px; }
+.hb-readpage-status:empty { position: absolute; }
+.hb .hb-readpage-column .hb-page-title { font-size: 48px; text-wrap: balance; }
+.hb .hb-readpage-page.wide .hb-page-title { font-size: 38px; }
+.hb .hb-readpage-column .hb-page-intro { color: var(--hb-ink); font-size: 18px; }
+.hb-readpage-aside { min-width: 0; }
+@media (min-width: 1100px) {
+  .hb-readpage-page.with-aside .hb-readpage-body { grid-template-columns: minmax(0, 1fr) 350px; padding-left: 7px; }
+  .hb-readpage-page.with-aside .hb-readpage-aside { grid-column: 2; grid-row: 1; }
+  .hb-readpage-page.with-aside .hb-readpage-column { grid-column: 1; grid-row: 1; margin: 0; }
+}
+@media (max-width: 1099px) { .hb-readpage-aside { box-sizing: border-box; width: 100%; max-width: 672px; margin-inline: auto; } }
+@media (max-width: 660px) {
+  .hb-layout > main:has(> .hb-readpage-page) { overflow: visible; border-radius: 0; background: none; box-shadow: none; }
+  .hb-readpage-page { gap: 12px; padding: 0; }
+  .hb-readpage-tools, .hb-readpage-start, .hb-readpage-end { gap: 6px; }
+  /* Keeps "Version 2, kept" on one row with the tools. */
+  .hb .hb-readpage-start .hb-select-pill.with-icon select { padding-left: 30px; padding-right: 26px; }
+  .hb-readpage-start .hb-select-pill.with-icon > .hb-icon:first-child { left: 10px; }
+  .hb-readpage-back { display: inline-flex; }
+  /* Solid pills, as these sit on the scenery. */
+  .hb .hb-readpage-tools :is(.hb-btn:not(.primary), .hb-select-pill select) { background-color: var(--hb-card); }
+  .hb .hb-readpage-tools :is(a, button, select):focus-visible { outline-offset: -4px; }
+  .hb .hb-readpage-tools .hb-btn.primary:focus-visible { outline-color: var(--primary-ink); }
+  .hb .hb-readpage-end > :is(.hb-btn, .hb-menu .hb-btn) { flex: none; width: 44px; padding: 0; }
+  .hb-readpage-end > :is(.hb-btn, .hb-menu) .hb-btn-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .hb-readpage-column, .hb-readpage-page.wide .hb-readpage-column { padding: 20px; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); }
+  .hb .hb-readpage-column .hb-page-title, .hb .hb-readpage-page.wide .hb-page-title { font-size: 30px; }
+  .hb-readpage-bar {
+    position: fixed; z-index: 5; inset: auto 14px calc(var(--hb-phone-bar) + env(safe-area-inset-bottom, 0px)); display: flex; gap: 6px; padding: 6px;
+    border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-bar);
+  }
+  .hb .hb-readpage-bar > .hb-btn { flex: 1 1 auto; min-width: 0; padding: 0 10px; }
+  .hb .hb-readpage-tools .hb-readpage-bar .hb-btn:not(.primary) { background-color: var(--hb-tonal); }
+  /* Focus and the end of the page stay clear of the bar. */
+  .hb-readpage-body :is(a, button, input, select, textarea) { scroll-margin-bottom: calc(var(--hb-phone-bar) + 76px); }
+  .hb-readpage-page:has(.hb-readpage-bar) .hb-readpage-body { padding-bottom: 66px; }
+}

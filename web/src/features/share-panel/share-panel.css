@@ -1,0 +1,16 @@
+.hb-share-panel { display: grid; gap: 12px; min-width: 0; padding: 18px 20px 22px; border: 1px solid transparent; border-radius: var(--hb-radius-lg); background: var(--hb-ground); overflow-wrap: anywhere; }
+.hb-share-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hb .hb-share-head h2 { margin: 0; font-size: var(--hb-heading-panel); }
+.hb .hb-share-head h2:focus-visible { outline: 2px solid var(--hb-focus); outline-offset: 2px; }
+.hb .hb-share-panel p { margin: 0; color: var(--hb-body); }
+.hb-share-panel form { display: grid; gap: 8px; }
+.hb .hb-share-panel label { font: 700 var(--hb-text-body)/1.4 var(--hb-sans); }
+.hb .hb-share-panel input { box-sizing: border-box; width: 100%; min-width: 0; background: var(--hb-card); font-size: var(--hb-text-input); }
+.hb .hb-share-panel form .hb-btn { justify-self: stretch; }
+.hb-share-people { display: grid; margin: 0; padding: 0; list-style: none; }
+.hb-share-people li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0; border-top: 1px solid var(--hb-rule); }
+.hb-share-people small { display: block; color: var(--hb-muted); font-size: var(--hb-text-body); }
+.hb-share-link { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--hb-rule); }
+.hb-share-link label { grid-column: 1 / -1; }
+.hb .hb-share-panel .hb-btn:not(.primary) { background-color: var(--hb-tonal); }
+@media (max-width: 660px) { .hb-share-panel { background: var(--hb-card); box-shadow: var(--hb-shadow-card); } }
