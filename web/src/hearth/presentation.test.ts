@@ -174,6 +174,7 @@ const saved = {
   deliveries: [
     sent("r1", { artifact: "report", read: false }),
     sent("r2", { artifact: "report" }),
+    sent("o1", { artifact: "old" }),
     sent("g1", { artifact: "gone", archived: true, read: false }),
     sent("note/1", { title: "Morning brief", text: "Rain later", bot: "bracken", date: at(30, 6), read: false, kind: "update" }),
   ],
@@ -188,15 +189,21 @@ it("lists each saved file once beside notes, newest first and split at midnight"
   expect([unread, total]).toEqual([2, 4]);
   expect(groups[0].files[0]).toMatchObject({ to: "/artifacts/report", format: "PDF · Markdown", version: 2, approved: true, unread: [{ id: "r1" }] });
   expect(groups[0].files[1]).toMatchObject({ to: "/inbox/note%2F1", format: "Note", approved: false });
-  // Nothing delivered counts as read and kept.
   expect(groups[1].files[0]).toMatchObject({ unread: [], archived: false });
 });
 
 it("shows unread and archived separately, archived only when every delivery is", () => {
   expect(titles({ show: "unread" })).toEqual(["Support report", "Morning brief"]);
   expect(titles({ show: "archived" })).toEqual(["Put away"]);
-  const half = { ...saved, deliveries: [sent("a", { artifact: "report", archived: true }), sent("b", { artifact: "report" })] };
+  const half = { artifacts: saved.artifacts.slice(0, 1), deliveries: [sent("a", { artifact: "report", archived: true }), sent("b", { artifact: "report" })] };
   expect(fileGroups(half, "ours", { ...query, show: "archived" }, now).groups).toEqual([]);
+});
+
+it("keeps a file archived after a full Inbox clears its entry", () => {
+  const cleared = { ...saved, deliveries: saved.deliveries.filter(d => d.id !== "g1") };
+  const shown = (show: FileQuery["show"]) => fileGroups(cleared, "ours", { ...query, show }, now).groups.flatMap(g => g.files.map(f => f.title));
+  expect(shown("archived")).toEqual(["Put away"]);
+  expect(shown("all")).toEqual(titles());
 });
 
 it("filters by type, hob and words in any version, and reverses the days", () => {

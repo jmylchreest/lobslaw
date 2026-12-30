@@ -23,6 +23,12 @@ it("builds pages from components only", () => {
   expect(broken).toEqual([]);
 });
 
+const uses = (text: string, names: string[]) => names.flatMap(name => Array<string>([...text.matchAll(new RegExp(`<${name}\\b`, "g"))].length).fill(name));
+
+it("counts a template each time it is used", () => {
+  expect(uses("<PanelPage><PanelPage/></PanelPage><GatePage/>", ["PanelPage", "GatePage"])).toEqual(["PanelPage", "PanelPage", "GatePage"]);
+});
+
 it("gives every page exactly one template", () => {
   const templates = [...new Set(sources("templates").map(file => file.split("/")[1]))].filter(name => name !== "page-layout")
     .map(name => name.replace(/(?:^|-)(\w)/g, (_, letter: string) => letter.toUpperCase()));
@@ -33,7 +39,7 @@ it("gives every page exactly one template", () => {
     pages.set(page, `${pages.get(page) ?? ""}\n${code[file]}`);
   }
   const broken = [...pages].flatMap(([page, text]) => {
-    const used = templates.filter(name => new RegExp(`<${name}\\b`).test(text));
+    const used = uses(text, templates);
     return used.length === 1 ? [] : [`${page} must render one template from templates/, but renders ${used.join(" and ") || "none"}`];
   });
   expect(pages.size).toBeGreaterThan(0);

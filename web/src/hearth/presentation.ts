@@ -251,7 +251,8 @@ function artifactFile(artifact: Artifact, deliveries: readonly Delivery[], { sea
     format: files.map(f => formatName(f.format)).join(" · ") || "Note",
     version: latest.number > 1 ? latest.number : undefined,
     approved: latest.number === artifact.approved,
-    archived: deliveries.length > 0 && deliveries.every(d => d.archived),
+    // A full Inbox clears archived entries only, so none left means archived.
+    archived: deliveries.every(d => d.archived),
     unread: deliveries.filter(d => !d.read),
   };
   return { item, match };
