@@ -1,0 +1,5 @@
+.hb-field { display: grid; gap: 4px; min-width: 0; }
+.hb .hb-field > label { margin: 0; }
+.hb .hb-field > p { margin: 0; font-size: var(--hb-text-small); }
+.hb .hb-field-hint { color: var(--hb-muted); }
+.hb .hb-field-error { color: var(--hb-danger); }

@@ -1,0 +1,5 @@
+.hb-github-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.hb .hb-github .hb-setting-more p { margin: 0; flex-basis: 100%; color: var(--hb-muted); font-size: var(--hb-text-small); overflow-wrap: anywhere; }
+.hb .hb-github .hb-setting-more p[role="alert"] { color: var(--hb-danger); }
+.hb-github strong { font-family: var(--hb-mono); color: var(--hb-ink); }
+.hb-github a { overflow-wrap: anywhere; }

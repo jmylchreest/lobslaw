@@ -1,0 +1,4 @@
+.hb-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); align-items: start; gap: 32px 44px; }
+.hb-columns > .hb-section { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; min-width: 0; }
+.hb-columns > .hb-section > h2 { padding-bottom: 8px; }
+.hb .hb-columns > .hb-section > p { margin: 0; padding: 8px 0; }
