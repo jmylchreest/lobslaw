@@ -62,7 +62,8 @@ export function useReportUpdates(artifact: Artifact | undefined, version: Versio
           : kind === "revoke" ? "Sharing stopped."
           : `Version ${version.number} kept.`,
       );
-      if (kind === "revise" || kind === "handoff") setText("");
+      // Anything typed since it was sent stays.
+      if (kind === "revise" || kind === "handoff") setText(now => now === text ? "" : now);
       return true;
     } catch (error) {
       setMessage((error as Error).message);

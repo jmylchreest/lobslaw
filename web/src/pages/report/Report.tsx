@@ -32,37 +32,35 @@ export function ReportView({ artifactId }: { artifactId: string }) {
   const a = state.artifacts?.find(x => x.id === artifactId);
   const version = a?.versions.find(x => x.number === Number(params.get("version"))) || a?.versions.at(-1);
   const updates = useReportUpdates(a, version);
-  const delivery = useReportDeliveries(a?.id);
-  const [revisions, setRevisions] = useState(false);
+  const delivery = useReportDeliveries(a?.id, version?.number);
+  const [comparing, setComparing] = useState<number>();
+  // Choosing another version closes the comparison.
+  if (comparing && comparing !== version?.number) setComparing(undefined);
+  const base = version && (a?.versions.find(x => x.number === version.base) || a?.versions.find(x => x.number === version.number - 1));
+  const compare = !!base && comparing === version.number;
   const section = params.get("section");
   const shareButton = useRef<HTMLButtonElement>(null);
   const compareButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLSelectElement>(null);
-  const toggled = useRef(false);
+  const compared = useRef(compare);
   useEffect(() => { if (section === "followup") focusChangeRequest(); }, [section, a?.id]);
   // Opening or closing a comparison swaps the button that had focus.
   useEffect(() => {
-    if (!toggled.current) return;
-    toggled.current = false;
-    (revisions ? closeButton : compareButton).current?.focus();
-  }, [revisions]);
+    if (compared.current === compare) return;
+    compared.current = compare;
+    moveFocus(null, compare ? closeButton.current : compareButton.current ?? picker.current, {});
+  }, [compare]);
 
   if (!a || !version) return <ReaderPage title="Report not found" back={files} status="That report isn’t here.">
     <ButtonLink to="/artifacts">Look in Files</ButtonLink>
   </ReaderPage>;
 
-  const base = a.versions.find(x => x.number === version.base) || a.versions.find(x => x.number === version.number - 1);
   const name = botName(bots, a.bot);
   const job = state.jobs?.find(j => j.id === version.job);
-  const compare = revisions && !!base;
   const kept = a.approved === version.number;
   const sharing = section === "share" && !compare;
 
-  function compareVersions(on: boolean) {
-    toggled.current = true;
-    setRevisions(on);
-  }
   function setParam(key: string, value: string | null, replace = false) {
     const next = new URLSearchParams(params);
     if (value === null) next.delete(key);
@@ -79,10 +77,10 @@ export function ReportView({ artifactId }: { artifactId: string }) {
     updates.keep(() => moveFocus(from, picker.current ?? closeButton.current));
   }
 
-  const keep = !kept && <Button tone="primary" icon="check" disabled={updates.updating || updates.sharing || updates.followingUp} onClick={keepVersion}>{compare ? `Keep version ${version.number}` : "Keep it"}</Button>;
+  const keep = !kept && <Button tone="primary" icon="check" disabled={updates.sharing || updates.followingUp} onClick={keepVersion}>{compare ? `Keep version ${version.number}` : "Keep it"}</Button>;
 
   if (compare) return <ReaderPage title={a.title} intro={job && `You asked: “${job.outcome}”`} wide
-    start={<Button ref={closeButton} icon="back" onClick={() => compareVersions(false)}>Close comparison</Button>}
+    start={<Button ref={closeButton} icon="back" onClick={() => setComparing(undefined)}>Close comparison</Button>}
     bar={keep}>
     <ReportCompare>
       <ReportVersion key={base.number} artifact={a.id} version={base} demo={state.demo} />
@@ -103,7 +101,7 @@ export function ReportView({ artifactId }: { artifactId: string }) {
     </>}
     bar={<>
       {bots.some(b => b.id === a.bot) && <ButtonLink to={reportChatPath(a, version.number)} icon="chat">Ask {name}</ButtonLink>}
-      {base && <Button ref={compareButton} onClick={() => compareVersions(true)}>Compare</Button>}
+      {base && <Button ref={compareButton} onClick={() => setComparing(version.number)}>Compare</Button>}
       {keep}
     </>}
     aside={sharing && <SharePanel id="hb-share" version={version.number} kept={kept} demo={state.demo} shares={a.shares || {}}

@@ -3,6 +3,7 @@
 .hb-readpage-start, .hb-readpage-end { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
 .hb-readpage-end { justify-content: flex-end; margin-left: auto; }
 .hb-readpage-bar { display: contents; }
+.hb-readpage-bar:empty { display: none; }
 .hb-readpage-back { display: none; }
 .hb-readpage-body { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 24px 48px; min-width: 0; }
 .hb-readpage-column { box-sizing: border-box; width: 100%; max-width: 672px; min-width: 0; margin-inline: auto; overflow-wrap: anywhere; }
@@ -27,6 +28,9 @@
   .hb .hb-readpage-start .hb-select-pill.with-icon select { padding-left: 30px; padding-right: 26px; }
   .hb-readpage-start .hb-select-pill.with-icon > .hb-icon:first-child { left: 10px; }
   .hb-readpage-back { display: inline-flex; }
+  /* Lists open from the end of the row, so long file names stay on screen. */
+  .hb-readpage-end { position: relative; }
+  .hb-readpage-end > .hb-menu { position: static; }
   /* Solid pills, as these sit on the scenery. */
   .hb .hb-readpage-tools :is(.hb-btn:not(.primary), .hb-select-pill select) { background-color: var(--hb-card); }
   .hb .hb-readpage-tools :is(a, button, select):focus-visible { outline-offset: -4px; }
@@ -39,9 +43,12 @@
     position: fixed; z-index: 5; inset: auto 14px calc(var(--hb-phone-bar) + env(safe-area-inset-bottom, 0px)); display: flex; gap: 6px; padding: 6px;
     border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-bar);
   }
-  .hb .hb-readpage-bar > .hb-btn { flex: 1 1 auto; min-width: 0; padding: 0 10px; }
+  .hb .hb-readpage-bar > .hb-btn { flex: 1 0 auto; padding: 0 10px; }
+  /* A long hob name gives way to the other actions. */
+  .hb .hb-readpage-bar > a.hb-btn { flex-shrink: 1; min-width: 0; }
+  .hb-readpage-bar > a .hb-btn-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hb .hb-readpage-tools .hb-readpage-bar .hb-btn:not(.primary) { background-color: var(--hb-tonal); }
   /* Focus and the end of the page stay clear of the bar. */
   .hb-readpage-body :is(a, button, input, select, textarea) { scroll-margin-bottom: calc(var(--hb-phone-bar) + 76px); }
-  .hb-readpage-page:has(.hb-readpage-bar) .hb-readpage-body { padding-bottom: 66px; }
+  .hb-readpage-page:has(.hb-readpage-bar:not(:empty)) .hb-readpage-body { padding-bottom: 66px; }
 }

@@ -341,7 +341,8 @@ it("keeps handoff text and recipient in the selected artifact version", async ()
     bot: "cedar",
   });
   expect(harness.message).toHaveBeenCalledWith("Handoff queued.");
-  expect(harness.setters[0]).toHaveBeenCalledWith("");
+  const clear = harness.setters[0].mock.calls[0][0] as (now: string) => string;
+  expect([clear("Check the totals"), clear("Typed since")]).toEqual(["", "Typed since"]);
 });
 
 it("normalises the sharing account without clearing the follow-up draft", async () => {
