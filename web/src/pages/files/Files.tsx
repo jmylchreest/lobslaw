@@ -37,7 +37,7 @@ export function Files() {
     actions={<Pills<FileShow> label="Show" value={show} onChange={value => setParams(value === "all" ? {} : { show: value }, { replace: true })}
       options={[{ value: "all", label: "All" }, { value: "unread", label: "Unread", count: unread }, { value: "archived", label: "Archived" }]} />}
     empty={!groups.length && (total ? "No files match those filters." : "No work has been delivered yet.")}
-    note="Reading something marks it read. Archiving hides it here but never deletes it.">
+    note="Reading something marks it read. Archiving hides it here. Files are kept, but a full Inbox clears its oldest archived notes.">
     <Toolbar>
       <SearchField label="Search files" placeholder="Search titles and what’s inside them" value={search} onChange={setSearch} />
       <SelectPill label="Filter file type" options={types} value={format} onChange={setFormat} />
