@@ -1,3 +1,4 @@
-.hb-catch { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-left: auto; }
+.hb-catch { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .hb-catch [role=status] { padding: 2px 8px; border-radius: var(--hb-radius-pill); background: var(--sky-haze); color: var(--sky-ink); font-size: var(--hb-text-small); }
 .hb-catch [role=status]:empty { padding: 0; }
+@media (max-width: 660px) { .hb-catch { justify-content: flex-end; margin-left: auto; } }

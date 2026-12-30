@@ -34,8 +34,17 @@ it("does not also call a job running while its task waits", () => {
 });
 
 it("says what is known, and names what failed", () => {
-  expect(of()).toMatchObject({ needsKnown: true, runningKnown: true, checking: false, unread: [] });
-  expect(of({ read: { ...read, approvals: false } })).toMatchObject({ needsKnown: false, runningKnown: true, unread: ["task approvals"] });
+  expect(of()).toMatchObject({ needsKnown: true, runningKnown: true, checking: false, notes: [] });
+  expect(of({ read: { ...read, approvals: false } })).toMatchObject({ needsKnown: false, runningKnown: true, notes: ["Some records did not load: task approvals."] });
   expect(of({ read: { ...read, activity: false } })).toMatchObject({ needsKnown: true, runningKnown: false });
-  expect(of({ read: { ...read, hobs: undefined } })).toMatchObject({ needsKnown: false, checking: true, unread: [] });
+  expect(of({ read: { ...read, hobs: undefined } })).toMatchObject({ needsKnown: false, checking: true, notes: [] });
+  expect(of({ read: { ...read, activity: "part" } })).toMatchObject({ runningKnown: false, notes: ["Only the latest hob activity was checked."] });
+});
+
+it("says when nothing is running the schedules", () => {
+  const at = (last: string) => of({ state: { ...state(), last } as Snapshot }).notes;
+  expect(at("2026-12-09T11:59:30Z")).toEqual([]);
+  expect(at("2026-12-09T11:50:00Z")).toEqual(["Schedules and watches have stopped running."]);
+  // A new workshop has not checked anything yet.
+  expect(at("0001-01-01T00:00:00Z")).toEqual([]);
 });

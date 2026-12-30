@@ -48,7 +48,7 @@ export function HomeDay() {
   const [shownKey, setShownKey] = useState<string>();
 
   const lead = coordinator?.id;
-  const { requests, questions, running, needsKnown, runningKnown, checking, unread } =
+  const { requests, questions, running, needsKnown, hobsKnown, runningKnown, checking, notes } =
     standing({ state, team: team?.id, bots, lead, approvals: taskRecords, activity: work, sessions, read });
   const at = Math.max(0, requests.findIndex(request => request.key === shownKey));
   const cards = phone ? requests.slice(at, at + 1) : requests.slice(0, ROW);
@@ -57,7 +57,7 @@ export function HomeDay() {
   const { agenda, failed } = today.calendar;
   const words = homeWords({
     needs: requests.length, questions, running: running.length, due: later.due, hour: hourIn(today.now, today.zone),
-    needsKnown, runningKnown, checking,
+    needsKnown, hobsKnown, runningKnown, checking,
     dayKnown: !failed && !!agenda && (agenda.complete || agenda.reason === "not_configured" || agenda.reason === "no_calendars"),
   });
   const catchUp = useChecked(needsKnown && runningKnown, checking, today.check);
@@ -88,7 +88,7 @@ export function HomeDay() {
       moreEvents={later.moreEvents} noSchedules={!state.schedules?.some(schedule => !team || schedule.team === team.id)} onRetry={today.calendar.retry} />
   </>;
 
-  return <ScenePage title={words.title} intro={words.intro} note={unread.length ? `Some records did not load: ${unread.join(", ")}.` : undefined}
+  return <ScenePage title={words.title} intro={words.intro} note={notes.join(" ") || undefined}
     actions={<CatchUp said={catchUp.said} onCheck={catchUp.check} />}
     more={requests.length > cards.length && !phone && <Link to={listed ? "/approvals" : "/threads"}>See all {requests.length} requests</Link>}>
     <KeepFocus>
