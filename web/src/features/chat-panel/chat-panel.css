@@ -23,20 +23,6 @@
 .hb-chat-panel .hb-room .msg { gap: 8px; padding: 4px 0; }
 .hb-chat-panel .hb-room .opening { padding: 24px 0 12px; }
 
-/* Bubbles show speech; names and faces stay for screen readers. */
-.hb-chat-panel .msg:not(.hb-request, .hb-posted-message) > :is(.hb-portrait, .hb-you),
-.hb-chat-panel .msg:not(.hb-request, .hb-posted-message) .from { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.hb-chat-panel .msg { position: relative; }
-.hb-chat-panel .hb-room .msg:not(.hb-request, .hb-posted-message) .txt {
-  width: fit-content; max-width: min(100%, 320px); margin: 0; padding: 11px 16px; overflow-wrap: anywhere; border: 1px solid transparent;
-  border-radius: var(--hb-radius-lg); background: var(--hb-deep);
-}
-/* Tables and code need the whole width. */
-.hb-chat-panel .hb-room .msg:not(.me) .txt:has(table, pre) { width: auto; max-width: 100%; }
-.hb-chat-panel .txt :is(table, pre) { display: block; max-width: 100%; overflow-x: auto; overflow-wrap: normal; }
-.hb-chat-panel .hb-room .msg.me .grow { display: flex; flex-direction: column; align-items: flex-end; }
-.hb-chat-panel .hb-room .msg.me .txt { background: var(--hb-moss); color: var(--hb-card); }
-.hb-chat-panel .msg.me .txt :is(a, b, small, span) { color: inherit; }
 .hb-chat-panel :is(.hb-chat-handoff, .hb-live-job, .hb-schedule-receipt) { width: 100%; margin-left: 0; }
 .hb-chat-panel .msg.hb-posted-message > .grow { min-width: 0; }
 .hb-chat-panel .hb-room .hb-files a { box-sizing: border-box; width: 100%; min-width: 0; gap: 8px; }
@@ -65,5 +51,5 @@
   .hb .hb-chat-open > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media (forced-colors: active) {
-  .hb-chat-panel, .hb .hb-chat-open, .hb-chat-panel .hb-room .msg .txt { border: 1px solid CanvasText; }
+  .hb-chat-panel, .hb .hb-chat-open { border: 1px solid CanvasText; }
 }

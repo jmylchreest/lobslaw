@@ -43,12 +43,13 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
     document.addEventListener("keydown", open);
     return () => document.removeEventListener("keydown", open);
   }, [searchable]);
-  const { botId, threadId } = match?.params ?? {};
+  const { botId, jobId, threadId } = match?.params ?? {};
   const chat = page?.layout === "chat";
   const chatBot = chat ? botId : undefined;
   const wide = !page?.layout;
   const mobileDetail = !!page?.detail;
-  const place = threadId ? threads.find(t => t.id === threadId)?.title : botId && botName(bots, botId);
+  const job = jobId ?? threadId;
+  const place = job ? threads.find(t => t.id === job)?.title : botId && botName(bots, botId);
   const title = pageTitle(page?.title, summary.needsYou, place);
   const phone = usePhoneLayout();
   const aside = useChatBeside(page, match?.params ?? {});
@@ -65,7 +66,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
         <a className="hb-skip" href="#hearth-main">Skip to content</a>
         {phone ? <WorkspaceHeader groups={groups} team={team} onGroupChange={setGroup} actionsRef={setTopActions}>
           <PhoneChips bots={bots} coordinator={coordinator} state={state} approvals={teamApprovals} work={work} inbox={summary} threads={threads}
-            currentBot={chatBot} currentThread={threadId} />
+            currentBot={chatBot} />
         </WorkspaceHeader> : (
           <header className={`hb-header${aside.button ? " with-chat" : ""}`}>
             {aside.button}
@@ -87,7 +88,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
         <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)} quietSample={state.demo && !state.chatStarted}
           threadPath={id => id === aside.shown ? location.pathname : `/bots/${encodeURIComponent(id)}`}>
         <div className={`hb-layout${aside.panel ? " with-chat" : wide ? " wide" : ""}`}>
-          {!phone && !wide && <HobList current={chatBot} thread={threadId} onSchedules={onSchedules} />}
+          {!phone && !wide && <HobList current={chatBot} onSchedules={onSchedules} />}
           {aside.panel}
           <main id="hearth-main" tabIndex={-1}>
             {error && <div className="hb-notice" role="alert"><strong>Can’t reach Hob just now.</strong> This is how things were at {clock(state.now || Date.now())}. {error} <Button onClick={retry}>Try now</Button></div>}

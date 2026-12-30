@@ -6,6 +6,7 @@ import { api, type Bot, type InboxItem, type ReportReference, type TaskApproval,
 import { InboxSummaryNotice } from "../components/InboxSummaryNotice";
 import { TaskEvidence } from "../components/TaskEvidence";
 import { Markdown } from "../components/Markdown";
+import { Bubble, Initial, Message, MessageBody } from "../ui/message";
 import { Mascot } from "../components/Mascot";
 import { MultiSelect, toolOptions } from "../components/MultiSelect";
 import { Err, Spinner, useAsyncAction, useLoad, when } from "../components/ui";
@@ -625,17 +626,16 @@ function Said({ e, bot, portrait, debug = true, you }: { e: Extract<Entry, { kin
   // The Hearth shows each message flat, with who said it and, when known, when.
   const time = you !== undefined && e.at > 1 ? <time dateTime={new Date(e.at).toISOString()}>{clock(e.at)}</time> : null;
   if (e.from === "me") {
-    if (you !== undefined) return <div className={`msg me${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}>
-      <span className="hb-you" aria-hidden="true">{you.slice(0, 1)}</span>
-      <div className="grow"><div className="from">{you}{time}</div><div className="txt"><MessageFiles files={e.files} />{e.text}</div></div>
-    </div>;
-    return <div className={`msg me${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}><div className="bubble"><MessageFiles files={e.files} />{e.text}</div></div>;
+    if (you !== undefined) return <Message mine arriving={e.animate} data-message-id={e.id}>
+      <Initial name={you} />
+      <MessageBody name={you} time={time}><div className="txt"><MessageFiles files={e.files} />{e.text}</div></MessageBody>
+    </Message>;
+    return <Message mine arriving={e.animate} data-message-id={e.id}><Bubble><MessageFiles files={e.files} />{e.text}</Bubble></Message>;
   }
   return (
-    <div className={`msg${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}>
+    <Message arriving={e.animate} data-message-id={e.id}>
       {portrait?.(bot.id, 32, e.pending ? "working" : undefined) ?? <Mascot id={bot.id} size={30} working={e.pending} />}
-      <div className="grow">
-        <div className="from">{bot.display_name || bot.id}{time}</div>
+      <MessageBody name={bot.display_name || bot.id} time={time}>
         {/* A notice is our own generated sentence, not model output —
             rendering it as markdown would be pretending otherwise. */}
         <Collapse open={!!e.pending && !e.text} className="reply-thinking"><Working active={!!e.pending && !e.text} /></Collapse>
@@ -649,8 +649,8 @@ function Said({ e, bot, portrait, debug = true, you }: { e: Extract<Entry, { kin
           <TaskEvidence transcript={e.transcript} receipts={e.receipts} />
           {e.sessionId && !e.transcript?.length && <Transcript sessionId={e.sessionId} />}
         </>}
-      </div>
-    </div>
+      </MessageBody>
+    </Message>
   );
 }
 

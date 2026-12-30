@@ -19,7 +19,7 @@ export interface Page {
   /** Menu page to keep lit. */
   parent?: string;
   /** Shows the hob list beside the page. */
-  layout?: "chat" | "jobs";
+  layout?: "chat";
   /** Hides the header on phones. */
   detail?: true;
   /** Shows chat beside the page, with this hob or the lead. */

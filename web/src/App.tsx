@@ -16,6 +16,7 @@ import { Opening, Unreachable } from "./frame/gates";
 import { Stage } from "./frame/Stage";
 import { pages } from "./pages";
 import { Hearth } from "./hearth/Hearth";
+import { Bubble, Message, MessageBody } from "./ui/message";
 import { TaskApprovals } from "./routes/TaskApprovals";
 import { LearnedReviews, LearnedReviewNotice } from "./routes/LearnedReviews";
 import { FeedbackProvider, NavigationMarker, switchView, useFeedback } from "./components/Motion";
@@ -521,11 +522,11 @@ function SingleChat({ computeOn }: { computeOn: boolean }) {
       )}
       <div ref={showsReplies} className="thread" tabIndex={0} aria-label="Conversation"><div className="thread-in">
         {lines.map((line, i) => (
-          <div key={i} className={`msg message-arrival${line.from === "me" ? " me" : ""}`} data-role={line.from}>
-            {line.from === "bot" ? <><Mascot id="assistant" size={30} /><div className="grow txt"><Markdown>{line.text}</Markdown></div></> : <div className="bubble"><MessageFiles files={line.files} />{line.text}</div>}
-          </div>
+          <Message key={i} mine={line.from === "me"} arriving data-role={line.from}>
+            {line.from === "bot" ? <><Mascot id="assistant" size={30} /><MessageBody text><Markdown>{line.text}</Markdown></MessageBody></> : <Bubble><MessageFiles files={line.files} />{line.text}</Bubble>}
+          </Message>
         ))}
-        {busy && <div className="msg message-arrival"><Mascot id="assistant" size={30} working /><div className="waiting"><span className="dots" aria-hidden="true"><i /><i /><i /></span>{notice || "Working"}</div></div>}
+        {busy && <Message arriving><Mascot id="assistant" size={30} working /><div className="waiting"><span className="dots" aria-hidden="true"><i /><i /><i /></span>{notice || "Working"}</div></Message>}
         {ask && <Approval key={ask.id} ask={ask} onAnswered={() => answered("", ask.id)} />}
         <div ref={bottom} />
       </div></div>
