@@ -698,6 +698,7 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	}
 	ctx = turn.WithRestrictions(ctx, req.WorkRestrictions)
 	ctx = withExposedActions(ctx, req.Bot)
+	a.fillTimezone(&req)
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
 	ctx = a.withSkillAccess(ctx, req)
 	ctx = a.withTaskToolAccess(ctx, req)
@@ -731,6 +732,13 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 	return a.runLoop(ctx, req, seeded, &ProcessMessageResponse{TurnStartIndex: turnStart}, false)
 }
 
+// Resolve before minting the identity so tools and the prompt see the same saved zone.
+func (a *Agent) fillTimezone(req *ProcessMessageRequest) {
+	if req.UserTimezone == "" && a.cfg.TimezoneResolver != nil && req.Claims != nil {
+		req.UserTimezone = a.cfg.TimezoneResolver(req.Claims.UserID)
+	}
+}
+
 // fillDefaults populates req.Tools from the agent's Registry and
 // req.SystemPrompt from the agent's Soul when the caller left
 // them empty. Channels stay transport-only — text in, reply out —
@@ -738,9 +746,6 @@ func (a *Agent) runToolCallLoop(ctx context.Context, req ProcessMessageRequest) 
 // Explicit values on req always win so tests that script exact
 // prompts still work.
 func (a *Agent) fillDefaults(ctx context.Context, req *ProcessMessageRequest) error {
-	if req.UserTimezone == "" && a.cfg.TimezoneResolver != nil && req.Claims != nil {
-		req.UserTimezone = a.cfg.TimezoneResolver(req.Claims.UserID)
-	}
 	if req.Tools == nil && a.cfg.Registry != nil {
 		// Send every registered tool every turn. The keyword-based
 		// tailor caused recurring "I don't have that tool"
@@ -1066,6 +1071,7 @@ func (a *Agent) resumeFromConfirmation(ctx context.Context, req ProcessMessageRe
 	}
 	ctx = turn.WithRestrictions(ctx, req.WorkRestrictions)
 	ctx = withExposedActions(ctx, req.Bot)
+	a.fillTimezone(&req)
 	ctx = turn.WithIdentity(ctx, a.TurnIdentityFor(req))
 	ctx = a.withSkillAccess(ctx, req)
 	ctx = a.withTaskToolAccess(ctx, req)

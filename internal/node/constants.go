@@ -33,3 +33,10 @@ const (
 	// Allow framing overhead above the skill bundle's application limit.
 	maxNodeGRPCMessageBytes int = 3 * memory.DefaultMaxSkillTotalBytes
 )
+
+// Routine edits use the same content bounds as schedule_create.
+const (
+	routineNameLimit    = 200
+	routinePromptLimit  = 8000
+	routineApplyTimeout = 5 * time.Second
+)

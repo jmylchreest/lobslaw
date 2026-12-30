@@ -158,3 +158,33 @@ acceptance or human receipt. Delivery remains unknown without evidence.
 The web page shares `ScheduleHistory` for both sources. Recurrence and overlap
 remain with the existing schedulers; no merged scheduler or new event ledger is
 introduced. See aide decision `routine-occurrence-history`.
+
+### Managing schedules
+
+Hearth schedule titles reopen the existing builder with the saved job and timing.
+`POST /v1/hearth/schedules/{id}` with `action: edit` validates the same job and
+cadence as creation and changes only editable fields, preserving history and pause
+state. Deletion uses the existing owner-scoped `delete` action after confirmation.
+
+Bot routines use the same editor from Schedules and the hob's Routines pane.
+`PUT /v1/bots/{id}/routines` edits name, prompt, schedule and target bot;
+`DELETE` removes the routine. Both require the source bot's human owner and the
+routine's matching requester, when present, as the chat tools do. A target bot
+must belong to that same owner. System handlers are refused. Edits use the
+existing revision CAS and retain restrictions and history. Deletion uses the
+same read-authorise-delete path as `schedule_delete`. Mutation failures are
+logged and returned as fixed messages.
+
+Chat time-zone defaults read the owner's encrypted replicated workspace record
+before falling back to user preferences, cluster default and UTC. Compute nodes
+do not need a live Hearth gateway. The agent resolves the zone before creating
+the tool identity on fresh and resumed turns; explicit request zones still win.
+
+```mermaid
+flowchart LR
+    Settings[Saved workspace time zone] --> Replica[Owner's replicated workspace]
+    Replica --> Resolve[Resolve chat time zone]
+    Resolve --> Identity[Tool turn identity]
+    Identity --> Schedule[schedule_create or schedule_update]
+    Explicit[Explicit time zone] --> Schedule
+```

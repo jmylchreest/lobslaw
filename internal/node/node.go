@@ -1389,6 +1389,14 @@ func (n *Node) resolveUserTimezone(userID string) string {
 	if clusterDefault == "" {
 		clusterDefault = config.DefaultTimezone
 	}
+	if userID != "" && n.store != nil {
+		zone, err := (hearthStore{store: n.store, key: n.cfg.MemoryKey}).savedTimezone(n.identityResolver().Resolve(userID).String())
+		if err != nil {
+			n.log.Warn("read workspace time zone", "err", err)
+		} else if zone != "" {
+			return zone
+		}
+	}
 	if userID == "" || n.userPrefsSvc == nil {
 		return clusterDefault
 	}

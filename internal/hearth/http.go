@@ -225,8 +225,18 @@ func (s *Service) updateRecord(w http.ResponseWriter, r *http.Request, owner, ki
 			err = s.jobAction(r, owner, id, in.Action)
 		}
 	case "schedules":
-		var in struct{ Action string }
+		var in struct {
+			Action string
+			JobInput
+			Cadence              Cadence
+			Time, Timezone, Date string
+			Days                 []time.Weekday
+		}
 		if err = decode(w, r, &in); err == nil {
+			edited := Schedule{JobInput: in.JobInput, Cadence: in.Cadence, Time: in.Time, Timezone: in.Timezone, Date: in.Date, Days: in.Days}
+			if in.Action == "edit" {
+				return s.editSchedule(ctx, owner, id, edited)
+			}
 			if in.Action == "run" {
 				err = s.runSchedule(ctx, owner, id, true)
 			} else {
@@ -261,6 +271,39 @@ func (s *Service) updateRecord(w http.ResponseWriter, r *http.Request, owner, ki
 		return s.updateMonitor(w, r, owner, id)
 	default:
 		err = errNotFound
+	}
+	return err
+}
+
+func (s *Service) editSchedule(ctx context.Context, owner, id string, edited Schedule) error {
+	if err := s.validateJob(ctx, owner, edited.JobInput); err != nil {
+		return errors.New("check the job and hob before saving")
+	}
+	if edited.Cadence == CadenceQuick && !s.opts.Sample {
+		return errors.New("quick runs are only available in the test workspace")
+	}
+	if err := normaliseSchedule(&edited, time.Now()); err != nil {
+		return errors.New("check the timing before saving")
+	}
+	next, err := nextTime(edited, time.Now())
+	if err != nil {
+		return errors.New("choose a future run time")
+	}
+	err = s.edit(owner, func(w *workspace) error {
+		a := w.Schedules[id]
+		if a == nil {
+			return errNotFound
+		}
+		edited.LocalOnly = edited.LocalOnly || a.LocalOnly
+		a.JobInput = edited.JobInput
+		a.Cadence, a.Time, a.Timezone = edited.Cadence, edited.Time, edited.Timezone
+		a.Date, a.Days, a.Next = edited.Date, edited.Days, next
+		a.Completed = time.Time{}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errNotFound) {
+		slog.Warn("edit schedule failed", "err", err)
+		return errors.New("could not save this schedule; try again")
 	}
 	return err
 }
