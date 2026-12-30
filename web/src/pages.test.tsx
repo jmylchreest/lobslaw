@@ -35,13 +35,17 @@ function render(path: string, snapshot = state, list = withSample) {
 
 const templatesDrawn = (html: string) => html.match(/class="hb-(page-layout|gate-card)"/g)?.length ?? 0;
 
-it("draws one template at every address built from pages/", () => {
+// Views a page picks from its address.
+const views: Record<string, string[]> = { "/artifacts": ["?show=unread", "?show=archived"] };
+
+it("draws one template at every address and view built from pages/", () => {
   const built = Object.values(import.meta.glob<Record<string, unknown>>("./pages/*/*.tsx", { eager: true })).flatMap(module => Object.values(module));
   const moved = pages.filter(page => built.includes((page.element as { type?: unknown }).type));
   const report = { id: "sample", title: "Sample report", bot: "pip", team: "ours", versions: [{ number: 1, text: "Ready", date: "2026-12-30T09:00:00Z", job: "", files: [] }] };
-  expect(moved.length).toBeGreaterThan(0);
-  for (const { path } of moved) for (const snapshot of [state, { ...state, artifacts: [report] }]) {
-    expect(templatesDrawn(render(path.replace(/:\w+/, "sample"), snapshot)), path).toBe(1);
+  const addresses = moved.flatMap(({ path }) => ["", ...views[path] ?? []].map(view => path.replace(/:\w+/, "sample") + view));
+  expect(addresses).toContain("/artifacts?show=archived");
+  for (const address of addresses) for (const snapshot of [state, { ...state, artifacts: [report] }]) {
+    expect(templatesDrawn(render(address, snapshot)), address).toBe(1);
   }
 });
 
