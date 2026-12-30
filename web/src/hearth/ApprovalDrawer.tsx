@@ -76,6 +76,24 @@ function focusAfterAnswer(from: HTMLElement, surface: Element | null, deadline =
   next?.focus();
 }
 
+/** Moves focus on if the control it was handed back to goes away before the reader leaves it. */
+function keepPlace(from: HTMLElement) {
+  if (from === document.body) return;
+  const watch = new MutationObserver(() => {
+    if (from.isConnected) return;
+    stop();
+    focusAfterAnswer(from, null);
+  });
+  // Removing the control can blur it too, so look once that has finished.
+  const left = () => queueMicrotask(() => { if (from.isConnected && document.activeElement !== from) stop(); });
+  const stop = () => {
+    watch.disconnect();
+    from.removeEventListener("blur", left);
+  };
+  from.addEventListener("blur", left);
+  watch.observe(document.body, { childList: true, subtree: true });
+}
+
 export function ApprovalDrawerProvider({ decideSample, announce, botName, threadPath, quietSample = false, children }: {
   decideSample: (job: string, action: SampleAction) => Promise<unknown>;
   quietSample?: boolean;
@@ -117,12 +135,13 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
   const close = (answered: boolean) => {
     setRequest(undefined);
     // An answered request takes its button with it, so focus the page.
-    const target = !answered && opener?.isConnected ? opener : document.getElementById("hearth-main");
-    target?.focus();
+    if (answered || !opener?.isConnected) return document.getElementById("hearth-main")?.focus();
+    opener.focus();
+    keepPlace(opener);
   };
   return <DrawerContext value={{ open, decideSample: answer, askWhy, asking, quietSample }}>
     {children}
-    {request && <ApprovalDrawer key={request.task} request={request} botName={botName} onClose={close} onLateAnswer={() => { if (opener) focusAfterAnswer(opener, null); }} />}
+    {request && <ApprovalDrawer key={request.task} request={request} botName={botName} onClose={close} />}
   </DrawerContext>;
 }
 
@@ -137,10 +156,8 @@ export async function recheck(load: () => Promise<TaskApproval | undefined>, see
 }
 
 // One task's review beside the page, reusing the task page's decision UI; the asker comes from the loaded record.
-export function ApprovalDrawer({ request, botName, onClose, onLateAnswer, initial }: {
-  request: DrawerRequest; botName: (id: string) => string; onClose: (answered: boolean) => void;
-  /** The answer landed after this drawer was closed. */
-  onLateAnswer?: () => void; initial?: TaskApproval;
+export function ApprovalDrawer({ request, botName, onClose, initial }: {
+  request: DrawerRequest; botName: (id: string) => string; onClose: (answered: boolean) => void; initial?: TaskApproval;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -180,8 +197,7 @@ export function ApprovalDrawer({ request, botName, onClose, onLateAnswer, initia
     setNotice("");
     const record = await load();
     window.dispatchEvent(new Event(TASK_DECIDED));
-    if (!record || !asked.current || undecided.has(taskState(record))) return;
-    if (!dialog.current?.open) return onLateAnswer?.();
+    if (!dialog.current?.open || !record || !asked.current || undecided.has(taskState(record))) return;
     dialog.current.close(ANSWERED);
     // The close event comes later; focus must not wait for it.
     finish(true);
