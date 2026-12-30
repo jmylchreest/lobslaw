@@ -1,0 +1,9 @@
+.hb-page-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 24px; }
+.hb-page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.hb .hb-page-title { margin: 0; font-size: 36px; letter-spacing: -.03em; }
+.hb .hb-page-intro { margin: 6px 0 0; color: var(--hb-muted); }
+.hb-page-main { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+@media (max-width: 660px) {
+  .hb-page-layout, .hb-page-main { gap: 16px; }
+  .hb .hb-page-title { font-size: var(--hb-heading-page); }
+}

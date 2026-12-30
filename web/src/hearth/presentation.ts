@@ -1,6 +1,6 @@
 import type { Bot, InboxItem, TaskApproval } from "../api";
 import { sourceSubject } from "../sourceBlocks";
-import { date, type Delivery, type Job, type Snapshot } from "./model";
+import { date, type Artifact, type Delivery, type Job, type Snapshot } from "./model";
 
 type SessionActivity = { ask?: unknown; busy?: boolean };
 const MINUTE = 60_000;
@@ -133,10 +133,11 @@ export function listTime(value: string | number, now = new Date()) {
 }
 
 export const DAY_MS = 86_400_000;
+const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 /** A hob's next scheduled run as the Team card shows it: the clock time, then today, tomorrow or the date. */
 export function nextRunParts(next: string, now = new Date()) {
-  const at = new Date(next), start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((start(at) - start(now)) / DAY_MS);
+  const at = new Date(next);
+  const days = Math.round((dayStart(at) - dayStart(now)) / DAY_MS);
   return {
     time: clock(next),
     day: days === 0 ? "today" : days === 1 ? "tomorrow" : at.toLocaleDateString([], { day: "numeric", month: "short" }),
@@ -216,4 +217,86 @@ export function teamActivity({ activity, deliveries, waiting, approvals, bots, l
     if (ours.has(bot)) rows.push({ id: `task:${a.id}`, at: timeOf(a.createdAt), bot, text: "is waiting for your approval", kind: "Needs you" });
   }
   return rows.sort((a, b) => b.at - a.at).slice(0, limit);
+}
+
+const WEEK_DAYS = 7;
+/** Clock today, weekday within a week, else day and month. */
+export function fileTime(value: string, now = new Date()) {
+  const at = new Date(value);
+  const days = Math.round((dayStart(now) - dayStart(at)) / DAY_MS);
+  if (days <= 0) return clock(value);
+  if (days < WEEK_DAYS) return at.toLocaleDateString([], { weekday: "long" });
+  return at.toLocaleDateString([], { day: "numeric", month: "long", year: at.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+}
+
+export type FileShow = "all" | "unread" | "archived";
+export interface FileQuery { show: FileShow; search: string; format: string; bot: string; sort: "newest" | "oldest" }
+export interface FileItem {
+  key: string; to: string; title: string; bot: string; date: string; format: string;
+  version?: number; approved: boolean; archived: boolean; unread: Delivery[];
+}
+
+const FORMAT_NAMES: Record<string, string> = { pdf: "PDF", csv: "CSV", md: "Markdown" };
+const formatName = (format: string) => FORMAT_NAMES[format] || format.toUpperCase();
+
+function artifactFile(artifact: Artifact, deliveries: readonly Delivery[], { search, format }: FileQuery) {
+  const latest = artifact.versions.at(-1)!;
+  const files = latest.files || [];
+  const match = artifact.versions.some(v =>
+    (!format || (format === "note" ? !v.files?.length : v.files?.some(f => f.format === format))) &&
+    [artifact.title, v.text, ...(v.files || []).map(f => f.name)].some(t => t.toLowerCase().includes(search)));
+  // A full Inbox clears archived entries only, so none left means archived.
+  const archived = deliveries.every(d => d.archived);
+  const item: FileItem = {
+    key: `artifact:${artifact.id}`, to: `/artifacts/${encodeURIComponent(artifact.id)}`,
+    title: artifact.title, bot: artifact.bot, date: latest.date,
+    format: files.map(f => formatName(f.format)).join(" · ") || "Note",
+    version: latest.number > 1 ? latest.number : undefined,
+    approved: latest.number === artifact.approved,
+    archived,
+    // A version put away unread does not mark the file unread.
+    unread: deliveries.filter(d => !d.read && d.archived === archived),
+  };
+  return { item, match };
+}
+
+function noteFile(delivery: Delivery, { search, format }: FileQuery) {
+  const item: FileItem = {
+    key: `delivery:${delivery.id}`, to: `/inbox/${encodeURIComponent(delivery.id)}`,
+    title: delivery.title, bot: delivery.bot, date: delivery.date, format: "Note",
+    approved: false, archived: delivery.archived, unread: delivery.read ? [] : [delivery],
+  };
+  const match = (!format || format === "note") && [delivery.title, delivery.text].some(t => t.toLowerCase().includes(search));
+  return { item, match };
+}
+
+/** Saved files and notes for a team, filtered and split by day. */
+export function fileGroups(state: Pick<Snapshot, "artifacts" | "deliveries">, team: string | undefined, query: FileQuery, now = new Date()) {
+  const lower = { ...query, search: query.search.toLowerCase() };
+  const artifacts = (state.artifacts || []).filter(a => a.versions.length && (!team || a.team === team));
+  const sent = new Map<string, Delivery[]>(artifacts.map(a => [a.id, []]));
+  // A delivery with no file listed here shows as a note.
+  const notes: Delivery[] = [];
+  for (const delivery of state.deliveries || []) {
+    const saved = sent.get(delivery.artifact || "");
+    if (saved) saved.push(delivery);
+    else if (!team || delivery.team === team) notes.push(delivery);
+  }
+  const all = [
+    ...artifacts.map(a => artifactFile(a, sent.get(a.id)!, lower)),
+    ...notes.map(delivery => noteFile(delivery, lower)),
+  ];
+  const newest = query.sort === "newest";
+  const shown = all
+    .filter(({ item, match }) => match && (!query.bot || item.bot === query.bot) && item.archived === (query.show === "archived") && (query.show !== "unread" || item.unread.length > 0))
+    .map(({ item }) => item)
+    .sort((a, b) => (Date.parse(b.date) - Date.parse(a.date)) * (newest ? 1 : -1));
+  const today = shown.filter(f => Date.parse(f.date) >= dayStart(now));
+  const earlier = shown.filter(f => Date.parse(f.date) < dayStart(now));
+  const days = [{ title: "Today", files: today }, { title: "Earlier", files: earlier }];
+  return {
+    groups: (newest ? days : days.reverse()).filter(group => group.files.length),
+    unread: all.filter(({ item }) => !item.archived && item.unread.length).length,
+    total: all.length,
+  };
 }

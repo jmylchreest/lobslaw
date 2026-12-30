@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { Bot, InboxItem, TaskApproval } from "../api";
 import type { Job, Snapshot } from "./model";
-import { approveVersion, clock, deliveryKind, deliveryTag, fileKilobytes, hobRole, hobStatus, inboxSummary, listTime, needsYouLabel, nextRunParts, plainText, teamActivity, teamSummary } from "./presentation";
+import { approveVersion, clock, deliveryKind, deliveryTag, fileGroups, fileKilobytes, fileTime, hobRole, hobStatus, inboxSummary, listTime, needsYouLabel, nextRunParts, plainText, teamActivity, teamSummary, type FileQuery } from "./presentation";
 import type { Delivery } from "./model";
 import { readFindings } from "./ReportReading";
 
@@ -155,4 +155,102 @@ it("tags a row with its saved file's format, or MD for a note with no file", () 
   expect(deliveryTag([{ format: "csv" }])).toBe("CSV");
   expect(deliveryTag([])).toBe("MD");
   expect(deliveryTag()).toBe("MD");
+});
+
+// Local times, so days split the same way in any zone.
+const at = (day: number, hour = 9) => new Date(2026, 11, day, hour).toISOString();
+const now = new Date(2026, 11, 30, 18);
+const sent = (id: string, extra: Partial<Delivery> = {}): Delivery =>
+  ({ id, title: id, kind: "result", text: "", bot: "pip", team: "ours", date: at(30), read: true, archived: false, ...extra });
+const version = (number: number, day: number, formats: string[], text = "") =>
+  ({ number, date: at(day), job: "job", text, files: formats.map(format => ({ name: `${format}-v${number}.${format}`, format, size: 1 })) });
+const saved = {
+  artifacts: [
+    { id: "report", title: "Support report", bot: "pip", team: "ours", approved: 2, versions: [version(1, 20, ["csv"], "kettle"), version(2, 30, ["pdf", "md"])] },
+    { id: "old", title: "Old list", bot: "fern", team: "ours", versions: [version(1, 22, ["csv"])] },
+    { id: "gone", title: "Put away", bot: "fern", team: "ours", versions: [version(1, 29, ["pdf"])] },
+    { id: "theirs", title: "Other team", bot: "pip", team: "other", versions: [version(1, 30, ["pdf"])] },
+  ],
+  deliveries: [
+    sent("r1", { artifact: "report", read: false }),
+    sent("r2", { artifact: "report" }),
+    sent("o1", { artifact: "old" }),
+    sent("g1", { artifact: "gone", archived: true, read: false }),
+    sent("note/1", { title: "Morning brief", text: "Rain later", bot: "bracken", date: at(30, 6), read: false, kind: "update" }),
+  ],
+};
+const query: FileQuery = { show: "all", search: "", format: "", bot: "", sort: "newest" };
+const files = (change: Partial<FileQuery> = {}) => fileGroups(saved, "ours", { ...query, ...change }, now);
+const titles = (change: Partial<FileQuery> = {}) => files(change).groups.flatMap(g => g.files.map(f => f.title));
+
+it("lists each saved file once beside notes, newest first and split at midnight", () => {
+  const { groups, unread, total } = files();
+  expect(groups.map(g => [g.title, g.files.map(f => f.title)])).toEqual([["Today", ["Support report", "Morning brief"]], ["Earlier", ["Old list"]]]);
+  expect([unread, total]).toEqual([2, 4]);
+  expect(groups[0].files[0]).toMatchObject({ to: "/artifacts/report", format: "PDF · Markdown", version: 2, approved: true, unread: [{ id: "r1" }] });
+  expect(groups[0].files[1]).toMatchObject({ to: "/inbox/note%2F1", format: "Note", approved: false });
+  expect(groups[1].files[0]).toMatchObject({ unread: [], archived: false });
+});
+
+it("shows unread and archived separately, archived only when every delivery is", () => {
+  expect(titles({ show: "unread" })).toEqual(["Support report", "Morning brief"]);
+  expect(titles({ show: "archived" })).toEqual(["Put away"]);
+  const half = { artifacts: saved.artifacts.slice(0, 1), deliveries: [sent("a", { artifact: "report", archived: true }), sent("b", { artifact: "report" })] };
+  expect(fileGroups(half, "ours", { ...query, show: "archived" }, now).groups).toEqual([]);
+});
+
+it("leaves out a version that was archived unread", () => {
+  const unread = (current: Partial<Delivery>, show: FileQuery["show"] = "all") => {
+    const deliveries = [sent("a", { artifact: "report", archived: true, read: false }), sent("b", { artifact: "report", ...current })];
+    const found = fileGroups({ artifacts: saved.artifacts.slice(0, 1), deliveries }, "ours", { ...query, show }, now);
+    return [found.unread, found.groups[0].files[0].unread.map(d => d.id)];
+  };
+  expect(unread({ read: true })).toEqual([0, []]);
+  expect(unread({ read: false })).toEqual([1, ["b"]]);
+  expect(unread({ read: true, archived: true }, "archived")).toEqual([0, ["a"]]);
+});
+
+it("keeps a file archived after a full Inbox clears its entry", () => {
+  const cleared = { ...saved, deliveries: saved.deliveries.filter(d => d.id !== "g1") };
+  const shown = (show: FileQuery["show"]) => fileGroups(cleared, "ours", { ...query, show }, now).groups.flatMap(g => g.files.map(f => f.title));
+  expect(shown("archived")).toEqual(["Put away"]);
+  expect(shown("all")).toEqual(titles());
+});
+
+it("filters by type, hob and words in any version, and reverses the days", () => {
+  expect(titles({ format: "note" })).toEqual(["Morning brief"]);
+  expect(titles({ format: "csv" })).toEqual(["Support report", "Old list"]);
+  expect(titles({ bot: "fern" })).toEqual(["Old list"]);
+  for (const search of ["KETTLE", "md-v2", "support"]) expect(titles({ search }), search).toEqual(["Support report"]);
+  expect(titles({ search: "rain" })).toEqual(["Morning brief"]);
+  expect(files({ sort: "oldest" }).groups.map(g => g.title)).toEqual(["Earlier", "Today"]);
+  expect(titles({ sort: "oldest" })).toEqual(["Old list", "Morning brief", "Support report"]);
+});
+
+it("lists a delivery as a note when its file is not there", () => {
+  const lost = { artifacts: saved.artifacts, deliveries: [sent("lost", { artifact: "nowhere" }), sent("moved", { artifact: "theirs" })] };
+  const notes = fileGroups(lost, "ours", query, now).groups.flatMap(g => g.files).filter(f => f.format === "Note");
+  expect(notes.map(f => f.to)).toEqual(["/inbox/lost", "/inbox/moved"]);
+});
+
+it("gives each saved file only its own deliveries", () => {
+  expect(files().groups.flatMap(g => g.files).map(f => [f.title, f.unread.map(d => d.id)])).toEqual(
+    [["Support report", ["r1"]], ["Morning brief", ["note/1"]], ["Old list", []]]);
+});
+
+it("keeps each note apart, even with the same title", () => {
+  const twice = { artifacts: [], deliveries: [sent("one", { title: "Reminder" }), sent("two", { title: "Reminder" })] };
+  expect(fileGroups(twice, "ours", query, now).total).toBe(2);
+});
+
+it("adds the year to a date from another year", () => {
+  const before = new Date(2025, 11, 23, 9).toISOString();
+  expect(fileTime(before, now)).toBe(new Date(before).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }));
+  expect(fileTime(before, now)).toContain("2025");
+});
+
+it("dates a file by clock today, weekday this week, then day and month", () => {
+  expect(fileTime(at(30), now)).toBe(clock(at(30)));
+  expect(fileTime(at(24), now)).toBe(new Date(at(24)).toLocaleDateString([], { weekday: "long" }));
+  expect(fileTime(at(23), now)).toBe(new Date(at(23)).toLocaleDateString([], { day: "numeric", month: "long" }));
 });

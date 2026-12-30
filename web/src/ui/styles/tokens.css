@@ -37,6 +37,14 @@
   --hb-danger: #a3261b;
   --hb-danger-light: #fbe9e7;
   --hb-danger-ink: #ffffff;
+  /* File card bands, one tint per hob. */
+  --hb-tint-green: #dbe8cf;
+  --hb-tint-green-ink: #2c4a22;
+  --hb-tint-peach: #fbdccb;
+  --hb-tint-peach-ink: #7a2e0e;
+  --hb-tint-blue: #d6e3f0;
+  --hb-tint-blue-ink: #1e3d5c;
+  --hb-file-body: var(--hb-ground);
   --hb-hover: color-mix(in srgb, var(--hb-ink) 5%, transparent);
   --hb-press: color-mix(in srgb, var(--hb-ink) 9%, transparent);
   --hb-scrim: rgba(14, 30, 46, .38);
@@ -151,6 +159,13 @@
   --hb-danger: #ff9d8f;
   --hb-danger-light: #3d211f;
   --hb-danger-ink: #2b0a06;
+  --hb-tint-green: #243522;
+  --hb-tint-green-ink: #c4dfb6;
+  --hb-tint-peach: #43291c;
+  --hb-tint-peach-ink: #f6c6a8;
+  --hb-tint-blue: #1e3147;
+  --hb-tint-blue-ink: #bdd7f0;
+  --hb-file-body: var(--hb-raised);
   --hb-scrim: rgba(0, 0, 0, .6);
   --hb-shadow-xs: 0 1px 2px rgba(0, 0, 0, .35);
   --hb-shadow-card: 0 18px 44px rgba(0, 0, 0, .4);

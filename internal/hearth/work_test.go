@@ -2,6 +2,7 @@ package hearth
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -429,6 +430,49 @@ func TestQueueReclaimsOldTerminalHistoryOnly(t *testing.T) {
 	}
 	if len(w.Jobs) != 200 || w.Jobs["job-000"] == nil || w.Jobs["job-001"] == nil || w.Jobs["job-002"] != nil || w.Artifacts["job-002"] == nil || w.Deliveries["job-002"] == nil {
 		t.Fatal("pruning did not preserve active work, the last scheduled run, reports and deliveries")
+	}
+}
+
+// Files treats a report with no delivery left as archived.
+func TestFullInboxClearsOnlyArchivedDeliveries(t *testing.T) {
+	s, err := Open(t.TempDir(), SampleOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const owner = "user:james"
+	post := func(turn string) (string, error) {
+		return s.PostDelivery(t.Context(), owner, "fern", "hollow", turn, "", "Report", "Ready", "report.md", base64.StdEncoding.EncodeToString([]byte("done")), false)
+	}
+	archived, err := post("archived")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.edit(owner, func(w *workspace) error {
+		for _, d := range w.Deliveries {
+			d.Archived = d.ID == archived
+		}
+		for i := len(w.Deliveries); i < maxDeliveries; i++ {
+			id := fmt.Sprintf("kept-%03d", i)
+			w.Deliveries[id] = &Delivery{ID: id}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := post("latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := s.state[owner]
+	if w.Deliveries[archived] != nil || w.Artifacts[archived] == nil || w.Deliveries[latest] == nil {
+		t.Fatal("a full inbox must clear the archived delivery and keep its report")
+	}
+	reports := len(w.Artifacts)
+	if _, err := post("refused"); err == nil {
+		t.Fatal("a full inbox with nothing archived must refuse new work")
+	}
+	if w := s.state[owner]; len(w.Artifacts) != reports || len(w.Deliveries) != maxDeliveries {
+		t.Fatal("refused work must leave no report behind")
 	}
 }
 

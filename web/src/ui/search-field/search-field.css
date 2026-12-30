@@ -1,0 +1,7 @@
+.hb-search-field { position: relative; display: flex; flex: 1 1 280px; align-items: center; min-width: 0; }
+.hb-search-field .hb-icon { position: absolute; left: 18px; color: var(--hb-ink); pointer-events: none; }
+.hb .hb-search-field input[type="search"] {
+  width: 100%; min-height: 46px; padding: 0 16px 0 46px; border: 1px solid var(--hb-stone); border-radius: var(--hb-radius);
+  background: var(--hb-tonal); color: var(--hb-ink); font: var(--hb-text-input)/1.4 var(--hb-sans);
+}
+.hb .hb-search-field input::placeholder { color: var(--hb-muted); }
