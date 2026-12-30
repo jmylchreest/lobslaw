@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { deliveryUpdate, groupDeliveries } from "./presentation";
-import { recentDeliveries } from "./TodayPanel";
+import { recentDeliveries } from "../lib/today";
 import type { Delivery, Snapshot } from "./model";
 
 const delivery = (id: string, date: string, changes: Partial<Delivery> = {}): Delivery => ({
@@ -34,7 +34,7 @@ it("keeps reminders and monitor alerts separate even when their titles match, an
   expect(groupDeliveries(posted).map(group => group.label)).toEqual(["Workshop brief · 2 versions"]);
 });
 
-it("uses the same groups in the brief, with older versions retained and archived and foreign deliveries excluded", () => {
+it("uses the same groups for today, with older versions retained and archived and foreign deliveries excluded", () => {
   const now = Date.parse("2026-12-06T12:00:00Z");
   const latest = delivery("latest", "2026-12-06T10:00:00Z");
   const older = delivery("older", "2026-12-04T10:00:00Z");

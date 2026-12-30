@@ -42,10 +42,11 @@ const views: Record<string, string[]> = {
 };
 
 it("draws one template at every address and view built from pages/", () => {
-  const built = Object.values(import.meta.glob<Record<string, unknown>>("./pages/*/*.tsx", { eager: true })).flatMap(module => Object.values(module));
+  const built = Object.values(import.meta.glob<Record<string, unknown>>(["./pages/*/*.tsx", "!./pages/*/*.test.tsx"], { eager: true })).flatMap(module => Object.values(module));
   const moved = pages.filter(page => built.includes((page.element as { type?: unknown }).type));
   const report = { id: "sample", title: "Sample report", bot: "pip", team: "ours", versions: [{ number: 1, text: "Ready", date: "2026-12-30T09:00:00Z", job: "", files: [] }] };
-  const addresses = moved.flatMap(({ path }) => ["", ...views[path] ?? []].map(view => path.replace(/:\w+/, "sample") + view));
+  // Home and a delivery sit behind a redirect in the list.
+  const addresses = ["/", "/inbox/sample", ...moved.flatMap(({ path }) => ["", ...views[path] ?? []].map(view => path.replace(/:\w+/, "sample") + view))];
   expect(addresses).toContain("/artifacts?show=archived");
   for (const address of addresses) for (const snapshot of [state, { ...state, artifacts: [report] }]) {
     expect(templatesDrawn(render(address, snapshot)), address).toBe(1);

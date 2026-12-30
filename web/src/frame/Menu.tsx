@@ -2,20 +2,23 @@ import { useId } from "react";
 import { Link } from "react-router-dom";
 import { Icon } from "../hearth/Icon";
 import { MoreTab } from "../hearth/MoreSheet";
+import { fileGroups } from "../hearth/presentation";
 import { useFrameDesk } from "./DeskProvider";
 import { currentPath, headerTabs, litPath, morePages, phoneTabs, type Page } from "./page";
 
 /** Tabs in the header, or the bar at the bottom on phones. */
 export function Menu({ pages, page, phone, onSearch }: { pages: readonly Page[]; page?: Page; phone: boolean; onSearch: () => void }) {
-  const { inbox: summary, state, userName } = useFrameDesk();
+  const { inbox: summary, state, userName, team, groups, setGroup } = useFrameDesk();
+  // Counted as Files counts them.
+  const unreadFiles = state ? fileGroups(state, team?.id, { show: "all", search: "", format: "", bot: "", sort: "newest" }).unread : 0;
   const navIds = useId();
   const sections = phone ? phoneTabs(pages) : headerTabs(pages);
   return (
     <nav className={phone ? "hb-tabbar" : "hb-tabs"} aria-label="Sections">
       {sections.map(({ path: to, menu: { icon, label } }, index) => {
         // Screen readers hear the counts after the name.
-        const needs = to === "/inbox" ? summary.needsYou : 0;
-        const unread = to === "/inbox" ? summary.unread : 0;
+        const needs = to === "/" ? summary.needsYou : 0;
+        const unread = to === "/artifacts" ? unreadFiles : 0;
         const id = `${navIds}-${index}`;
         const meta = [needs > 0 && `${id}-needs`, unread > 0 && `${id}-unread`].filter(Boolean).join(" ");
         const content = <>
@@ -27,7 +30,7 @@ export function Menu({ pages, page, phone, onSearch }: { pages: readonly Page[];
         const naming = { "aria-labelledby": meta ? `${id}-name` : undefined, "aria-describedby": meta || undefined };
         return <Link key={to} to={to} className={litPath(page) === to ? "active" : ""} aria-current={currentPath(page) === to ? "page" : undefined} {...naming}>{content}</Link>;
       })}
-      {phone && <MoreTab name={userName} demo={!!state?.demo} places={morePages(pages)} page={page} onSearch={onSearch} />}
+      {phone && <MoreTab name={userName} demo={!!state?.demo} places={morePages(pages)} page={page} onSearch={onSearch} groups={groups} team={team} onGroupChange={setGroup} />}
     </nav>
   );
 }

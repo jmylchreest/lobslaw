@@ -1,0 +1,11 @@
+.hb-starter-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); overflow-wrap: anywhere; }
+.hb-starter-band { display: flex; justify-content: center; padding-top: 8px; }
+.hb-starter-band .hb-portrait { display: block; }
+.hb-starter-body { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 18px 20px; }
+.hb .hb-starter-body h2 { margin: 0; font: 600 var(--hb-text-title)/1.3 var(--hb-sans); letter-spacing: normal; }
+.hb-starter-body p { margin: 0; color: var(--hb-body); }
+.hb-starter-body .hb-btn { margin-top: auto; }
+@media (forced-colors: active) { .hb-starter-card { border: 1px solid CanvasText; } }
+.hb-starter-band[data-tint="green"] { background: var(--hb-tint-green); }
+.hb-starter-band[data-tint="peach"] { background: var(--hb-tint-peach); }
+.hb-starter-band[data-tint="blue"] { background: var(--hb-tint-blue); }

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, type Group } from "../api";
 import { Page } from "../App";
 import { Err, useAsyncAction, useLoad } from "../components/ui";
@@ -40,6 +40,13 @@ export function NewBot({
     setError(null);
     setEditing(true);
   }
+
+  // Home's first run names the hob it offered.
+  const [params] = useSearchParams();
+  useEffect(() => {
+    const asked = hearth && hobStarters.find(option => option.name === params.get("starter"));
+    if (asked) choose(asked);
+  }, []);
 
   function submit() {
     if (busy || full || (starter && !suggested?.length)) return;

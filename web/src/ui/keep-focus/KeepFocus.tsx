@@ -21,7 +21,9 @@ export function KeepFocus({ children }: { children: ReactNode }) {
     if (document.activeElement !== document.body) return;
     // The same link elsewhere, else the one now in its place, else the page.
     const now = links();
-    (now.find(link => link.getAttribute("href") === last.to) ?? now[last.index] ?? now.at(-1) ?? document.getElementById("hearth-main"))?.focus();
+    // A button has no place among the links, so it goes to the page.
+    const near = last.index < 0 ? undefined : now[last.index] ?? now.at(-1);
+    (now.find(link => link.getAttribute("href") === last.to) ?? near ?? document.getElementById("hearth-main"))?.focus();
   });
 
   return <div ref={root} className="hb-keep-focus" onFocus={hold} onBlur={release}>{children}</div>;

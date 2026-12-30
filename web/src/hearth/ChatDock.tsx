@@ -29,7 +29,7 @@ export function ChatDock({ thread, label, onClose }: { thread?: JobThread; label
       <button type="button" className="hb-dock-close" aria-label="Close chat" onClick={onClose}><Icon name="close" size={16} /></button>
     </header>
     {thread && <ul className="hb-dock-chips" aria-label="In this job">
-      {hobs.slice(0, 1).map(id => <li key={id}><Link className="hb-dock-chip" to={id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>{botName(bots, id)}</Link></li>)}
+      {hobs.slice(0, 1).map(id => <li key={id}><Link className="hb-dock-chip" to={`/bots/${encodeURIComponent(id)}`}>{botName(bots, id)}</Link></li>)}
       <li><span className="hb-dock-chip current" aria-current="true"><bdi>{label ?? thread.title}</bdi></span></li>
       {hobs.slice(1).map(id => <li key={id}><Link className="hb-dock-chip" to={`/bots/${encodeURIComponent(id)}`}>{botName(bots, id)}</Link></li>)}
     </ul>}

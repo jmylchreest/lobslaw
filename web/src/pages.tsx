@@ -1,7 +1,7 @@
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation, useParams } from "react-router-dom";
 import { useDesk } from "./frame/DeskProvider";
 import type { Page } from "./frame/page";
-import { Conversation, HobProfile, Inbox, JobDetail, LegacyAssignment, NotFound } from "./hearth/Hearth";
+import { Conversation, HobProfile, JobDetail, LegacyAssignment, NotFound } from "./hearth/Hearth";
 import { Board } from "./hearth/Board";
 import { GiveJob, MonitorForm, Schedules, Settings } from "./hearth/forms";
 import { AllJobs, JobThreadView } from "./hearth/JobThread";
@@ -10,11 +10,33 @@ import { Team } from "./hearth/Team";
 import { SystemSettings } from "./hearth/SystemSettings";
 import { usePhoneLayout } from "./hearth/WorkspaceHeader";
 import { LearnedReviews } from "./routes/LearnedReviews";
+import { inboxAddress, isOldChatLink } from "./lib/oldAddresses";
 import { Files } from "./pages/files/Files";
+import { Home } from "./pages/home/Home";
+import { DeliveryNote } from "./pages/report/DeliveryNote";
 import { Report } from "./pages/report/Report";
 import { SharedReport } from "./pages/report/SharedReport";
 import { NewBot } from "./routes/NewBot";
 import { TaskApprovals } from "./routes/TaskApprovals";
+
+function HomeAddress() {
+  const { coordinator } = useDesk();
+  const { search } = useLocation();
+  return coordinator && isOldChatLink(search) ? <Navigate to={`/bots/${encodeURIComponent(coordinator.id)}${search}`} replace /> : <Home />;
+}
+
+function InboxAddress() {
+  return <Navigate to={inboxAddress(useLocation().search)} replace />;
+}
+
+/** A delivery with a saved file reads as that report. */
+function DeliveryAddress() {
+  const { state } = useDesk();
+  const { deliveryId } = useParams();
+  const delivery = state.deliveries?.find(d => d.id === deliveryId);
+  const artifact = state.artifacts?.find(a => a.id === delivery?.artifact && a.versions.length);
+  return artifact ? <Navigate to={`/artifacts/${encodeURIComponent(artifact.id)}?version=${delivery!.version}`} replace /> : <DeliveryNote />;
+}
 
 function BoardPage() {
   const { dock, setDock } = useDesk();
@@ -35,16 +57,15 @@ function AddHobPage() {
 
 /** Every page. More and search list them in this order. */
 export const pages: readonly Page[] = [
-  { path: "/", element: <Conversation />, layout: "chat", menu: { icon: "chat", label: "Chat", tab: 1, search: "Main chat" } },
+  { path: "/", title: "Home", element: <HomeAddress />, detail: true, chat: () => undefined, menu: { icon: "home", label: "Home", tab: 1 } },
   { path: BOARD_PATH, title: "Board", element: <BoardPage />, menu: { icon: "board", label: "Board", tab: 2 } },
-  { path: "/inbox", title: "Inbox", element: <Inbox />, menu: { icon: "inbox", label: "Inbox", tab: 3 } },
-  { path: "/hobs", title: "Team", element: <Team />, menu: { icon: "hobs", label: "Team", tab: 6 } },
-  { path: "/artifacts", title: "Files", element: <Files />, chat: () => undefined, menu: { icon: "files", label: "Files", tab: 5 } },
-  { path: "/schedules", title: "Schedules", element: <Schedules />, menu: { icon: "clock", label: "Schedules", tab: 4 } },
+  { path: "/hobs", title: "Team", element: <Team />, menu: { icon: "hobs", label: "Team", tab: 5 } },
+  { path: "/artifacts", title: "Files", element: <Files />, chat: () => undefined, menu: { icon: "files", label: "Files", tab: 4 } },
+  { path: "/schedules", title: "Schedules", element: <Schedules />, menu: { icon: "clock", label: "Schedules", tab: 3 } },
   { path: "/threads", title: "Jobs", element: <AllJobs />, layout: "jobs", menu: { icon: "chat", label: "All jobs", search: false } },
   { path: "/settings/delivery", title: "Settings", element: <Settings />, menu: { icon: "settings", label: "Settings" } },
 
-  { path: "/inbox/:deliveryId", title: "Inbox", element: <Inbox />, parent: "/inbox", detail: true },
+  { path: "/inbox/:deliveryId", title: "Files", element: <DeliveryAddress />, parent: "/artifacts", detail: true, chat: ({ deliveryId }, desk) => desk.state.deliveries?.find(d => d.id === deliveryId)?.bot },
   { path: "/hobs/:botId", title: "Team", element: <HobProfile />, parent: "/hobs", detail: true },
   { path: "/jobs/:jobId", title: "Jobs", element: <JobDetail />, layout: "jobs", detail: true },
   { path: "/threads/:threadId", title: "Jobs", element: <JobThreadView />, layout: "chat", parent: "/" },
@@ -55,11 +76,12 @@ export const pages: readonly Page[] = [
   { path: "/settings/system", title: "Settings", element: <SystemSettings />, parent: "/settings/delivery" },
   { path: "/bots/new", title: "Add a hob", element: <AddHobPage /> },
   { path: "/bots/:botId", element: <Conversation />, layout: "chat", parent: "/" },
-  { path: "/approvals", title: "Approvals", element: <TaskApprovals />, parent: "/inbox" },
-  { path: "/approvals/:taskId", title: "Approvals", element: <TaskApprovals />, parent: "/inbox" },
+  { path: "/approvals", title: "Approvals", element: <TaskApprovals />, parent: "/" },
+  { path: "/approvals/:taskId", title: "Approvals", element: <TaskApprovals />, parent: "/" },
   { path: "/learned", title: "Learned", element: <LearnedReviews /> },
 
   // Old addresses.
+  { path: "/inbox", element: <InboxAddress /> },
   { path: "/coordinator", element: <Navigate to="/" replace /> },
   { path: "/jobs/new", element: <LegacyAssignment /> },
   { path: "/settings", element: <Navigate to="/settings/delivery" replace /> },

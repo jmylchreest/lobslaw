@@ -4,15 +4,16 @@ import type { Delivery } from "../../hearth/model";
 import { deliveryUpdate } from "../../hearth/presentation";
 import type { MenuItem } from "../../ui/menu";
 
-/** Marks a report read when seen, and offers the Inbox's actions while its entry lasts. */
-export function useReportDeliveries(artifact: string | undefined, version: number | undefined) {
+/** Marks a report or note read when seen, and offers its actions while its entry lasts. */
+export function useReportDeliveries(artifact: string | undefined, version: number | undefined, note?: string) {
   const { state, mutate, setMessage } = useDesk();
   const [updating, startUpdate] = useTransition();
   const atOpening = useRef<Set<string>>(undefined);
   /** Read, or marked by hand, for this visit. Only a write that worked counts. */
   const settled = useRef(new Set<string>());
   const sending = useRef(new Set<string>());
-  const deliveries = artifact ? (state.deliveries || []).filter(d => d.artifact === artifact) : [];
+  const shown = artifact ?? note;
+  const deliveries = shown ? (state.deliveries || []).filter(d => (artifact ? d.artifact === artifact : d.id === note)) : [];
 
   async function update(targets: Delivery[], value: { read?: boolean; archived?: boolean }, said?: string) {
     const request = deliveryUpdate(targets, value);
@@ -29,7 +30,7 @@ export function useReportDeliveries(artifact: string | undefined, version: numbe
 
   // Everything there on opening, then each new version once it is on screen. A refused write is tried again on the next change.
   useEffect(() => {
-    if (!artifact) return;
+    if (!shown) return;
     atOpening.current ??= new Set(deliveries.map(d => d.id));
     const due = deliveries.filter(d => (atOpening.current!.has(d.id) || d.version === version) && !settled.current.has(d.id) && !sending.current.has(d.id));
     const unread = due.filter(d => !d.read);
@@ -40,7 +41,7 @@ export function useReportDeliveries(artifact: string | undefined, version: numbe
         if (done) settled.current.add(d.id);
       }
     });
-  }, [artifact, version, deliveries.map(d => d.id).join()]);
+  }, [shown, version, deliveries.map(d => d.id).join()]);
 
   const read = deliveries.every(d => d.read);
   const archived = deliveries.every(d => d.archived);

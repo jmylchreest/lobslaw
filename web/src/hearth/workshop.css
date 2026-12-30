@@ -42,8 +42,8 @@
 .hb-btn.accent,.hb-btn.accent:hover:not(:disabled) { color: var(--hb-moss); }
 .hb :is(.btn, .hb-btn):disabled { background: var(--hb-tonal); border-color: transparent; box-shadow: none; }
 /* Buttons on amber are white, wherever the amber is. */
-.hb :is(.hb-card.attention, .hb-needs-card, .hb-today-needs.has-requests, .hb-team-permission, .hb-job-permission, .hb-request-strip, .hb-notice) .hb-btn:not(.primary, .ghost) { background-color: var(--hb-card); }
-.hb :is(.hb-card.attention, .hb-needs-card, .hb-today-needs.has-requests, .hb-team-permission, .hb-job-permission, .hb-request-strip, .hb-notice) .hb-btn:not(.primary, .ghost):hover:not(:disabled) { background-color: var(--hb-tonal); }
+.hb :is(.hb-card.attention, .hb-team-permission, .hb-job-permission, .hb-request-strip, .hb-notice) .hb-btn:not(.primary, .ghost) { background-color: var(--hb-card); }
+.hb :is(.hb-card.attention, .hb-team-permission, .hb-job-permission, .hb-request-strip, .hb-notice) .hb-btn:not(.primary, .ghost):hover:not(:disabled) { background-color: var(--hb-tonal); }
 .hb-btn[aria-busy=true] { pointer-events: none; }
 .hb-spinner { flex: none; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; animation: hb-spin .8s linear infinite; }
 @keyframes hb-spin { to { transform: rotate(1turn); } }
@@ -104,7 +104,8 @@
 /* clip, not hidden: no scroll container, so sticky children still stick to the page. */
 .hb-layout > main { min-width: 0; min-height: calc(100dvh - var(--hb-chrome)); border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); overflow: clip; }
 /* Pages with a side column are two cards, so main steps back. */
-.hb-layout > main:has(> :is(.hb-conversation.with-today, .hb-board-layout.docked, .hb-team-page)) { border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+.hb-layout > main:has(> :is(.hb-board-layout.docked, .hb-team-page)) { border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+
 .hb-channels { display: flex; flex-direction: column; gap: 16px; align-self: start; position: sticky; top: var(--hb-gap); height: calc(100dvh - var(--hb-chrome)); overflow-y: auto; padding: 16px 10px; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); }
 .hb-channel-list { display: grid; gap: 16px; }
 .hb-channel-group { display: grid; gap: 2px; }
@@ -128,7 +129,7 @@
 .hb-ring { flex: none; margin: 4px; line-height: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--hb-ring-gap), 0 0 0 4px var(--hb-idle-ring); }
 .hb-ring.working { box-shadow: 0 0 0 2px var(--hb-ring-gap), 0 0 0 4px var(--hb-moss-ring); }
 .hb-ring.attention { box-shadow: 0 0 0 2px var(--hb-ring-gap), 0 0 0 4px var(--hb-ember-ring); }
-.hb-mobile-return,.hb-mobile-health,.hb-tabbar { display: none; }
+.hb-tabbar { display: none; }
 .hb-pulse { margin-top: auto; border-top: 1px solid var(--hb-rule); padding: 14px 8px 4px; color: var(--hb-muted); font-size: var(--hb-text-small); }
 .hb-pulse b { display: flex; gap: 7px; align-items: center; color: var(--hb-moss); font-weight: 600; }
 .hb-pulse p { margin: 6px 0 9px; }
@@ -152,7 +153,7 @@
 }
 /* Forced colours drop fills, so selected controls keep an outline. */
 @media (forced-colors: active) {
-  .hb :is(.hb-tabs a.active, .hb-tabbar > .active, .hb-more-sheet a.active, .hb-chips > a.active, .hb-chip[aria-pressed=true], .hb-segments button[aria-pressed=true], .hb-segmented label:has(:checked), .hb-sb-option:has(:checked), .hb-sb-option[aria-pressed=true]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .hb :is(.hb-tabs a.active, .hb-tabbar > .active, .hb-more-sheet a.active, .hb-chips > a.active, .hb-chip[aria-pressed=true], .hb-segmented label:has(:checked), .hb-sb-option:has(:checked), .hb-sb-option[aria-pressed=true]) { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 /* The switch, and older console controls Hob still shows. */
 .hb .switch { width: 58px; }
@@ -180,16 +181,8 @@
   .hb-tabs a { padding: 0 7px; }
 }
 
-.hb-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--hb-moss); }
-
 /* Inbox: heading across the shell, then the queue and a reading surface. */
-.hb-inbox { display: grid; grid-template-columns: minmax(260px,30%) minmax(0,1fr); min-height: calc(100dvh - var(--hb-chrome)); }
-.hb-inbox-list { border-right: 1px solid var(--hb-rule); }
-.hb-reader { min-width: 0; background: var(--hb-card); display: flex; flex-direction: column; }
-.hb-reader:focus { outline: none; }
-.hb-readerbar { display: flex; align-items: center; justify-content: flex-end; gap: 1px; min-height: 58px; padding: 8px 20px 8px 28px; border-bottom: 1px solid var(--hb-rule); color: var(--hb-moss); font-size: var(--hb-text-small); }
-.hb-paper { width: min(100%, 46rem); margin-inline: auto; padding: 30px clamp(24px, 3vw, 48px); overflow-wrap: anywhere; }
-.hb-paper h2 { font-size: clamp(27px, 2.45vw, 40px); margin: 0 0 10px; }
+
 .hb-byline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--hb-muted); font-size: var(--hb-text-small); }
 .hb-byline a,.hb-page>a,.hb-card a:not(.hb-btn) { text-decoration: underline; text-underline-offset: 3px; color: var(--hb-moss); }
 .hb-portrait { display: block; flex: none; object-fit: contain; border-radius: 50%; background: var(--hb-deep); }
@@ -220,9 +213,7 @@
 .hb .md p,.hb .md ul { margin: 0 0 .7em; }
 .hb .md ul { padding-left: 1.25em; }
 .hb-reading .md blockquote { border-left: 3px solid var(--hb-moss-ring); background: transparent; padding: 2px 0 1px 16px; color: var(--hb-ink); }
-.hb-paper .hb-reading .md { color: var(--hb-ink); font-size: var(--hb-text-lead); line-height: 1.65; }
-.hb-paper .hb-reading .md > h2 { padding-top: 9px; margin-top: 18px; border-top: 1px solid var(--hb-soft-rule); }
-.hb-paper .hb-reading .md > :last-child { margin-bottom: 0; }
+
 .hb-report-sections { display: grid; gap: 17px; }
 .hb-report-sections section > h3 { margin: 0 0 5px; font: 650 14px/1.45 var(--hb-sans); letter-spacing: .01em; }
 .hb-report-sections .md li + li { margin-top: 2px; }
@@ -239,9 +230,6 @@
 .hb-files a:hover { border-color: var(--hb-moss); }
 .hb-files strong { margin-left: auto; white-space: nowrap; }
 .hb-files small,.hb-table small { display: block; color: var(--hb-muted); }
-.hb-reader-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 21px; padding-top: 14px; border-top: 1px solid var(--hb-soft-rule); }
-.hb-reader-detail-link { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; color: var(--hb-moss); font-size: var(--hb-text-small); }
-.hb-reader-detail-link:hover { text-decoration: underline; }
 
 /* Flat roster; supporting forms and artifact views sit on the cream canvas. */
 .hb-page { padding: var(--hb-margin); max-width: 1500px; }
@@ -298,7 +286,8 @@
 .hb-receipt { display: flex; justify-content: space-between; gap: 12px; background: var(--hb-moss-light); }
 .hb-receipt button { border: 0; background: none; padding: 0 7px; }
 .hb-layout > main > :is(.hb-notice, .hb-receipt) { margin: 16px 16px 0; }
-.hb-layout > main:has(> :is(.hb-conversation.with-today, .hb-board-layout.docked, .hb-team-page)) > :is(.hb-notice, .hb-receipt) { margin: 0 0 var(--hb-gap); }
+.hb-layout > main:has(> :is(.hb-board-layout.docked, .hb-team-page)) > :is(.hb-notice, .hb-receipt) { margin: 0 0 var(--hb-gap); }
+
 .hb-empty,.hb-loading { padding: 18px 21px; color: var(--hb-muted); }
 .hb-empty > p,.hb-empty > .hb-btn { margin-top: 8px; }
 
@@ -309,7 +298,6 @@
 .hb-form-aside > p + p { margin-top: 10px; }
 
 .hb-version-label { color: var(--hb-moss); }
-
 
 .hb-schedule-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin: 18px 0 13px; }
 .hb-schedule-toolbar > p { color: var(--hb-muted); }
@@ -347,9 +335,6 @@
 .hb-delivery-preview li a:hover { text-decoration: underline; }
 .hb-delivery-preview li small { display: block; color: var(--hb-muted); margin-top: 4px; }
 
-@media (max-width: 875px) {
-  .hb-inbox { grid-template-columns: minmax(210px, .9fr) minmax(0,1.5fr); }
-}
 @media (max-width: 660px) {
   .hb { --hb-gap: 6px; --hb-margin: 14px; --hb-heading-page: 28px; --hb-heading-hero: 28px; --hb-heading-report: 28px; }
   .hb-layout { display: block; min-height: auto; padding: var(--hb-gap) var(--hb-gap) calc(var(--hb-phone-bar) + env(safe-area-inset-bottom, 0px)); }
@@ -357,19 +342,7 @@
   .hb-paused-note { display: block; }
   .hb-account-workshop { display: none; }
   .hb-focused .hb-top { display: none; }
-  .hb-inbox { display: block; min-height: 0; }
-  .hb-inbox:not(.selected) .hb-reader,.hb-inbox.selected .hb-inbox-list { display: none; }
-  .hb-inbox-list { border: 0; padding-inline: var(--hb-margin); }
-  .hb-mobile-return { display: inline-flex; align-items: center; gap: 4px; }
-  .hb-mobile-health { display: block; color: var(--hb-moss); font-size: var(--hb-text-small); padding: 16px 0 0; }
-  .hb-mobile-health small { display: block; margin: 3px 0 0 19px; color: var(--hb-muted); }
-  .hb-reader { min-height: calc(100dvh - var(--hb-chrome) - var(--hb-phone-bar)); }
-  .hb-readerbar { border: 0; padding: 10px 14px; color: var(--hb-muted); }
-  .hb-readerbar .hb-mobile-return { margin-right: auto; }
-  .hb-paper { padding: 14px var(--hb-margin) 18px; }
-  .hb-paper h2 { font-size: clamp(25px, 7vw, 29px); }
   .hb-reading .md { font-size: 17px; }
-  .hb-reader-actions .hb-btn, .hb-reader-detail-link { min-height: 44px; }
   .hb-table-row { grid-template-columns: minmax(0,1fr) auto; padding-inline: 12px; }
   .hb-table-head { display: none; }
   .hb-table-row > .hb-actions { grid-column: 1/-1; }
@@ -408,9 +381,7 @@
 .hb-chat-handoff-state a { text-decoration: underline; color: var(--hb-moss); }
 .hb-chat-handoff-reply > strong { display: block; font-size: var(--hb-text-small); margin-bottom: 4px; color: var(--hb-moss); }
 .hb-chat-handoff-reply .md > :last-child { margin-bottom: 0; }
-.hb-delivery-versions { margin-block: 16px; font: 14px/1.5 var(--hb-sans); }
-.hb-delivery-versions summary { cursor: pointer; color: var(--hb-moss); }
-.hb-delivery-versions a { display: inline-block; padding-block: 8px; color: var(--hb-moss); }
+
 .hb-schedule-receipt { display: flex; align-items: start; gap: 10px; width: min(100%, 540px); padding: 12px 14px; border-radius: var(--hb-radius); background: var(--hb-ground); }
 .hb-schedule-receipt > .hb-icon { color: var(--hb-moss); flex: none; margin-top: 2px; }
 .hb-schedule-receipt-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }

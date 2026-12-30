@@ -64,10 +64,9 @@ function focusQuestion(before: Set<string>, onThread: () => boolean, free: () =>
   });
 }
 
-/** Focuses the next request on the same surface, else the Today heading, else the page. */
+/** Focuses the next request on the same surface, else the page. */
 function focusNext(surface: Element | null) {
   const next = surface?.querySelector<HTMLElement>(".hb-request-actions :is(button, a[href]):not(:disabled)")
-    ?? document.querySelector<HTMLElement>(".hb-today-head h2")
     ?? document.getElementById("hearth-main");
   next?.focus();
 }
@@ -251,7 +250,7 @@ export function ApprovalDrawer({ request, botName, onClose, initial }: {
         {notice && <p className="hb-drawer-notice" role="status">{notice}</p>}
         {task ? <TaskCard task={task} reload={reload} actorName={name} onError={() => void recheck(load, task).then(setNotice)} />
           : error ? <div className="hb-drawer-error" role="alert"><p>Couldn’t load this request.</p><button type="button" className="hb-btn sm" onClick={() => void load()}>Try again</button></div>
-          : <div className="hb-today-skeleton" aria-hidden="true"><i /><i /><i /></div>}
+          : <div className="hb-drawer-skeleton" aria-hidden="true"><i /><i /><i /></div>}
       </div>
       {task && bot && <footer className="hb-drawer-foot">
         <AskWhy request={drawerAsk(request, bot, name, task)} label={`Ask ${name} why`} ghost onAsk={close} />

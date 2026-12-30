@@ -7,7 +7,6 @@ import { liveJobsForRoom } from "../hearth/liveJobs";
 import { hearthApi, inQuietHours, type Snapshot } from "../hearth/model";
 import { emptyDraft, type Attempts, type JobDraft } from "../hearth/newJobDraft";
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
-import { useTodayPanelVisibility } from "../hearth/TodayPanel";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
 
@@ -166,7 +165,6 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   }
 
   const team = groups.find(g => g.id === group) || groups.find(g => g.is_default) || groups[0];
-  const [showDailyBrief, setShowDailyBrief] = useTodayPanelVisibility(user, team?.id);
   const bots = roster.filter(b => !team || b.group_id === team.id);
   const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
   const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
@@ -179,7 +177,8 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const desk = {
     state, user, team, bots, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads,
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob,
-    debug, setDebug, showDailyBrief, setShowDailyBrief, dock, setDock, topActions, setTopActions,
+    debug, setDebug, // Both go with the Settings switch for the old panel.
+    showDailyBrief: true, setShowDailyBrief: (_: boolean) => {}, dock, setDock, topActions, setTopActions,
     error, retry, message, groups, setGroup, userName,
     jobDraft, jobAttempts, keepJob: (draft: JobDraft) => { keptJob.current = draft; }, closeJob: () => setJobDraft(undefined),
   };

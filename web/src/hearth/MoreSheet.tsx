@@ -3,22 +3,27 @@ import { Link } from "react-router-dom";
 import { currentPath, litPath, type MenuPage, type Page } from "../frame/page";
 import { Icon } from "./Icon";
 import { HEARTH_GUIDE } from "./presentation";
+import type { Group } from "../api";
+import { WorkspaceIdentity } from "./WorkspaceIdentity";
 
-type Props = { name: string; demo: boolean; places: readonly MenuPage[]; page?: Page; onSearch: () => void };
+type Props = {
+  name: string; demo: boolean; places: readonly MenuPage[]; page?: Page; onSearch: () => void;
+  groups?: Group[]; team?: Group; onGroupChange?: (id: string) => void;
+};
 
 /** The phone's More tab: pages the bar has no room for, then Search and Help. */
-export function MoreTab({ name, demo, places, page, onSearch }: Props) {
+export function MoreTab({ page, places, ...rest }: Props) {
   const [open, setOpen] = useState(false);
   const elsewhere = places.some(place => place.path === litPath(page));
   return <>
     <button type="button" className={elsewhere ? "active" : undefined} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
       <span>More</span>
     </button>
-    {open && <MoreSheet name={name} demo={demo} places={places} page={page} onClose={() => setOpen(false)} onSearch={onSearch} />}
+    {open && <MoreSheet {...rest} places={places} page={page} onClose={() => setOpen(false)} />}
   </>;
 }
 
-export function MoreSheet({ name, demo, places, page, onClose, onSearch }: Props & { onClose: () => void }) {
+export function MoreSheet({ name, demo, places, page, onClose, onSearch, groups = [], team, onGroupChange }: Props & { onClose: () => void }) {
   const current = currentPath(page);
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
@@ -47,6 +52,9 @@ export function MoreSheet({ name, demo, places, page, onClose, onSearch }: Props
           <span>{label}</span>
         </Link>
       </li>)}
+      {onGroupChange && groups.length > 1 && <li className="hb-more-workshop">
+        <WorkspaceIdentity groups={groups} team={team} onGroupChange={onGroupChange} />
+      </li>}
       <li>
         <button type="button" onClick={search}>
           <Icon name="search" size={20} />

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { Bot, InboxItem, TaskApproval } from "../api";
 import type { Job, Snapshot } from "./model";
-import { approveVersion, clock, deliveryKind, deliveryTag, fileGroups, fileKilobytes, fileTime, hobRole, hobStatus, inboxSummary, listTime, needsYouLabel, nextRunParts, plainText, teamActivity, teamSummary, type FileQuery } from "./presentation";
+import { clock, deliveryKind, deliveryTag, fileGroups, fileKilobytes, fileTime, hobRole, hobStatus, inboxSummary, listTime, nextRunParts, plainText, teamActivity, teamSummary, type FileQuery } from "./presentation";
 import type { Delivery } from "./model";
 import { readFindings } from "./ReportReading";
 
@@ -56,7 +56,6 @@ it("sums up the team in one line, as the Team board does", () => {
   expect(teamSummary([{ name: "Fern", status: "Available" }, { name: "Pip", status: "Available" }, { name: "Bracken", status: "Available" }]))
     .toBe("Fern, Pip and Bracken are free for new work.");
   expect(teamSummary([])).toBe("See what’s in progress and what’s ready to read.");
-  expect(needsYouLabel("Fern")).toBe("Fern needs you");
 });
 
 it("counts the hobs whose cards say they need you, an uncertain outcome included, so the summary agrees with the cards", () => {
@@ -124,16 +123,6 @@ it("gives a next run's clock time and says today, tomorrow or the date", () => {
   expect(nextRunParts(new Date(2026, 11, 9, 23, 30).toISOString(), now)).toEqual({ time: clock(new Date(2026, 11, 9, 23, 30).getTime()), day: "today" });
   expect(nextRunParts(at(10), now)).toEqual({ time: clock(at(10)), day: "tomorrow" });
   expect(nextRunParts(at(12), now)).toEqual({ time: clock(at(12)), day: new Date(2026, 11, 12).toLocaleDateString([], { day: "numeric", month: "short" }) });
-});
-
-it("approves a version, says so, then moves focus off the button it removed; a refusal is said and focus stays", async () => {
-  const steps: string[] = [];
-  const hooks = (approve: () => Promise<unknown>) => ({ approve, announce: (text: string) => steps.push(text), moveFocus: () => steps.push("focus") });
-  await approveVersion(hooks(async () => steps.push("approve")), 2);
-  expect(steps).toEqual(["approve", "Version 2 approved.", "focus"]);
-  steps.length = 0;
-  await approveVersion(hooks(async () => { throw new Error("This artifact changed. Reload and try again."); }), 2);
-  expect(steps).toEqual(["This artifact changed. Reload and try again."]);
 });
 
 it("rounds a file size up to whole kilobytes and never shows less than one", () => {

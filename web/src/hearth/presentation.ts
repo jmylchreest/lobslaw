@@ -101,16 +101,6 @@ export function deliveryUpdate(versions: readonly Delivery[], value: { read?: bo
   return first && { id: first.id, body: rest.length ? { ...value, versions: rest.map(d => d.id) } : value };
 }
 
-/** Approves a version, says so, then moves focus to what replaces the button; a refusal is said and focus stays put. */
-export async function approveVersion({ approve, announce, moveFocus }: {
-  approve: () => Promise<unknown>; announce: (text: string) => void; moveFocus: () => void;
-}, version: number) {
-  try { await approve(); }
-  catch (e) { announce((e as Error).message); return; }
-  announce(`Version ${version} approved.`);
-  moveFocus();
-}
-
 /** A hob's Markdown as plain text: link, image, code, paired emphasis and leading heading or quote syntax go; a lone #, _ or > stays. */
 export const plainText = (text: string) => text
   .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
@@ -120,9 +110,6 @@ export const plainText = (text: string) => text
   .replace(/(^|[^\w])_(?=\S)(.+?)(?<=\S)_(?!\w)/gm, "$1$2")
   .replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?)/gm, "")
   .trim();
-
-/** The label every needs-you card carries, for a job's request and a task approval alike. */
-export const needsYouLabel = (name: string) => `${name} needs you`;
 
 /** A time in a list column: the clock time today, the day and month before that. */
 export function listTime(value: string | number, now = new Date()) {

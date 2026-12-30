@@ -200,7 +200,7 @@ const cases = [
     errorIndex: -1,
     payload: { action: "revise", expected: 1, version: 1, text: "", bot: "" },
     label: "Ask for changes",
-    message: "Revision queued. It will appear in your Inbox.",
+    message: "Revision queued. It will appear in Files.",
   },
   {
     name: "artifact share",

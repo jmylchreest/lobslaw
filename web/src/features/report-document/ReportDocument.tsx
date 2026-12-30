@@ -33,7 +33,7 @@ export function WorkRecord({ job }: { job: Job }) {
   </p>;
 }
 
-/** With no Inbox entry left, there is nothing to restore. */
+/** With no delivery entry left, there is nothing to restore. */
 export function ClearedEntry() {
-  return <p className="hb-report-record">Your Inbox was full and cleared this report’s entry, so it stays under Archived.</p>;
+  return <p className="hb-report-record">The list of deliveries was full and cleared this report’s entry, so it stays under Archived.</p>;
 }

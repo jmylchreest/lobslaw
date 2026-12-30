@@ -69,8 +69,8 @@ const fold = (text: string) => text.toLocaleLowerCase();
 const matches = (query: string, ...fields: string[]) => fields.some(field => fold(field).includes(query));
 
 /** The bar's groups for a query: local items, hobs from the loaded bot list, the workspace (dated as the Inbox dates them), then the Ask row. */
-export function commandGroups({ pages, text, bots, coordinator, demo, theme, workspace, dateLabel = listTime }: {
-  pages: readonly Page[]; text: string; bots: Bot[]; coordinator?: Bot; demo: boolean; theme: Theme; workspace: WorkspaceState; dateLabel?: (date: string) => string;
+export function commandGroups({ pages, text, bots, demo, theme, workspace, dateLabel = listTime }: {
+  pages: readonly Page[]; text: string; bots: Bot[]; demo: boolean; theme: Theme; workspace: WorkspaceState; dateLabel?: (date: string) => string;
 }): CommandGroup[] {
   const query = fold(text.trim());
   const onDuty = bots.filter(b => b.enabled);
@@ -85,7 +85,7 @@ export function commandGroups({ pages, text, bots, coordinator, demo, theme, wor
     key: "hobs", label: "Hobs",
     options: bots.filter(b => matches(query, b.display_name || "", b.id, hobRole(b))).map(b => ({
       kind: "hob", key: `hob-${b.id}`, label: b.display_name || b.id, bot: b.id,
-      to: b.id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(b.id)}`, meta: b.enabled ? hobRole(b) : "Off duty",
+      to: `/bots/${encodeURIComponent(b.id)}`, meta: b.enabled ? hobRole(b) : "Off duty",
     })),
   });
   const results = workspace.status === "done" ? workspace.results : [];

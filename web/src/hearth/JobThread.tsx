@@ -58,7 +58,7 @@ export function JobThreadView() {
 
 /** A thread and its composer; the Board's dock passes its own head in place of the page header. */
 export function ThreadRoom({ thread, head }: { thread: JobThread; head?: ReactNode }) {
-  const { state, bots, taskRecords, user, coordinator } = useDesk();
+  const { state, bots, taskRecords, user } = useDesk();
   const { session, send, stop, history, showsReplies } = useBotChat(thread.bot);
   useStoredConversation(thread.bot, history);
   const [draft, setDraft] = useState("");
@@ -75,7 +75,7 @@ export function ThreadRoom({ thread, head }: { thread: JobThread; head?: ReactNo
   // Between Send and the turn's first poll the session is busy with a turn whose ID it doesn't know yet.
   const [sending, setSending] = useState(false);
   const elsewhere = session.busy && !answering && !sending;
-  const chat = thread.bot === coordinator?.id ? "/" : `/bots/${encodeURIComponent(thread.bot)}`;
+  const chat = `/bots/${encodeURIComponent(thread.bot)}`;
   const last = entries.at(-1)?.key;
   useLayoutEffect(() => {
     const el = pane.current;
@@ -91,7 +91,7 @@ export function ThreadRoom({ thread, head }: { thread: JobThread; head?: ReactNo
   // Phones hide the composer's hint, so there the line above the box says who is busy instead.
   const context = <p className={`hb-thread-context${busy ? " busy" : ""}`}>
     {busy && <span className="hb-thread-busy">{busy}</span>}
-    <span className="hb-thread-route">{thread.kind === "job" ? `${name} gets this job’s request and latest step with your message.` : <>Goes to your chat with {name}. <Link to="/">Open chat</Link></>}</span>
+    <span className="hb-thread-route">{thread.kind === "job" ? `${name} gets this job’s request and latest step with your message.` : <>Goes to your chat with {name}. <Link to={chat}>Open chat</Link></>}</span>
   </p>;
   return <div className="hb-conversation">
     <div className="chat hb-room hb-job-thread">
@@ -126,13 +126,13 @@ function When({ at }: { at: number }) {
 }
 
 function Entry({ entry, thread, name, label, you }: { entry: ThreadEntry; thread: JobThread; name: string; label: string; you: string }) {
-  const { bots, state } = useDesk();
+  const { bots, state, coordinator } = useDesk();
   switch (entry.kind) {
     case "request":
       return <div className="msg me">
         <span className="hb-you" aria-hidden="true">{you.slice(0, 1)}</span>
         <div className="grow"><div className="from">{you}<span className="hb-request-context">asked</span><When at={entry.at} /></div>
-          {entry.text ? <p className="txt hb-thread-text">{entry.text}</p> : <p className="txt hb-thread-quiet">Your request is in <Link to="/">the main chat</Link>.</p>}</div>
+          {entry.text ? <p className="txt hb-thread-text">{entry.text}</p> : <p className="txt hb-thread-quiet">Your request is in <Link to={`/bots/${encodeURIComponent(coordinator?.id ?? thread.bot)}`}>the main chat</Link>.</p>}</div>
       </div>;
     case "step": {
       const hob = botName(bots, entry.bot);
