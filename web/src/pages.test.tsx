@@ -36,7 +36,10 @@ function render(path: string, snapshot = state, list = withSample) {
 const templatesDrawn = (html: string) => html.match(/class="hb-(page-layout|gate-card)"/g)?.length ?? 0;
 
 // Views a page picks from its address.
-const views: Record<string, string[]> = { "/artifacts": ["?show=unread", "?show=archived"] };
+const views: Record<string, string[]> = {
+  "/artifacts": ["?show=unread", "?show=archived"],
+  "/artifacts/:artifactId": ["?version=1", "?section=share", "?section=followup"],
+};
 
 it("draws one template at every address and view built from pages/", () => {
   const built = Object.values(import.meta.glob<Record<string, unknown>>("./pages/*/*.tsx", { eager: true })).flatMap(module => Object.values(module));
