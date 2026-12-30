@@ -705,4 +705,3 @@ export function MonitorForm() {
     </div>
   );
 }
-
