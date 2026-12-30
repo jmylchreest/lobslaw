@@ -13,12 +13,10 @@ import { age, isSampleRequest, requestCopy } from "./presentation";
 export const TASK_DECIDED = "lobslaw:task-decided";
 const undecided = new Set(["waiting", "outcome_unknown"]);
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
-/** Frames to wait for an answered request's card to leave the page before moving focus on. */
-const REMOVAL_FRAMES = 30;
 const ANSWERED = "answered";
 export const CHANGED_NOTICE = "This request changed while it was open. Check it again before deciding.";
-/** How long Ask why waits for its question to show in the hob's thread before giving up on moving focus to it. */
-const ASK_FOCUS_MS = 15_000;
+/** How long to wait for the page to catch up before giving up on focus. */
+const FOCUS_WAIT_MS = 15_000;
 
 /** The task to review, who asked, and the Hearth job it pauses, if any. */
 export interface DrawerRequest { task: string; bot: string; heading: string; job?: string }
@@ -48,7 +46,7 @@ export async function answerSample({ decide, announce, moveFocus }: {
 }
 
 /** Focuses the reader's new message in the open thread once it shows, so the question is what the reader lands on. */
-function focusQuestion(before: Set<string>, onThread: () => boolean, deadline = Date.now() + ASK_FOCUS_MS) {
+function focusQuestion(before: Set<string>, onThread: () => boolean, deadline = Date.now() + FOCUS_WAIT_MS) {
   return new Promise<void>(resolve => {
     const look = () => {
       const added = onThread() ? [...document.querySelectorAll<HTMLElement>('.thread .msg.me[data-message-id^="message-"]')].find(el => !before.has(el.dataset.messageId ?? "")) : undefined;
@@ -65,12 +63,13 @@ function focusQuestion(before: Set<string>, onThread: () => boolean, deadline = 
 }
 
 /** Where focus goes when the control that had it was answered away: the next request on the same surface, else the Today heading, else the page. */
-function focusAfterAnswer(from: HTMLElement, surface: Element | null, frame = 0) {
-  if (from.isConnected && frame < REMOVAL_FRAMES) {
-    requestAnimationFrame(() => focusAfterAnswer(from, surface, frame + 1));
+function focusAfterAnswer(from: HTMLElement, surface: Element | null, deadline = Date.now() + FOCUS_WAIT_MS) {
+  // Someone who has moved on keeps their place.
+  if (document.activeElement && document.activeElement !== document.body && document.activeElement !== from) return;
+  if (from.isConnected) {
+    if (Date.now() < deadline) requestAnimationFrame(() => focusAfterAnswer(from, surface, deadline));
     return;
   }
-  if (from.isConnected) return;
   const next = surface?.querySelector<HTMLElement>(".hb-request-actions :is(button, a[href]):not(:disabled)")
     ?? document.querySelector<HTMLElement>(".hb-today-head h2")
     ?? document.getElementById("hearth-main");
@@ -85,7 +84,7 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
   threadPath: (bot: string) => string;
   children: ReactNode;
 }) {
-  const [request, setRequest] = useState<DrawerRequest>();
+  const [request, setRequest] = useState<DrawerRequest & { opener: HTMLElement | null }>();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const here = useRef(pathname);
@@ -109,24 +108,21 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
     });
   }, [navigate, send, threadPath]);
   const asking = useCallback((bot: string) => sending.has(bot) ? "sending" as const : sessions[bot]?.busy ? "busy" as const : undefined, [sending, sessions]);
-  const opener = useRef<Element | null>(null);
-  const open = useCallback((next: DrawerRequest) => {
-    opener.current = document.activeElement;
-    setRequest(next);
-  }, []);
+  const open = useCallback((next: DrawerRequest) => setRequest({ ...next, opener: document.activeElement as HTMLElement | null }), []);
   const answer = useCallback((job: string, action: SampleAction, from: HTMLElement) => {
     const surface = from.closest("aside, main");
     return answerSample({ decide: () => decideSample(job, action), announce, moveFocus: () => focusAfterAnswer(from, surface) }, action);
   }, [decideSample, announce]);
+  const opener = request?.opener;
   const close = (answered: boolean) => {
     setRequest(undefined);
     // An answered request takes its button with it, so focus the page.
-    const target = !answered && opener.current instanceof HTMLElement && opener.current.isConnected ? opener.current : document.getElementById("hearth-main");
+    const target = !answered && opener?.isConnected ? opener : document.getElementById("hearth-main");
     target?.focus();
   };
   return <DrawerContext value={{ open, decideSample: answer, askWhy, asking, quietSample }}>
     {children}
-    {request && <ApprovalDrawer key={request.task} request={request} botName={botName} onClose={close} />}
+    {request && <ApprovalDrawer key={request.task} request={request} botName={botName} onClose={close} onLateAnswer={() => { if (opener) focusAfterAnswer(opener, null); }} />}
   </DrawerContext>;
 }
 
@@ -141,8 +137,10 @@ export async function recheck(load: () => Promise<TaskApproval | undefined>, see
 }
 
 // One task's review beside the page, reusing the task page's decision UI; the asker comes from the loaded record.
-export function ApprovalDrawer({ request, botName, onClose, initial }: {
-  request: DrawerRequest; botName: (id: string) => string; onClose: (answered: boolean) => void; initial?: TaskApproval;
+export function ApprovalDrawer({ request, botName, onClose, onLateAnswer, initial }: {
+  request: DrawerRequest; botName: (id: string) => string; onClose: (answered: boolean) => void;
+  /** The answer landed after this drawer was closed. */
+  onLateAnswer?: () => void; initial?: TaskApproval;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -171,15 +169,22 @@ export function ApprovalDrawer({ request, botName, onClose, initial }: {
     if (initial) return;
     void load().then(record => { if (record) asked.current = undecided.has(taskState(record)); });
   }, [initial, load]);
+  const finished = useRef(false);
+  const finish = (answered: boolean) => {
+    if (finished.current) return;
+    finished.current = true;
+    onClose(answered);
+  };
   // TaskCard reloads after every action; once a request it was opened for is answered, the drawer has done its job.
   const reload = async () => {
     setNotice("");
     const record = await load();
     window.dispatchEvent(new Event(TASK_DECIDED));
     if (!record || !asked.current || undecided.has(taskState(record))) return;
-    dialog.current?.close(ANSWERED);
+    if (!dialog.current?.open) return onLateAnswer?.();
+    dialog.current.close(ANSWERED);
     // The close event comes later; focus must not wait for it.
-    onClose(true);
+    finish(true);
   };
   const close = () => dialog.current?.close();
   // A modal dialog lets Tab leave for the browser's own controls after the last button; keep it cycling inside.
@@ -194,7 +199,7 @@ export function ApprovalDrawer({ request, botName, onClose, initial }: {
   const bot = task ? (task.actor.startsWith("bot:") ? task.actor.slice(4) : undefined) : request.bot;
   const name = bot ? botName(bot) : task!.actor.replace(/^user:/, "");
   const heading = task ? requestCopy({ name, approval: task }).heading : request.heading;
-  return <dialog ref={dialog} className="hb-drawer" aria-labelledby={titleId} aria-busy={!task && !error} onClose={event => onClose(event.currentTarget.returnValue === ANSWERED)}
+  return <dialog ref={dialog} className="hb-drawer" aria-labelledby={titleId} aria-busy={!task && !error} onClose={event => finish(event.currentTarget.returnValue === ANSWERED)}
     onKeyDown={wrapTab} onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <div className="hb-drawer-in">
       <header className="hb-drawer-head">
