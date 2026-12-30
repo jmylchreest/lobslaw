@@ -277,7 +277,7 @@ func (s *Service) recordObservation(owner, id string, m *monitorRecord, value st
 				addDelivery(w, Delivery{ID: newID(), Title: a.Name, Text: "The monitored field **" + a.Field + "** is now: " + value, Kind: "update", Bot: a.Bot, Team: a.Team, Date: now})
 			}
 			if a.Investigation != "" && a.FixURL == "" {
-				j := Job{ID: newID(), Title: a.Name, Outcome: a.Investigation, Bot: a.Bot, Team: a.Team, Context: "Observed field " + a.Field + ": " + value, Formats: []string{"pdf", "csv"}, Created: now, State: "queued", Origin: "monitor:" + id}
+				j := Job{ID: newID(), Title: a.Name, Outcome: a.Investigation, Bot: a.Bot, Team: a.Team, Context: "Observed field " + a.Field + ": " + value, Formats: []string{"pdf", "csv"}, Created: now, State: "queued", Origin: "monitor:" + id, Exposed: true}
 				if e := queue(w, j); e != nil {
 					a.Status = "Changed; investigation could not be queued"
 				}

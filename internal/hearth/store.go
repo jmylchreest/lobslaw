@@ -41,6 +41,7 @@ type Job struct {
 	Artifact string     `json:"artifact,omitempty"`
 	Base     int        `json:"base,omitempty"`
 	Origin   string     `json:"origin,omitempty"`
+	Exposed  bool       `json:"exposed,omitempty"` // carries text the owner did not write; a retry keeps it
 	Delivery string     `json:"delivery,omitempty"`
 	Replies  []JobReply `json:"replies,omitempty"` // newest last, at most jobReplyLimit
 	Number   int        `json:"number,omitempty"`  // per-owner, issued once, never reused
