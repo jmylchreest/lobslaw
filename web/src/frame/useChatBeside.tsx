@@ -43,15 +43,15 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
   // A link can name a report. Each is taken once, so Back does not bring a removed one back.
   const taken = useRef(new Set<string>());
   const talking = page?.layout === "chat" && !params.threadId ? params.botId ?? coordinator?.id : undefined;
-  const loaded = !!state && bots.some(bot => bot.id === talking);
+  const query = new URLSearchParams(location.search);
+  const about = { id: query.get("report") ?? "", version: Number(query.get("version")) };
+  // Until the version turns up, the draft keeps its own report.
+  const found = !!state && bots.some(bot => bot.id === talking) && !!reportVersion(state, desk.team?.id, talking!, about);
   useLayoutEffect(() => {
-    const query = new URLSearchParams(location.search), id = query.get("report");
-    if (!loaded || !talking || !id || taken.current.has(location.key)) return;
+    if (!found || !talking || taken.current.has(location.key)) return;
     taken.current.add(location.key);
-    const about = { id, version: Number(query.get("version")) };
-    // A link to a version that is gone keeps the draft's own report.
-    if (reportVersion(state, desk.team?.id, talking, about)) attach(talking, about);
-  }, [loaded, talking, location.key, location.search, attach]);
+    attach(talking, about);
+  }, [found, talking, location.key, location.search, attach]);
 
   function show() {
     flushSync(() => setPanelOpen(true));

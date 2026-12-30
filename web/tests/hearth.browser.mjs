@@ -3569,6 +3569,28 @@ try {
     await besidePage.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Files", exact: true }).click();
     if (await inPanel("Chat with Bracken").count()) await inPanel("Chat with Bracken").click();
     await sends(panel, "long-brief", 1, "a link to a missing version took the report off the draft");
+
+    // A link can arrive before its version does. The draft takes it once it is there.
+    const refreshed = () => besidePage.waitForResponse(response => new URL(response.url()).pathname === "/v1/hearth");
+    await follow("/bots/bracken?report=long-brief&version=2");
+    await refreshed();
+    await expect(main.locator(".hb-chat-report")).toContainText("Long brief · v1");
+    brief.versions.push({ ...brief.versions[0], number: 2, base: 1 });
+    await expect(main.locator(".hb-chat-report"), "a version that arrived after its link was ignored").toContainText("Long brief · v2");
+    await sends(main, "long-brief", 2, "the draft kept the older version");
+    await main.getByRole("button", { name: "Remove report context", exact: true }).click();
+    await refreshed();
+    await expect(main.locator(".hb-chat-report"), "a removed report came back").toHaveCount(0);
+
+    // Removing the report also drops a link still waiting for its version.
+    await follow("/bots/bracken?report=long-brief&version=1");
+    await expect(main.locator(".hb-chat-report")).toContainText("Long brief · v1");
+    await follow("/bots/bracken?report=long-brief&version=3");
+    await main.getByRole("button", { name: "Remove report context", exact: true }).click();
+    brief.versions.push({ ...brief.versions[0], number: 3, base: 2 });
+    await refreshed();
+    await refreshed();
+    await expect(main.locator(".hb-chat-report"), "a removed report came back when its link's version arrived").toHaveCount(0);
     await besidePage.goto(origin + "/artifacts/long-brief");
 
     // Any number of hobs leaves room for the message box.
