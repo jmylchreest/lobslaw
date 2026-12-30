@@ -405,6 +405,10 @@ export const api = {
     request<{ records: MemoryRecord[]; total: number }>(
       `/v1/bots/${encodeURIComponent(botId)}/memory`),
 
+  /** Starts a fresh conversation with this bot. */
+  resetBotChat: (botId: string) =>
+    request<{ ok: boolean; bot: string }>(`/v1/bots/${encodeURIComponent(botId)}/chat/reset`, { method: "POST" }),
+
   /** Answer a confirmation the turn is blocked on. The turn is
    *  waiting on the other end of the open SSE stream, so resolving
    *  here is what lets it continue. */
