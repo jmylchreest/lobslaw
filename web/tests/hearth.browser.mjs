@@ -2275,7 +2275,11 @@ try {
   const drawerTask = { id: "drawer-task", actor: "bot:pip", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
     operation: { action: "tool:web_fetch", resource: "https://example.com/prices", summary: "Open the pricing page", grantable: true, labels: ["network"] } };
   let pipTask = drawerTask;
-  await approvalsContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [pipTask] } }));
+  await approvalsContext.route("**/v1/task-approvals?**", async route => {
+    // Once answered, the list catches up after the drawer has closed.
+    if (pipTask.revision === "2") await new Promise(resolve => setTimeout(resolve, 300));
+    await route.fulfill({ json: { records: [pipTask] } });
+  });
   await approvalsContext.route(url => url.pathname === "/v1/task-approvals/drawer-task", route => route.fulfill({ json: { record: pipTask } }));
   await approvalsContext.route("**/v1/task-approvals/drawer-task/decide", route => {
     assert.deepEqual(route.request().postDataJSON(), { revision: "1", choice: "once" });
