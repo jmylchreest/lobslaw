@@ -13,7 +13,7 @@ import { HobPortrait, renderHearthPortrait } from "./HobPortrait";
 import { Icon } from "./Icon";
 import { threadLabel } from "./jobThreads";
 import { fileHref, type Artifact } from "./model";
-import { botName, clock, fileKilobytes, hobRole } from "./presentation";
+import { botName, clock, fileKilobytes, hobRole, reportVersion } from "./presentation";
 import { serverNow } from "./progress";
 import { ReportReading } from "./ReportReading";
 import { ScheduleReceiptCard, useScheduleReceipts } from "./ScheduleReceiptCard";
@@ -39,11 +39,10 @@ export function HobChat({ bot, onDetach, panel, headerActions, actionsSlot }: Pr
   // A real lead offers first tasks it can carry out; the sample has its own example.
   const serverTools=useLoad(()=>main&&!state.demo?api.tools():Promise.resolve([]),[main,state.demo]).data;
   const chip=useRef<HTMLDivElement>(null);
-  const attached=state.artifacts?.find(a=>a.id===asked?.id&&a.bot===bot.id&&(!team||a.team===team.id));
-  const attachedVersion=attached?.versions.find(v=>v.number===asked?.version);
-  const report=attached&&attachedVersion?{
-    reference:{id:attached.id,version:attachedVersion.number},
-    label:<div ref={chip} className="hb-chat-report"><Icon name="files" size={17}/><div><small>Asking about</small><Link to={`/artifacts/${encodeURIComponent(attached.id)}?version=${attachedVersion.number}`}>{attached.title}</Link><span> · v{attachedVersion.number}</span></div><button type="button" className="hb-icon-btn" onClick={()=>{toComposer(chip.current);attach(bot.id);onDetach?.()}} aria-label="Remove report context" title="Remove report context">×</button></div>,
+  const attached=asked&&reportVersion(state,team?.id,bot.id,asked);
+  const report=asked&&attached?{
+    reference:asked,
+    label:<div ref={chip} className="hb-chat-report"><Icon name="files" size={17}/><div><small>Asking about</small><Link to={`/artifacts/${encodeURIComponent(asked.id)}?version=${asked.version}`}>{attached.title}</Link><span> · v{asked.version}</span></div><button type="button" className="hb-icon-btn" onClick={()=>{toComposer(chip.current);attach(bot.id);onDetach?.()}} aria-label="Remove report context" title="Remove report context">×</button></div>,
   }:undefined;
   const publications:ConversationPresentation["publications"]=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===bot.id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
     const artifact=state.artifacts?.find(a=>a.id===d.artifact),version=artifact?.versions.find(v=>v.number===d.version);

@@ -5,7 +5,7 @@ import { useChatReports } from "../components/ChatSessions";
 import { ChatButton, ChatPanel, focusComposer, setPanelOpen, usePanelFits, usePanelOpen, type ChatPanelHandle } from "../features/chat-panel";
 import { isDockShortcut } from "../hearth/boardCards";
 import { HobChat } from "../hearth/HobChat";
-import { botName, hobRole } from "../hearth/presentation";
+import { botName, hobRole, reportVersion } from "../hearth/presentation";
 import { usePhoneLayout } from "../hearth/WorkspaceHeader";
 import type { Beside } from "./beside";
 import { useFrameDesk, type Desk } from "./DeskProvider";
@@ -43,12 +43,15 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
   // A link can name a report. Each is taken once, so Back does not bring a removed one back.
   const taken = useRef(new Set<string>());
   const talking = page?.layout === "chat" && !params.threadId ? params.botId ?? coordinator?.id : undefined;
+  const query = new URLSearchParams(location.search);
+  const about = { id: query.get("report") ?? "", version: Number(query.get("version")) };
+  // Until the version turns up, the draft keeps its own report.
+  const found = !!state && bots.some(bot => bot.id === talking) && !!reportVersion(state, desk.team?.id, talking!, about);
   useLayoutEffect(() => {
-    const query = new URLSearchParams(location.search), id = query.get("report");
-    if (!talking || !id || taken.current.has(location.key)) return;
+    if (!found || !talking || taken.current.has(location.key)) return;
     taken.current.add(location.key);
-    attach(talking, { id, version: Number(query.get("version")) });
-  }, [talking, location.key, location.search, attach]);
+    attach(talking, about);
+  }, [found, talking, location.key, location.search, attach]);
 
   function show() {
     flushSync(() => setPanelOpen(true));

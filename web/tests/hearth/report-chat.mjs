@@ -8,7 +8,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   {
     const besideContext = await browser.newContext({ viewport: { width: 1280, height: 700 }, serviceWorkers: "block" });
     const besidePage = await besideContext.newPage();
-    const text = Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1} of the brief.`).join("\n\n"), date = new Date().toISOString();
+    const text = Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1} of the brief.${[20, 22].includes(i) ? "\n\nDone." : ""}`).join("\n\n"), date = new Date().toISOString();
     const brief = { id: "long-brief", title: "Long brief", bot: "bracken", team: "hollow", approved: 0, versions: [{ number: 1, base: 0, text, date, job: "", files: [] }] };
     const entry = { id: "long-brief-1", kind: "result", title: "Long brief", text: "", artifact: "long-brief", version: 1, bot: "bracken", team: "hollow", date, read: true, archived: false };
     await besideContext.route(url => url.pathname === "/v1/hearth", async route => {
@@ -81,6 +81,32 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     loaded();
     await panel.getByText("An earlier job").first().waitFor();
     await kept("an earlier job moved the chat when it loaded");
+
+    // Of two lines that say the same, it returns to the one being read.
+    const done = panel.getByText("Done.", { exact: true }).first();
+    const doneTop = async () => await done.evaluate(el => Math.round(el.getBoundingClientRect().top - el.closest('[aria-label="Conversation"]').getBoundingClientRect().top));
+    await done.evaluate(el => {
+      const pane = el.closest('[aria-label="Conversation"]');
+      pane.scrollTop += el.getBoundingClientRect().top - pane.getBoundingClientRect().top - 4;
+    });
+    const resting = await doneTop();
+    const stays = why => expect.poll(async () => Math.abs(await doneTop() - resting) <= 3, why).toBe(true);
+    await besidePage.waitForTimeout(100);
+    loads = new Promise(resolve => { loaded = resolve; });
+    await inPanel("Chat with Pip").click();
+    await inPanel("Chat with Bracken").click();
+    await done.waitFor();
+    await expect(panel.getByText("An earlier job")).toHaveCount(0);
+    await stays("the chat went to another line that says the same");
+    loaded();
+    await panel.getByText("An earlier job").first().waitFor();
+    await stays("the repeated line moved when an earlier job loaded");
+    await done.evaluate((el, words) => {
+      const pane = el.closest('[aria-label="Conversation"]'), row = [...pane.querySelectorAll("p")].find(p => p.textContent === words);
+      pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top - 40;
+    }, line);
+    await kept("the test could not go back to its line");
+    await besidePage.waitForTimeout(100);
     await inPanel("Widen chat").click();
     await besidePage.getByRole("button", { name: "Put chat back beside the page", exact: true }).click();
     await kept("widening and back lost the chat's place");
