@@ -13,13 +13,14 @@ beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), "hob-parts-"));
   part("good", "");
   part("bad", "console.error('the reason'); process.exit(3);");
-  // Ignores a polite stop, and so does the server it starts.
+  // Ignores a polite stop, as do its server and its browser, which leads its own group.
   part("stubborn", `
     import { spawn } from "node:child_process";
     import { writeFileSync } from "node:fs";
     process.on("SIGTERM", () => {});
-    const server = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], { stdio: "inherit" });
-    writeFileSync(${JSON.stringify(join(folder, "pids"))}, process.pid + "\\n" + server.pid);
+    const hold = ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"];
+    const server = spawn(process.execPath, hold, { stdio: "inherit" }), browser = spawn(process.execPath, hold, { stdio: "ignore", detached: true });
+    writeFileSync(${JSON.stringify(join(folder, "pids"))}, [process.pid, server.pid, browser.pid].join("\\n"));
     setInterval(() => {}, 1000);
   `);
   // Leaves cleanly but forgets its server.
@@ -47,7 +48,7 @@ it("ends a part that will not stop, names it, and still runs the rest", async ()
 it("stops in time when interrupted, starting nothing more", async () => {
   const said = [];
   const { stop } = runParts({ folder, names: ["stubborn", "good"], atOnce: 1, grace: 100, log: line => said.push(line) });
-  await vi.waitFor(() => expect(pids()).toHaveLength(2), { timeout: 5000 });
+  await vi.waitFor(() => expect(pids()).toHaveLength(3), { timeout: 5000 });
   expect(await stop()).toEqual(["stubborn"]);
   expect(said.join("\n")).not.toContain("good");
   await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]));
