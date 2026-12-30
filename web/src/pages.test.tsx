@@ -36,7 +36,10 @@ function render(path: string, snapshot = state, list = withSample) {
 const templatesDrawn = (html: string) => html.match(/class="hb-(page-layout|gate-card)"/g)?.length ?? 0;
 
 // Views a page picks from its address.
-const views: Record<string, string[]> = { "/artifacts": ["?show=unread", "?show=archived"] };
+const views: Record<string, string[]> = {
+  "/artifacts": ["?show=unread", "?show=archived"],
+  "/artifacts/:artifactId": ["?version=1", "?section=share", "?section=followup"],
+};
 
 it("draws one template at every address and view built from pages/", () => {
   const built = Object.values(import.meta.glob<Record<string, unknown>>("./pages/*/*.tsx", { eager: true })).flatMap(module => Object.values(module));
@@ -47,6 +50,13 @@ it("draws one template at every address and view built from pages/", () => {
   for (const address of addresses) for (const snapshot of [state, { ...state, artifacts: [report] }]) {
     expect(templatesDrawn(render(address, snapshot)), address).toBe(1);
   }
+});
+
+it("says why a report whose Inbox entry was cleared cannot be restored", () => {
+  const artifacts = [{ id: "sample", title: "Sample report", bot: "pip", team: "ours", versions: [{ number: 1, text: "Ready", date: "2026-12-30T09:00:00Z", job: "", files: [] }] }];
+  const entry = { id: "sample", kind: "result", text: "", artifact: "sample", title: "Sample report", bot: "pip", team: "ours", date: "2026-12-30T09:00:00Z", read: true, archived: true };
+  expect(render("/artifacts/sample", { ...state, artifacts })).toContain("stays under Archived");
+  expect(render("/artifacts/sample", { ...state, artifacts, deliveries: [entry] })).not.toContain("stays under Archived");
 });
 
 it("notices a template hidden inside another component", () => {

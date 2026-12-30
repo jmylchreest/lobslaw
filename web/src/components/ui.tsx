@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { ApiError, type BotStatus } from "../api";
+import { moveFocus } from "../lib/focus";
 import { botVars, initials } from "../theme";
 import { StateText, StatusMark } from "./Motion";
 
@@ -41,15 +42,25 @@ export function useAsyncAction() {
 }
 
 /** Read status inside the form, including when another sign-in form is busy. */
-export function SubmitButton({ children, pendingLabel, busy = false, disabled, ...props }: Omit<ComponentProps<"button">, "type"> & {
+export function SubmitButton({ children, pendingLabel, busy = false, disabled, ...props }: Omit<ComponentProps<"button">, "type" | "ref"> & {
   pendingLabel: ReactNode;
   busy?: boolean;
 }) {
   const { pending } = useFormStatus();
   const waiting = pending || busy;
+  const button = useRef<HTMLButtonElement>(null);
+  const focused = useRef(false);
+  // Disabling the button drops its focus, so it is given back after.
+  useLayoutEffect(() => {
+    if (waiting) focused.current = document.activeElement === button.current;
+    else if (focused.current) {
+      focused.current = false;
+      moveFocus(null, button.current);
+    }
+  }, [waiting]);
 
   return (
-    <button {...props} type="submit" disabled={waiting || disabled} aria-busy={waiting}>
+    <button {...props} ref={button} type="submit" disabled={waiting || disabled} aria-busy={waiting}>
       {waiting ? pendingLabel : children}
     </button>
   );

@@ -20,7 +20,7 @@ export function FileCard({ file, hob, onOpen }: { file: FileItem; hob: string; o
         <span className="hb-file-card-kind">{file.format}, </span>
         {file.version && `version ${file.version}, `}<time dateTime={file.date}>{fileTime(file.date)}</time>
       </span>
-      {file.approved && <span className="hb-file-card-approved">Approved</span>}
+      {file.approved && <span className="hb-file-card-approved">Kept</span>}
       <span className="sr-only">, from {hob}</span>
     </span>
     <span className="hb-file-card-band">

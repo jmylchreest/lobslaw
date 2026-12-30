@@ -1,0 +1,23 @@
+.hb .hb-report-doc .hb-reading .md { color: var(--hb-ink); font: 400 18px/1.6 var(--hb-sans); }
+.hb .hb-report-doc .hb-reading > .md > p:first-child { font-size: 20px; }
+.hb .hb-report-doc .md :is(h1, h2, h3) { margin: 30px 0 6px; font: 700 24px/1.25 var(--hb-sans); letter-spacing: -.02em; }
+.hb .hb-report-doc .md > :first-child { margin-top: 0; }
+.hb .hb-report-doc .md > :last-child { margin-bottom: 0; }
+.hb .hb-report-doc .md a { color: var(--hb-moss); text-decoration: underline; text-underline-offset: 3px; }
+.hb .hb-report-doc .hb-report-sections section > h3 { font-size: 20px; }
+.hb-report-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
+.hb-report-version { display: grid; align-content: start; gap: 14px; min-width: 0; padding: 22px 24px; border: 1px solid transparent; border-radius: var(--hb-radius-lg); background: var(--hb-ground); }
+.hb .hb-report-version > h2 { margin: 0; font-size: var(--hb-heading-panel); }
+.hb .hb-report-version .hb-report-doc .hb-reading .md,
+.hb .hb-report-version .hb-report-doc .hb-reading > .md > p:first-child { font-size: 16px; line-height: 1.5; }
+.hb .hb-report-version .hb-report-doc .md :is(h1, h2, h3), .hb .hb-report-version .hb-report-doc .hb-report-sections section > h3 { margin-top: 16px; font-size: 17px; }
+.hb-report-files { display: grid; margin: 0; padding: 0; list-style: none; }
+.hb .hb-report-files a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.hb .hb-report-record { margin: 0; color: var(--hb-muted); }
+.hb .hb-report-record a { display: inline-flex; align-items: center; min-height: 44px; color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 660px) {
+  .hb .hb-report-doc .hb-reading .md { font-size: 17px; }
+  .hb .hb-report-doc .hb-reading > .md > p:first-child { font-size: 18px; }
+  .hb .hb-report-doc .md :is(h1, h2, h3) { margin-top: 22px; font-size: 20px; }
+  .hb-report-version { padding: 16px; }
+}

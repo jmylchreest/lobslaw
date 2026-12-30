@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GiveJob, MonitorForm, Schedules, Settings } from "./forms";
-import { ArtifactView } from "./library";
+import { Report } from "../pages/report/Report";
 import { api } from "../api";
 import { hearthApi } from "./model";
 
@@ -108,7 +108,6 @@ vi.mock("../lib/chime", () => ({ chime: vi.fn() }));
 vi.mock("./Hearth", () => ({
   botName: () => "Fern",
   Portrait: () => null,
-  Files: () => null,
 }));
 vi.mock("../components/Pwa", () => ({ InstallApp: () => null }));
 vi.mock("../components/PushControls", () => ({ PushControls: () => null }));
@@ -195,31 +194,39 @@ const cases = [
   },
   {
     name: "artifact follow-up",
-    Component: ArtifactView,
+    Component: Report,
     action: 0,
     path: "artifacts/report%2Fwith%3Fparts",
     errorIndex: -1,
     payload: { action: "revise", expected: 1, version: 1, text: "", bot: "" },
-    label: "Request revision",
+    label: "Ask for changes",
     message: "Revision queued. It will appear in your Inbox.",
   },
   {
     name: "artifact share",
-    Component: ArtifactView,
+    Component: Report,
+    search: "section=share",
     action: 1,
+    // Sharing sits above the document, so its form is first.
+    form: 0,
     path: "artifacts/report%2Fwith%3Fparts",
     errorIndex: -1,
     payload: { action: "share", expected: 1, version: 1, account: "user:" },
-    label: "Grant access",
-    message: "Access granted. Send the restricted link to that account.",
+    label: "Give access",
+    message: "Access granted. Send them the link.",
   },
 ];
 
 for (const entry of cases) {
+  const formIndex = "form" in entry ? entry.form! : entry.action;
   describe(entry.name, () => {
+    beforeEach(() => {
+      if ("search" in entry) harness.search = entry.search!;
+    });
+
     it("uses a form action and preserves the payload and success message", async () => {
       renderToStaticMarkup(<entry.Component />);
-      expect(harness.forms[entry.action].action).toBe(harness.actions[entry.action]);
+      expect(harness.forms[formIndex].action).toBe(harness.actions[entry.action]);
       await harness.actions[entry.action]();
       expect(harness.mutate).toHaveBeenCalledExactlyOnceWith(entry.path, entry.payload);
       expect(harness.message).toHaveBeenCalledWith(entry.message);
@@ -248,7 +255,7 @@ for (const entry of cases) {
     it("blocks a second submit before React renders pending", async () => {
       renderToStaticMarkup(<entry.Component />);
       const preventDefault = vi.fn();
-      const begin = harness.forms[entry.action].onSubmit!;
+      const begin = harness.forms[formIndex].onSubmit!;
       begin({ preventDefault });
       expect(preventDefault).not.toHaveBeenCalled();
       begin({ preventDefault });
@@ -322,9 +329,9 @@ for (const { Component, label, path, result, valueIndex, errorIndex } of preview
 }
 
 it("keeps handoff text and recipient in the selected artifact version", async () => {
-  harness.values[1] = "Check the totals";
-  harness.values[3] = "cedar";
-  renderToStaticMarkup(<ArtifactView />);
+  harness.values[0] = "Check the totals";
+  harness.values[2] = "cedar";
+  renderToStaticMarkup(<Report />);
   await harness.actions[0]();
   expect(harness.mutate).toHaveBeenCalledExactlyOnceWith("artifacts/report%2Fwith%3Fparts", {
     action: "handoff",
@@ -334,13 +341,15 @@ it("keeps handoff text and recipient in the selected artifact version", async ()
     bot: "cedar",
   });
   expect(harness.message).toHaveBeenCalledWith("Handoff queued.");
-  expect(harness.setters[1]).toHaveBeenCalledWith("");
+  const clear = harness.setters[0].mock.calls[0][0] as (now: string) => string;
+  expect([clear("Check the totals"), clear("Typed since")]).toEqual(["", "Typed since"]);
 });
 
 it("normalises the sharing account without clearing the follow-up draft", async () => {
-  harness.values[1] = "Keep this draft";
-  harness.values[2] = " user:reviewer ";
-  renderToStaticMarkup(<ArtifactView />);
+  harness.search = "section=share";
+  harness.values[0] = "Keep this draft";
+  harness.values[1] = " user:reviewer ";
+  renderToStaticMarkup(<Report />);
   await harness.actions[1]();
   expect(harness.mutate).toHaveBeenCalledExactlyOnceWith("artifacts/report%2Fwith%3Fparts", {
     action: "share",
@@ -348,7 +357,7 @@ it("normalises the sharing account without clearing the follow-up draft", async 
     version: 1,
     account: "user:reviewer",
   });
-  expect(harness.setters[1]).not.toHaveBeenCalled();
+  expect(harness.setters[0]).not.toHaveBeenCalled();
 });
 
 it("keeps the exact consented monitor fix in the save and read-only test payloads", async () => {
@@ -373,18 +382,19 @@ it("keeps the exact consented monitor fix in the save and read-only test payload
 });
 
 it("locks both artifact forms together and releases them after a failed save", async () => {
+  harness.search = "section=share";
   harness.mutate.mockRejectedValueOnce(new Error("Revision conflict"));
-  renderToStaticMarkup(<ArtifactView />);
+  renderToStaticMarkup(<Report />);
   const preventDefault = vi.fn();
   harness.forms[0].onSubmit!({ preventDefault });
   harness.forms[1].onSubmit!({ preventDefault });
   expect(preventDefault).toHaveBeenCalledOnce();
   await harness.actions[0]();
   expect(harness.message).toHaveBeenCalledWith("Revision conflict");
-  harness.forms[1].onSubmit!({ preventDefault });
+  harness.forms[0].onSubmit!({ preventDefault });
   expect(preventDefault).toHaveBeenCalledOnce();
   await harness.actions[1]();
-  expect(harness.message).toHaveBeenLastCalledWith("Access granted. Send the restricted link to that account.");
+  expect(harness.message).toHaveBeenLastCalledWith("Access granted. Send them the link.");
 });
 
 it.each([

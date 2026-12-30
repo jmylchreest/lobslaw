@@ -1,0 +1,14 @@
+.hb-menu { position: relative; display: inline-flex; }
+.hb-menu-list {
+  position: absolute; z-index: 6; top: calc(100% + 6px); right: 0; box-sizing: border-box; width: max-content; min-width: 200px; max-width: min(300px, 80vw);
+  margin: 0; padding: 6px; list-style: none; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius); background: var(--hb-raised); box-shadow: var(--hb-shadow-float);
+}
+.hb .hb-menu-list :is(a, button) {
+  display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--hb-radius-sm);
+  background: none; color: var(--hb-ink); font: 600 var(--hb-text-control)/1.3 var(--hb-sans); text-align: left; text-decoration: none; overflow-wrap: anywhere; cursor: pointer;
+}
+.hb .hb-menu-list :is(a, button):hover:not(:disabled) { background: var(--hb-tonal); }
+.hb .hb-menu-list :is(a, button):focus-visible { outline-offset: -2px; }
+.hb .hb-menu-list button:disabled { color: var(--hb-muted); cursor: default; }
+.hb-menu-list small { margin-left: auto; color: var(--hb-muted); font-weight: 400; white-space: nowrap; }
+@media (forced-colors: active) { .hb-menu-list { border-color: CanvasText; } }

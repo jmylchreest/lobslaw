@@ -32,7 +32,9 @@ export function Files() {
   const filtered = search || format || bot;
   const empty = filtered ? "No files match those filters." : { all: "Everything here is archived.", unread: "Nothing unread.", archived: "Nothing archived." }[show];
 
+  // Notes open in the Inbox, which only marks what is clicked there.
   function markRead(file: FileItem) {
+    if (!file.to.startsWith("/inbox/")) return;
     const update = deliveryUpdate(file.unread, { read: true });
     if (update) void mutate(`deliveries/${update.id}`, update.body).catch(e => setMessage((e as Error).message));
   }

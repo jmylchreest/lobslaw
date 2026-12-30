@@ -1,0 +1,5 @@
+.hb-change-request { display: grid; gap: 12px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--hb-rule); scroll-margin-top: 16px; }
+.hb .hb-change-request h2 { margin: 0; font-size: var(--hb-heading-card); }
+.hb-change-request form { display: grid; gap: 8px; }
+.hb-change-row { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }
+.hb-change-row label { flex: 1 1 220px; max-width: 320px; }
