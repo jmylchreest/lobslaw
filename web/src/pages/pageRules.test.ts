@@ -26,41 +26,51 @@ it("builds pages from components only", () => {
 
 /** What is wrong with how a page uses its template, if anything. */
 function templateFault(files: Record<string, string>) {
-  const drawn: string[] = [], faults: string[] = [];
-  for (const [file, text] of Object.entries(files)) {
-    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    const real = new Map<string, string>();
-    const visit = (node: ts.Node) => {
-      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-        if (!target(file, node.moduleSpecifier.text).startsWith("templates/")) return;
-        const named = ts.isImportDeclaration(node) && node.importClause && !node.importClause.name ? node.importClause.namedBindings : undefined;
-        if (!named || !ts.isNamedImports(named)) return void faults.push("must import its template by name");
-        for (const { name, propertyName } of named.elements) real.set(name.text, (propertyName ?? name).text);
-        return;
-      }
-      const template = ts.isIdentifier(node) && real.get(node.text);
-      if (template && !ts.isJsxClosingElement(node.parent)) {
-        if (!ts.isJsxOpeningElement(node.parent) && !ts.isJsxSelfClosingElement(node.parent)) faults.push(`must use ${template} only as a tag`);
-        else {
-          drawn.push(template);
-          if (!isWholeView(ts.isJsxOpeningElement(node.parent) ? node.parent.parent : node.parent)) faults.push(`puts ${template} inside something else; return it as the whole page`);
+  const parsed = Object.entries(files).map(([file, text]) => [file, ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)] as const);
+  // Components that return a whole page. Using one inside another page is as bad as a second template.
+  const views = new Set<string>();
+  let drawn = new Set<string>(), faults: string[] = [], known = -1;
+  // Finding one can reveal another that returns it.
+  while (known !== views.size) {
+    known = views.size;
+    [drawn, faults] = [new Set(), []];
+    for (const [file, source] of parsed) {
+      const templates = new Map<string, string>(), renamed = new Map<string, string>();
+      const visit = (node: ts.Node) => {
+        if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+          const template = target(file, node.moduleSpecifier.text).startsWith("templates/");
+          const named = ts.isImportDeclaration(node) && node.importClause && !node.importClause.name ? node.importClause.namedBindings : undefined;
+          if (named && ts.isNamedImports(named)) for (const { name, propertyName } of named.elements) (template ? templates : renamed).set(name.text, (propertyName ?? name).text);
+          else if (template) faults.push("must import its template by name");
+          return;
         }
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(source);
+        if (ts.isIdentifier(node) && !ts.isJsxClosingElement(node.parent) && !(ts.isFunctionDeclaration(node.parent) && node.parent.name === node)) {
+          const template = templates.get(node.text), name = template ?? renamed.get(node.text) ?? node.text;
+          if (template || views.has(name)) {
+            if (!ts.isJsxOpeningElement(node.parent) && !ts.isJsxSelfClosingElement(node.parent)) faults.push(`must use ${name} only as a tag`);
+            else {
+              if (template) drawn.add(template);
+              const view = returnedBy(ts.isJsxOpeningElement(node.parent) ? node.parent.parent : node.parent);
+              if (view) views.add(view);
+              else faults.push(`puts ${name} inside something else; return it as the whole page`);
+            }
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(source);
+    }
   }
-  const names = [...new Set(drawn)];
-  return faults[0] ?? (names.length === 1 ? undefined : `must use one template from templates/, but uses ${names.join(" and ") || "none"}`);
+  return faults[0] ?? (drawn.size === 1 ? undefined : `must use one template from templates/, but uses ${[...drawn].join(" and ") || "none"}`);
 }
 
-/** True when an exported component returns this element and nothing else. */
-function isWholeView(element: ts.Node) {
+/** The exported component that returns this element and nothing else. */
+function returnedBy(element: ts.Node) {
   let node = element.parent;
   while (ts.isParenthesizedExpression(node)) node = node.parent;
-  if (!ts.isReturnStatement(node)) return false;
-  const component = ts.findAncestor(node, ts.isFunctionLike);
-  return !!component && ts.isFunctionDeclaration(component) && ts.isSourceFile(component.parent) && !!component.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword);
+  const component = ts.isReturnStatement(node) && ts.findAncestor(node, ts.isFunctionLike);
+  if (!component || !ts.isFunctionDeclaration(component) || !ts.isSourceFile(component.parent)) return;
+  return component.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword) ? component.name?.text : undefined;
 }
 
 it("allows one template per view, never two at once", () => {
@@ -76,6 +86,16 @@ it("allows one template per view, never two at once", () => {
   expect(fault("return <All.PanelPage/>;", 'import * as All from "../../templates/panel-page";')).toBe("must import its template by name");
   expect(fault("if (!a) return <GatePage/>; return <PanelPage/>;")).toContain("GatePage and PanelPage");
   expect(fault("return <p/>;")).toContain("none");
+});
+
+it("finds a second page behind another component, whichever view shows it", () => {
+  const from = 'import { PanelPage } from "../../templates/panel-page"; ', extra = "export function Extra() { return <PanelPage/>; } ";
+  const fault = (body: string, others: Record<string, string> = {}, imports = from + extra) => templateFault({ ...others, "pages/files/Files.tsx": `${imports} export function Files() { ${body} }` });
+  expect(fault("return <Extra/>;")).toBeUndefined();
+  expect(fault("return <PanelPage>{archived && <Extra/>}</PanelPage>;")).toContain("puts Extra inside something else");
+  expect(fault("const Second = Extra; return <PanelPage><Second/></PanelPage>;")).toBe("must use Extra only as a tag");
+  const parts = { "pages/files/Extra.tsx": from + extra, "pages/files/Outer.tsx": 'import { Extra } from "./Extra"; export function Outer() { return <Extra/>; }' };
+  expect(fault("return <PanelPage>{archived && <Second/>}</PanelPage>;", parts, `${from} import { Outer as Second } from "./Outer";`)).toContain("puts Outer inside something else");
 });
 
 it("gives every page one template", () => {
@@ -103,4 +123,12 @@ it("imports only downwards: pages, then features and templates, then ui", () => 
       .map(to => `${file} imports ${to}; ${tier}/ must not use ${to.split("/")[0]}/`)));
   expect(sources("ui").length).toBeGreaterThan(0);
   expect(broken).toEqual([]);
+});
+
+it("draws templates from pages and the sign-in and loading screens only", () => {
+  const gates = ["components/LoginGate", "frame/gates", "hearth/Hearth"];
+  const uses = (file: string, wanted: (to: string) => boolean) => imports(code[file]).filter(path => path.startsWith(".")).map(path => target(file, path)).some(wanted);
+  const drawing = Object.keys(code).filter(file => !/^(pages|templates)\//.test(file) && uses(file, to => to.startsWith("templates/")));
+  expect(drawing.map(file => file.replace(/\.tsx?$/, "")).filter(file => !gates.includes(file))).toEqual([]);
+  expect(sources("pages").filter(file => uses(file, to => gates.includes(to)))).toEqual([]);
 });

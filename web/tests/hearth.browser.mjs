@@ -2319,14 +2319,14 @@ try {
   // Pip's task is mocked: first an ordinary request, later one that needs more budget.
   const drawerTask = { id: "drawer-task", actor: "bot:pip", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
     operation: { action: "tool:web_fetch", resource: "https://example.com/prices", summary: "Open the pricing page", grantable: true, labels: ["network"] } };
-  let pipTask = drawerTask, held = Promise.resolve();
+  let pipTask = drawerTask, held = Promise.resolve(), rereadFails = false;
   const otherTasks = [];
   await approvalsContext.route("**/v1/task-approvals?**", async route => {
     // Once answered, the list catches up after the drawer has closed.
     if (pipTask.revision === "2") await new Promise(resolve => setTimeout(resolve, 300));
     await route.fulfill({ json: { records: [pipTask, ...otherTasks] } });
   });
-  await approvalsContext.route(url => url.pathname === "/v1/task-approvals/drawer-task", route => route.fulfill({ json: { record: pipTask } }));
+  await approvalsContext.route(url => url.pathname === "/v1/task-approvals/drawer-task", route => route.fulfill(rereadFails && pipTask.revision === "2" ? { status: 503, body: "unavailable" } : { json: { record: pipTask } }));
   await approvalsContext.route(url => url.pathname === "/v1/task-approvals/other-task", route => route.fulfill({ json: { record: otherTasks[0] } }));
   await approvalsContext.route("**/v1/task-approvals/drawer-task/decide", async route => {
     assert.deepEqual(route.request().postDataJSON(), { revision: "1", choice: "once" });
@@ -2389,7 +2389,9 @@ try {
   await reviewToday.getByText("Nothing needs you.", { exact: true }).waitFor();
   assert.ok(await approvalsPage.evaluate(() => document.activeElement?.id === "hearth-main"), "focus was lost after the request was answered");
   // An answer that lands late never closes the next request, or drops focus.
-  for (const next of [true, false]) {
+  for (const late of ["with the next request open", "with nothing open", "when reading it back fails", "from someone else"]) {
+    const next = late === "with the next request open", elsewhere = late === "from someone else";
+    rereadFails = late === "when reading it back fails";
     pipTask = drawerTask;
     otherTasks.splice(0, 1, ...(next ? [{ ...drawerTask, id: "other-task", actor: "bot:bracken" }] : []));
     let release;
@@ -2397,8 +2399,9 @@ try {
     await approvalsPage.reload();
     const card = name => reviewToday.getByRole("listitem").filter({ hasText: `${name} needs your approval` });
     await card("Pip").getByRole("button", { name: "Review", exact: true }).click();
-    const answered = approvalsPage.waitForResponse("**/v1/task-approvals/drawer-task/decide");
-    await drawer.getByRole("button", { name: "Approve once", exact: true }).click();
+    await drawer.getByRole("button", { name: "Approve once", exact: true }).waitFor();
+    const answered = elsewhere || approvalsPage.waitForResponse("**/v1/task-approvals/drawer-task/decide");
+    if (!elsewhere) await drawer.getByRole("button", { name: "Approve once", exact: true }).click();
     await approvalsPage.keyboard.press("Escape");
     await drawer.waitFor({ state: "detached" });
     const nextDrawer = approvalsPage.getByRole("dialog", { name: "Bracken needs your approval", exact: true });
@@ -2408,10 +2411,15 @@ try {
     }
     release();
     await answered;
+    if (elsewhere) {
+      pipTask = { ...drawerTask, revision: "2", state: "TASK_APPROVAL_STATE_READY" };
+      await approvalsPage.evaluate(() => window.dispatchEvent(new Event("lobslaw:task-decided")));
+    }
     await expect(card("Pip")).toHaveCount(0);
     if (next) await expect(nextDrawer.getByRole("heading", { name: "Bracken needs your approval", exact: true }), "a late answer closed the next request").toBeFocused();
-    else await expect.poll(() => approvalsPage.evaluate(() => document.activeElement?.tagName), "a late answer dropped focus").not.toBe("BODY");
+    else await expect(reviewToday.getByRole("heading", { level: 2 }).first(), `an answer ${late} dropped focus`).toBeFocused();
   }
+  rereadFails = false;
   held = Promise.resolve();
   otherTasks.length = 0;
   // A budget extension ends on number fields and a disabled Extend button; Tab still goes round inside.
