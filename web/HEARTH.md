@@ -25,7 +25,7 @@ The header holds the tabs **Chat**, **Board**, **Inbox**, **Schedules**, **Files
 
 **Schedules** also lists your bot routines beside Hearth schedules. Expand **Run history** for recent dispatches, skips, execution and pending approvals. **Stored in Inbox** is workspace evidence; **Delivery: unknown** means there is no delivery evidence for that occurrence.
 
-**Appearance** in Settings switches between **System**, **Light** and **Dark**. System follows the device; the choice is saved in this browser. The lane behind each page follows your clock, with sunrise and sunset. Turn off **Follow my time of day** to keep it daytime, or **Let the house move** to keep it still.
+**Appearance** in Settings switches between **System**, **Light** and **Dark**. System follows the device; the choice is saved in this browser. The lane behind each page follows your clock, with a rough sunrise and sunset for your time zone. Turn off **Follow my time of day** to keep it daytime, or **Let the house move** to keep it still.
 
 On a phone, the header has a **Chat** and **Board** switch and a row of hobs and open jobs. A banner names the first request that needs you; **Review** opens it. The bottom bar holds **Chat**, **Board**, **Inbox**, **Schedules** and **More**, which has Team, Files, All jobs, Settings, Search and Help.
 

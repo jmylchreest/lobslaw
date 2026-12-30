@@ -1676,6 +1676,26 @@ try {
   assert.equal(await moving(), 0, "the house moved for someone who asked for less motion");
   await themed.close();
 
+  // Loading text has its own sky; a failed start offers another go.
+  {
+    const startContext = await browser.newContext({ viewport: { width: 2560, height: 720 }, serviceWorkers: "block", reducedMotion: "reduce" });
+    const page = await startContext.newPage();
+    page.on("pageerror", e => errors.push(e.message));
+    let answer;
+    const asked = new Promise(resolve => { answer = resolve; });
+    await page.route("**/v1/capabilities", async route => { await asked; await route.fulfill({ status: 503, json: { error: "starting" } }); });
+    await page.goto(origin);
+    await page.getByText("Opening the workshop", { exact: true }).waitFor();
+    await assertHobAccessibility(page, ".hb-opening");
+    answer();
+    await page.getByRole("heading", { name: "We can’t reach Hob", level: 1, exact: true }).waitFor();
+    await expect(page.locator(".hb-scenery")).toHaveCount(1);
+    await assertHobAccessibility(page);
+    await page.unroute("**/v1/capabilities");
+    await page.getByRole("button", { name: "Try now", exact: true }).click();
+    await page.getByRole("banner").waitFor();
+    await startContext.close();
+  }
   // Sign-in tells a stranger what Hob is, and explains a wrong code under the field it belongs to.
   for (const [width, height, theme] of [[1440, 900, "light"], [1440, 900, "dark"], [390, 844, "light"]]) {
     const signInContext = await browser.newContext({ viewport: { width, height }, colorScheme: theme, serviceWorkers: "block", reducedMotion: "reduce" });

@@ -1053,7 +1053,7 @@ export function Settings() {
       </fieldset>
       <label className="hb-check hb-chat-preference">
         <input type="checkbox" checked={scenery.followClock} onChange={(e) => scenery.setFollowClock(e.target.checked)} aria-describedby="clock-description" />
-        <span>Follow my time of day<small id="clock-description">Sunrise and sunset where you are.</small></span>
+        <span>Follow my time of day<small id="clock-description">Rough sunrise and sunset for your time zone.</small></span>
       </label>
       <label className="hb-check hb-chat-preference">
         <input type="checkbox" checked={scenery.moving} onChange={(e) => scenery.setMoving(e.target.checked)} aria-describedby="motion-description" />

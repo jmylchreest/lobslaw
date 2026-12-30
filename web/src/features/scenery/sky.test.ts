@@ -14,13 +14,9 @@ it("keeps text on the sky readable all day, all year", () => {
   const failures: string[] = [];
   for (const [month, day] of days) for (let minutes = 0; minutes < 24 * 60; minutes += 5) {
     const now = new Date(2026, month, day, 0, minutes);
-    const { top, middle, ink } = skyAt(sunHeight(minutes, sunTimes(now, zone)));
-    // Headings sit where the sky runs from top to middle.
-    for (const down of [0.08, 0.21, 0.34]) {
-      const from = rgb(top), to = rgb(middle), sky = from.map((value, i) => value + (to[i] - value) * down / 0.38);
-      const ratio = contrast(luminance(sky), luminance(rgb(ink)));
-      if (ratio < 4.5) failures.push(`${day}/${month + 1} ${clock(minutes)} at ${down}: ${ratio.toFixed(2)}`);
-    }
+    const { haze, ink } = skyAt(sunHeight(minutes, sunTimes(now, zone)));
+    const ratio = contrast(luminance(rgb(haze)), luminance(rgb(ink)));
+    if (ratio < 4.5) failures.push(`${day}/${month + 1} ${clock(minutes)}: ${ratio.toFixed(2)}`);
   }
   expect(failures).toEqual([]);
 });
@@ -29,7 +25,10 @@ it("has longer days in summer, the other way round in the south", () => {
   const length = (month: number, place: string) => { const { rise, set } = sunTimes(new Date(2026, month, 21, 12), place); return set - rise; };
   expect(length(5, zone)).toBeGreaterThan(15 * 60);
   expect(length(11, zone)).toBeLessThan(9 * 60);
-  expect(length(5, "Australia/Sydney")).toBeLessThan(length(11, "Australia/Sydney"));
+  for (const south of ["Australia/Sydney", "America/Argentina/Buenos_Aires", "America/Buenos_Aires", "America/Sao_Paulo", "America/Lima", "Africa/Johannesburg", "Atlantic/Stanley"]) {
+    expect(length(5, south), south).toBeLessThan(length(11, south));
+  }
+  for (const north of ["America/New_York", "Asia/Tokyo", "Pacific/Honolulu"]) expect(length(5, north), north).toBeGreaterThan(length(11, north));
 });
 
 it("uses six to six where it does not know the place", () => {

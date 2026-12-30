@@ -1,3 +1,5 @@
+import { latitudeOf } from "./places";
+
 type Shades = readonly [night: string, dusk: string, day: string];
 
 const shades = {
@@ -33,9 +35,6 @@ const shades = {
 } satisfies Record<string, Shades>;
 type Shade = keyof typeof shades;
 
-/** Rough latitudes, good enough to place sunrise. */
-const latitudes: Record<string, number> = { Europe: 50, America: 38, Asia: 30, Africa: 5, Atlantic: 45, Indian: -10, Australia: -33, Pacific: -20 };
-
 const DAY = 24 * 60;
 const TWILIGHT = 40;
 
@@ -48,7 +47,7 @@ function mix(from: string, to: string, amount: number) {
 
 /** Sunrise and sunset in minutes after midnight, on the device's clock. */
 export function sunTimes(now: Date, zone: string) {
-  const latitude = latitudes[zone.split("/")[0]];
+  const latitude = latitudeOf(zone);
   if (latitude === undefined) return { rise: 6 * 60, set: 18 * 60 };
   const radians = Math.PI / 180, year = now.getFullYear();
   const day = Math.round((now.getTime() - new Date(year, 0, 0).getTime()) / 864e5);
@@ -77,11 +76,8 @@ const NIGHT_INK = "#ffffff", DAY_INK = "#0f1a2b";
 const readable = (height: number) => height > -0.045 && height < 0 ? (height < -0.0225 ? -0.045 : 0) : height;
 
 export function skyAt(height: number) {
-  const steady = readable(height);
-  return {
-    top: shade("sky-top", steady), middle: shade("sky-middle", steady), low: shade("sky-low", steady),
-    ink: steady < 0 ? NIGHT_INK : DAY_INK,
-  };
+  const steady = readable(height), top = shade("sky-top", steady), middle = shade("sky-middle", steady);
+  return { top, middle, low: shade("sky-low", steady), haze: mix(top, middle, 0.6), ink: steady < 0 ? NIGHT_INK : DAY_INK };
 }
 
 /** Every colour and position the landscape needs, as CSS variables. */
@@ -89,7 +85,7 @@ export function sceneAt(now: Date, zone: string): Record<string, string> {
   const minutes = now.getHours() * 60 + now.getMinutes(), sun = sunTimes(now, zone), height = sunHeight(minutes, sun);
   const names = Object.keys(shades) as Shade[];
   const scene: Record<string, string> = Object.fromEntries(names.map(name => ["--" + name, shade(name, height)]));
-  const { top, middle, low, ink } = skyAt(height);
+  const { top, middle, low, haze, ink } = skyAt(height);
 
   const sunUp = minutes >= sun.rise - TWILIGHT && minutes < sun.set + TWILIGHT;
   const along = sunUp ? (minutes - sun.rise) / (sun.set - sun.rise) : ((minutes - sun.set - TWILIGHT + DAY) % DAY) / (DAY - 2 * TWILIGHT - sun.set + sun.rise);
@@ -99,7 +95,7 @@ export function sceneAt(now: Date, zone: string): Record<string, string> {
 
   return {
     ...scene,
-    "--sky-top": top, "--sky-middle": middle, "--sky-low": low, "--sky-ink": ink,
+    "--sky-top": top, "--sky-middle": middle, "--sky-low": low, "--sky-haze": haze, "--sky-ink": ink,
     "--disc-x": `${x}px`, "--disc-y": `${y}px`,
     [`--wall-${litSide}`]: scene["--wall-lit"], [`--wall-${shadeSide}`]: scene["--wall-shade"],
     [`--roof-${litSide}`]: scene["--roof-lit"], [`--roof-${shadeSide}`]: scene["--roof-shade"],

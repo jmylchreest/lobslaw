@@ -28,6 +28,8 @@
 
 .hb-opening { box-sizing: border-box; min-height: 100dvh; padding: 18vh max(24px, 7vw) 0; color: var(--sky-ink); }
 .hb-opening:focus { outline: none; }
+/* A patch of plain sky keeps clouds, moon and hills off the text. */
+.hb-opening > div { width: fit-content; border-radius: var(--hb-radius-lg); background: var(--sky-haze); box-shadow: 0 0 64px 56px var(--sky-haze); }
 .hb-opening p { margin: 12px 0 0; font-size: 20px; font-weight: 500; }
 .hb-opening .hb-opening-title { margin: 0; font: 600 40px/1.12 var(--hb-display); letter-spacing: -.035em; }
 

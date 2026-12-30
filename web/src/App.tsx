@@ -12,7 +12,7 @@ import { setRoster } from "./theme";
 import { Company } from "./routes/Company";
 import { Config } from "./routes/Config";
 import { NewBot } from "./routes/NewBot";
-import { Opening } from "./frame/gates";
+import { Opening, Unreachable } from "./frame/gates";
 import { Stage } from "./frame/Stage";
 import { pages } from "./pages";
 import { Hearth } from "./hearth/Hearth";
@@ -39,7 +39,7 @@ export function App() {
 function Console() {
   const caps = useLoad(() => api.capabilities());
   if (caps.loading) return <Stage><Opening /></Stage>;
-  if (caps.error) return <><DiscoveryError error={caps.error} /><button className="btn" onClick={caps.reload}>Retry discovery</button></>;
+  if (caps.error) return <Stage><Unreachable detail={caps.error.message} onRetry={caps.reload} /></Stage>;
   if (!caps.data) return null;
 
   if (caps.data.hearth) return <Hearth pages={pages} />;
@@ -465,29 +465,6 @@ export function Page({ title, sub, action, children }: {
         {action}
       </div>
       {children}
-    </div>
-  );
-}
-
-function DiscoveryError({ error }: { error: Error }) {
-  if (isUnavailable(error)) {
-    return (
-      <Frame>
-        <Empty
-          title="Console unavailable"
-          hint="The node did not answer. It is not gone — try again when it is reachable."
-        />
-      </Frame>
-    );
-  }
-  return (
-    <div className="center">
-      <div style={{ maxWidth: 420, width: "100%", padding: 16 }}>
-        <Err error={error} />
-        <button className="btn ghost login-wide" type="button" onClick={() => window.location.reload()}>
-          Try again
-        </button>
-      </div>
     </div>
   );
 }
