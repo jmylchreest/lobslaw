@@ -96,6 +96,9 @@ func TestEpisodicScanEntryMatchesEpisodicRecordWireFormat(t *testing.T) {
 			t.Errorf("%s = %q, want %q", c.name, c.got, c.want)
 		}
 	}
+	if e.retention != rec.Retention {
+		t.Errorf("retention = %v, want %v", e.retention, rec.Retention)
+	}
 	if e.importance != rec.Importance || e.visibility != rec.Visibility || !e.tagged {
 		t.Errorf("importance=%d visibility=%v tagged=%v; want %d %v true", e.importance, e.visibility, e.tagged, rec.Importance, rec.Visibility)
 	}

@@ -3319,6 +3319,7 @@ message MutateConsoleRequest {
     RecoverTaskApprovalRequest recover_task_approval = 14;
     ConsoleLearnedDecision decide_learned_review = 15;
     RestartTaskApprovalRequest restart_task_approval = 16;
+    ConsoleMemoryChange change_memory = 17;
   }
 }
 message ConsoleDecision {
@@ -3792,4 +3793,10 @@ message ScheduledTaskRun {
   google.protobuf.Timestamp at = 1;
   string outcome = 2;
   string inbox_item_id = 3;
+}
+
+message ConsoleMemoryChange {
+  string bot = 1;
+  string id = 2;
+  optional string text = 3;
 }

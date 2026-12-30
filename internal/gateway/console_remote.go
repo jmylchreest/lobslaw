@@ -55,6 +55,8 @@ var consoleQueries = []consoleOperation{
 }
 
 var consoleMutations = []consoleOperation{
+	{"change_memory", "deleted", http.MethodPatch, "/v1/bots/{bot}/memory", false},
+	{"change_memory", "deleted", http.MethodDelete, "/v1/bots/{bot}/memory", false},
 	{"create_bot", "bot", http.MethodPost, "/v1/bots", true},
 	{"update_bot", "bot", http.MethodPatch, "/v1/bots/{id}", false},
 	{"delete_bot", "deleted", http.MethodDelete, "/v1/bots/{id}", false},
@@ -223,6 +225,9 @@ func (s *Server) remoteConsoleRoute(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if ok := s.prepareConsoleMemory(w, r, op, body); !ok {
+			return
+		}
 		m := request.ProtoReflect()
 		f := m.Descriptor().Fields().ByName(protoreflect.Name(op.field))
 		if f.Kind() == protoreflect.StringKind {
@@ -260,6 +265,25 @@ func (s *Server) remoteConsoleRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.jsonErr(w, http.StatusMethodNotAllowed, "unsupported console operation")
+}
+
+// prepareConsoleMemory validates a memory change request: a DELETE carries
+// the fact id in the query string, while any other method must carry
+// non-empty replacement text. It writes the error response itself and
+// reports whether the request may continue.
+func (s *Server) prepareConsoleMemory(w http.ResponseWriter, r *http.Request, op consoleOperation, body map[string]any) bool {
+	if op.field != "change_memory" {
+		return true
+	}
+	if r.Method == http.MethodDelete {
+		body["id"] = r.URL.Query().Get("id")
+		return true
+	}
+	if text, ok := body["text"].(string); !ok || strings.TrimSpace(text) == "" {
+		s.jsonErr(w, http.StatusBadRequest, "enter a fact to save")
+		return false
+	}
+	return true
 }
 
 func consoleRequestFields(w http.ResponseWriter, r *http.Request, targets map[string]any) (map[string]any, error) {

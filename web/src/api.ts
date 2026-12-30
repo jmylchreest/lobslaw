@@ -404,6 +404,10 @@ export const api = {
   memory: (botId: string) =>
     request<{ records: MemoryRecord[]; total: number }>(
       `/v1/bots/${encodeURIComponent(botId)}/memory`),
+  editMemory: (botId: string, id: string, text: string) =>
+    request<void>(`/v1/bots/${encodeURIComponent(botId)}/memory`, { method: "PATCH", body: JSON.stringify({ id, text }) }),
+  deleteMemory: (botId: string, id: string) =>
+    request<void>(`/v1/bots/${encodeURIComponent(botId)}/memory?id=${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   /** Answer a confirmation the turn is blocked on. The turn is
    *  waiting on the other end of the open SSE stream, so resolving

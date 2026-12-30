@@ -179,6 +179,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     navigate(location, { replace: true, state: { ...location.state, firstTask: undefined } });
   }, [botId, firstTask, location.key]);
   const [settings, setSettings] = useState(false);
+  const [memories, setMemories] = useState(false);
   const [visitedSettings, setVisitedSettings] = useState(false);
   const room = useRef<HTMLDivElement>(null);
   const notify = useFeedback();
@@ -228,12 +229,12 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // Settings replace the conversation in the same pane, so replies aren't on screen then.
   const showThread = useCallback((pane: HTMLDivElement | null) => {
     threadPane.current = pane;
-    const hide = settings ? undefined : showsReplies(pane);
+    const hide = settings || memories ? undefined : showsReplies(pane);
     return () => { threadPane.current = null; hide?.(); };
-  }, [settings, showsReplies]);
+  }, [settings, memories, showsReplies]);
   const pin = useEffectEvent(() => {
     const pane = threadPane.current;
-    if (!pane || settings) return;
+    if (!pane || settings || memories) return;
     // Until the reader scrolls, a linked step stays in view while earlier messages land above it.
     if (!ask && holdWork.current && selectedWork && focusedWork.current === selectedWork) {
       pane.querySelector(`[data-work-id="${CSS.escape(selectedWork)}"]`)?.scrollIntoView({ block: "center" });
@@ -253,7 +254,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     if (follow.current) lastScrollTop.current = pane.scrollTop;
   });
   // Re-pin whenever the thread's content changes.
-  useLayoutEffect(() => pin(), [said, work, feed, working, partial, ask, settings, selectedWork]);
+  useLayoutEffect(() => pin(), [said, work, feed, working, partial, ask, settings, memories, selectedWork]);
   // The thread only mounts once the bot has loaded.
   const threadMounted = bot != null;
   useLayoutEffect(() => {
@@ -275,7 +276,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   }, [threadMounted]);
   useEffect(() => {
     if (!selectedWork) { focusedWork.current = null; holdWork.current = false; return; }
-    if (settings || focusedWork.current === selectedWork) return;
+    if (settings || memories || focusedWork.current === selectedWork) return;
     const target = threadPane.current?.querySelector(`[data-work-id="${CSS.escape(selectedWork)}"]`);
     if (!target) return;
     focusedWork.current = selectedWork;
@@ -287,10 +288,10 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     target.scrollIntoView({ block: "center" });
     // This scroll is ours, so landing near the bottom must not turn following back on before Job details grows.
     if (threadPane.current) lastScrollTop.current = threadPane.current.scrollTop;
-  }, [selectedWork, settings, work, feed]);
+  }, [selectedWork, settings, memories, work, feed]);
   useEffect(() => {
-    if (settings) threadPane.current?.scrollTo({ top: 0, behavior: "auto" });
-  }, [settings]);
+    if (settings || memories) threadPane.current?.scrollTo({ top: 0, behavior: "auto" });
+  }, [settings, memories]);
   const send = (ids: string[] = [], files: MessageFile[] = []) => {
     const job = presentation?.onNewJob && !ids.length ? jobCommand(draft) : undefined;
     if (job === undefined) return void sendMessage(botId, draft.trim(), bot?.display_name || botId, ids, files, presentation?.report?.reference);
@@ -367,6 +368,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     {presentation?.headerActions}
     {!presentation?.demo && <button className={presentation ? "hb-btn hb-head-btn" : "btn ghost sm"} aria-expanded={settings} aria-controls="bot-settings" onClick={() => {
       setSettings((v) => !v);
+      setMemories(false);
       setVisitedSettings(true);
       if (settings && params.has("settings")) setParams(now => { now.delete("settings"); return now; }, { replace: true, state: { ...location.state, firstTask: undefined } });
     }}>
@@ -388,6 +390,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
         </div>
         {(slot => slot ? createPortal(actions, slot) : actions)(presentation?.actionsSlot)}
       </header>}
+      {!presentation?.demo && <div className="row"><button className="btn ghost sm" aria-expanded={memories} aria-controls="bot-memory" onClick={() => { setMemories(v => !v); setSettings(false); }}>What it remembers</button></div>}
 
       {/* What a screen reader is told, and the only thing on this
           screen that is live.
@@ -400,7 +403,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       <div className="sr-only" role="status" aria-live="polite">{notice}</div>
       {reconnecting && <div className="chat-reconnecting" role="status">Reconnecting… your reply is still running on the server.</div>}
 
-      <div ref={showThread} className="thread" tabIndex={0} aria-label={settings ? "Bot settings" : "Conversation"} onScroll={event => {
+      <div ref={showThread} className="thread" tabIndex={0} aria-label={memories ? "Remembered facts" : settings ? "Bot settings" : "Conversation"} onScroll={event => {
         // Only the reader scrolls up; our own pinning and growing content never do.
         const el = event.currentTarget;
         if (el.scrollTop === lastScrollTop.current) return;
@@ -416,14 +419,16 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
             const details = event.target instanceof Element ? event.target.closest("summary")?.parentElement : null;
             if (details instanceof HTMLDetailsElement && !details.open) follow.current = false;
           }}>
+          <Collapse open={memories} id="bot-memory">
+            {memories && <Knows botId={bot.id} />}
+          </Collapse>
           <Collapse open={settings} id="bot-settings">
             {visitedSettings && <div className="col gap-lg" key={bot.id}>
               <Settings bot={bot} focus={asksSettings} onConflict={reload} onSaved={() => { reload(); onChanged(); notify("Bot settings saved"); }} />
               <Routines botId={bot.id} active={settings} controls={!!presentation} />
-              <Knows botId={bot.id} />
             </div>}
           </Collapse>
-          <Collapse open={!settings}>
+          <Collapse open={!settings && !memories}>
             <div className="col gap-lg">
               {(!presentation || presentation.debug) && <BotHistory key={bot.id} botId={bot.id} />}
               {opening && (
@@ -457,7 +462,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
         </div>
       </div>
 
-      <Collapse open={!settings} className="composer-reveal">
+      <Collapse open={!settings && !memories} className="composer-reveal">
         {!opening && !busy && !draft.trim() && starters}
         {/* The queue position is a status, so the live region above already reads it out; this line is for the eye. */}
         {busy && ahead !== null && <div className="queue-line">Waiting for the model · {ahead} ahead of you</div>}
@@ -1016,8 +1021,29 @@ function Routines({ botId, active, controls }: { botId: string; active: boolean;
  * that", and a viewer that also let you rewrite the evidence would be
  * a worse answer to it.
  */
-function Knows({ botId }: { botId: string }) {
-  const { data, error, loading } = useLoad(() => api.memory(botId), [botId]);
+export function Knows({ botId }: { botId: string }) {
+  const { data, error, loading, reload } = useLoad(() => api.memory(botId), [botId]);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const change = async (id: string, replacement?: string) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      if (replacement === undefined) await api.deleteMemory(botId, id);
+      else await api.editMemory(botId, id, replacement.trim());
+      setEditing(null);
+      setDeleting(null);
+      reload();
+    } catch {
+      setFailure("The change could not be completed. Refresh the list before trying again.");
+      reload();
+    } finally {
+      setBusy(false);
+    }
+  };
   if (loading && !data) return null;
 
   const records = data?.records ?? [];
@@ -1029,18 +1055,31 @@ function Knows({ botId }: { botId: string }) {
           <span className="meta"> · showing {records.length} of {data.total}</span>
         )}
       </div>
+      <p>Saved facts about you. Changes apply from the next reply. Your chat history stays in the conversation.</p>
+      {failure && <div role="alert">{failure}</div>}
       {error ? <Err error={error} />
         : records.length === 0 ? (
           <div className="panel-empty">
-            Nothing yet. This bot remembers what it is told to remember.
+            No saved facts yet. Tell your hob what you would like it to remember.
           </div>
         ) : (
           <div className="col gap-sm" style={{ marginTop: 9 }}>
             {records.map((rec) => (
               <div key={rec.id} className="know">
-                <div className="know-text">{rec.text}</div>
+                {editing === rec.id ? <form onSubmit={event => { event.preventDefault(); void change(rec.id, text); }}>
+                  <label>Remembered fact<textarea value={text} onChange={event => setText(event.target.value)} /></label>
+                  <button className="btn sm" disabled={busy || !text.trim()}>Save</button>
+                  <button className="btn ghost sm" type="button" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
+                </form> : <div className="know-text">{rec.text}</div>}
                 <div className="know-meta">
-                  {(rec.tags ?? []).map((t) => <span key={t} className="tag">{t}</span>)}
+                  {deleting === rec.id ? <>
+                    <span>Delete this fact?</span>
+                    <button className="btn sm" disabled={busy} onClick={() => void change(rec.id)}>Delete fact</button>
+                    <button className="btn ghost sm" disabled={busy} onClick={() => setDeleting(null)}>Keep</button>
+                  </> : <>
+                    <button className="btn ghost sm" disabled={busy} onClick={() => { setEditing(rec.id); setText(rec.text); setDeleting(null); }}>Edit</button>
+                    <button className="btn ghost sm" disabled={busy} onClick={() => { setDeleting(rec.id); setEditing(null); }}>Delete</button>
+                  </>}
                   <span className="grow" />
                   <span className="meta">{when(rec.created_at)}</span>
                 </div>

@@ -22,6 +22,7 @@ import (
 // spelled Everyone() — three call sites want it and each is a caller
 // that already holds the whole database.
 type Audience struct {
+	withoutTranscripts bool
 	// set distinguishes the zero value from a deliberate anonymous
 	// audience. Without it, Audience{} and For("") are the same, and
 	// the accident is indistinguishable from the intent.
@@ -50,6 +51,16 @@ type Audience struct {
 	// cannot recall what its owner told the assistant is one with no
 	// context at all. It never widens on its own: the caller sets it.
 	also identity.Principal
+}
+
+// WithoutTranscripts keeps saved-memory recall separate from searchable chat history.
+func (a Audience) WithoutTranscripts() Audience {
+	a.withoutTranscripts = true
+	return a
+}
+
+func (a Audience) allowsRetention(retention lobslawv1.Retention) bool {
+	return !a.withoutTranscripts || retention != lobslawv1.Retention_RETENTION_SESSION
 }
 
 // For returns the audience for a principal. A zero principal — an
@@ -146,7 +157,7 @@ func (a Audience) AllowsVector(rec *lobslawv1.VectorRecord) bool {
 	if rec == nil {
 		return false
 	}
-	return a.allows(rec.Owner, rec.Visibility, rec.SessionRef)
+	return a.allowsRetention(rec.Retention) && a.allows(rec.Owner, rec.Visibility, rec.SessionRef)
 }
 
 // AllowsEpisodic reports whether an episodic record is readable.
@@ -154,5 +165,5 @@ func (a Audience) AllowsEpisodic(rec *lobslawv1.EpisodicRecord) bool {
 	if rec == nil {
 		return false
 	}
-	return a.allows(rec.Owner, rec.Visibility, rec.SessionRef)
+	return a.allowsRetention(rec.Retention) && a.allows(rec.Owner, rec.Visibility, rec.SessionRef)
 }

@@ -486,6 +486,7 @@ func (e *ContextEngine) annotateDisputes(audience memory.Audience, entries []rec
 // better than nothing, and memory_search has had exactly this fallback
 // all along.
 func (e *ContextEngine) recall(ctx context.Context, audience memory.Audience, userMessage string) ([]recallEntry, string) {
+	audience = audience.WithoutTranscripts()
 	if e.embedder == nil {
 		return e.lexicalRecall(ctx, audience, userMessage), "lexical (no embedder configured)"
 	}

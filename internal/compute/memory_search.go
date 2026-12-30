@@ -56,6 +56,7 @@ type MemorySearch struct {
 // degrades to the other, recorded on the result; only both failing, or
 // cancellation, is an error.
 func SearchMemories(ctx context.Context, store *memory.Store, embedder EmbeddingProvider, audience memory.Audience, query, tagFilter string, limit int) (MemorySearch, error) {
+	audience = audience.WithoutTranscripts()
 	// Each list runs deeper than limit, so a hit one strategy ranks low can still win on fusion.
 	depth := overfetch(limit)
 	var semantic, lexical []MemoryHit

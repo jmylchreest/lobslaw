@@ -208,6 +208,12 @@ func (s *Server) mutateConsoleOperations(ctx context.Context, in *pb.MutateConso
 	out := new(pb.MutateConsoleResponse)
 	var err error
 	switch q := in.Operation.(type) {
+	case *pb.MutateConsoleRequest_ChangeMemory:
+		err = ops.ChangeMemory(ctx, claims, q.ChangeMemory.GetBot(), q.ChangeMemory.GetId(), q.ChangeMemory.Text)
+		if errors.Is(err, types.ErrNotFound) {
+			return nil, status.Error(codes.NotFound, "that memory is no longer saved")
+		}
+		out.Result = &pb.MutateConsoleResponse_Deleted{Deleted: &pb.ConsoleEmpty{}}
 	case *pb.MutateConsoleRequest_CreateBot:
 		b := q.CreateBot
 		v, e := ops.CreateBot(ctx, claims, console.BotView{NotifyOwnerWhenExposed: b.GetNotifyOwnerWhenExposed(), MessageCeilings: b.GetMessageCeilings(), ID: b.GetId(), ExposedActions: b.GetExposedActions(), ModelRole: b.GetModelRole(), DisplayName: b.GetDisplayName(), Description: b.GetDescription(), Instructions: b.GetInstructions(), Tools: b.GetTools(), MayMessage: b.GetMayMessage(), GroupID: b.GetGroupId()})
