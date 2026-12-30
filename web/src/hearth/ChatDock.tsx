@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
-import { useDesk } from "./Hearth";
+import { useDesk } from "../frame/DeskProvider";
 import { ThreadRoom } from "./JobThread";
 import { threadPath, type JobThread } from "./jobThreads";
 import { botName } from "./presentation";

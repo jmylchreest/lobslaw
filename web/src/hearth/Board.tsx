@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useId, useRef, useState, type KeyboardEve
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { threadLabel, threadPath } from "./jobThreads";
 import { usePhoneLayout } from "./WorkspaceHeader";
-import { Portrait, useDesk } from "./Hearth";
+import { useDesk } from "../frame/DeskProvider";
+import { Portrait } from "./Hearth";
 import { ChatDock } from "./ChatDock";
 import { ProgressBar } from "./HobProgress";
 import { BOARD_COLUMNS, BOARD_TIMES, DEFAULT_BOARD_TIME, boardAge, boardColumns, type BoardCard, type BoardColumn, type BoardTime } from "./boardCards";

@@ -12,6 +12,7 @@ import { setRoster } from "./theme";
 import { Company } from "./routes/Company";
 import { Config } from "./routes/Config";
 import { NewBot } from "./routes/NewBot";
+import { pages } from "./pages";
 import { Hearth } from "./hearth/Hearth";
 import { TaskApprovals } from "./routes/TaskApprovals";
 import { LearnedReviews, LearnedReviewNotice } from "./routes/LearnedReviews";
@@ -39,7 +40,7 @@ function Console() {
   if (caps.error) return <><DiscoveryError error={caps.error} /><button className="btn" onClick={caps.reload}>Retry discovery</button></>;
   if (!caps.data) return null;
 
-  if (caps.data.hearth) return <Hearth />;
+  if (caps.data.hearth) return <Hearth pages={pages} />;
 
   if (!caps.data["compute-teams"].enabled) {
     return <Routes>

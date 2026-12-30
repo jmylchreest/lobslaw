@@ -9,13 +9,15 @@ vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
   useState: (initial: unknown) => [Array.isArray(initial) ? fixture.histories : initial, vi.fn()],
 }));
-vi.mock("./Hearth", () => ({
+vi.mock("../frame/DeskProvider", () => ({
   useDesk: () => ({
     state: { prefs: { timezone: "UTC" }, schedules: [], monitors: [], jobs: [], last: "2026-12-26T09:00:00Z" },
     bots: [], team: null, mutate: vi.fn(), setMessage: vi.fn(),
   }),
-  Button: () => null, Portrait: () => null, chime: vi.fn(),
 }));
+vi.mock("../ui/button", () => ({ Button: () => null }));
+vi.mock("../lib/chime", () => ({ chime: vi.fn() }));
+vi.mock("./Hearth", () => ({ Portrait: () => null }));
 
 it("lists owner-authorised bot routines and their history on Schedules", () => {
   fixture.histories = [{ id: "routine", source: "bot", owner: "user:alice", bot: "worker", title: "Morning brief", timezone: "Europe/London", schedule: "0 9 * * *", nextRun: "2026-12-27T09:00:00Z", paused: false,

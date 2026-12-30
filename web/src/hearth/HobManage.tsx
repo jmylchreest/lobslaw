@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Switch } from "../components/ui";
 // Hearth's Button carries the hb-btn tones (incl. danger); components/ui has none.
-import { Button } from "./Hearth";
+import { Button } from "../ui/button";
 import type { Bot, BotDeleteImpact } from "../api";
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;

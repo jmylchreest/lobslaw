@@ -1,29 +1,26 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { NavLink, useMatch } from "react-router-dom";
-import { Icon, type IconName } from "./Icon";
+import { Link } from "react-router-dom";
+import { currentPath, litPath, type MenuPage, type Page } from "../frame/page";
+import { Icon } from "./Icon";
 import { HEARTH_GUIDE } from "./presentation";
 
-const places: { to: string; icon: IconName; label: string }[] = [
-  { to: "/hobs", icon: "hobs", label: "Team" },
-  { to: "/artifacts", icon: "files", label: "Files" },
-  { to: "/threads", icon: "chat", label: "All jobs" },
-  { to: "/settings/delivery", icon: "settings", label: "Settings" },
-];
+type Props = { name: string; demo: boolean; places: readonly MenuPage[]; page?: Page; onSearch: () => void };
 
-/** The bottom bar's More tab and its sheet: Team, Files, All jobs, Settings, Search and Help, which phones have no other way to open. */
-export function MoreTab({ name, demo, onSearch }: { name: string; demo: boolean; onSearch: () => void }) {
+/** The phone's More tab: pages the bar has no room for, then Search and Help. */
+export function MoreTab({ name, demo, places, page, onSearch }: Props) {
   const [open, setOpen] = useState(false);
-  const elsewhere = [useMatch("/hobs/*"), useMatch("/artifacts/*"), useMatch("/threads"), useMatch("/settings/*")].some(Boolean);
+  const elsewhere = places.some(place => place.path === litPath(page));
   return <>
     <button type="button" className={elsewhere ? "active" : undefined} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
       <Icon name="more" />
       <span>More</span>
     </button>
-    {open && <MoreSheet name={name} demo={demo} onClose={() => setOpen(false)} onSearch={onSearch} />}
+    {open && <MoreSheet name={name} demo={demo} places={places} page={page} onClose={() => setOpen(false)} onSearch={onSearch} />}
   </>;
 }
 
-export function MoreSheet({ name, demo, onClose, onSearch }: { name: string; demo: boolean; onClose: () => void; onSearch: () => void }) {
+export function MoreSheet({ name, demo, places, page, onClose, onSearch }: Props & { onClose: () => void }) {
+  const current = currentPath(page);
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   useEffect(() => {
@@ -42,11 +39,11 @@ export function MoreSheet({ name, demo, onClose, onSearch }: { name: string; dem
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <h2 id={heading} className="sr-only">More</h2>
     <ul>
-      {places.map(({ to, icon, label }) => <li key={to}>
-        <NavLink to={to} end={to === "/threads"} onClick={close}>
+      {places.map(({ path, menu: { icon, label } }) => <li key={path}>
+        <Link to={path} className={path === current ? "active" : ""} aria-current={path === current ? "page" : undefined} onClick={close}>
           <Icon name={icon} size={20} />
           <span>{label}</span>
-        </NavLink>
+        </Link>
       </li>)}
       <li>
         <button type="button" onClick={search}>

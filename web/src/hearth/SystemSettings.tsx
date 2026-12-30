@@ -1,7 +1,6 @@
 import { useActionState, useCallback, useEffect, useOptimistic, useRef, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, api, type SettingRow, type SettingsView } from "../api";
-import "./styles/system-settings.css";
 
 const copy: Record<string, { label: string; about: string }> = {
   "compute.limits.max_tool_calls_per_turn": { label: "Tool calls per turn", about: "The most tool calls one turn may make before it stops and replies." },

@@ -78,7 +78,7 @@ vi.mock("react-router-dom", () => ({
   useParams: () => ({ artifactId: harness.artifact.id }),
   useSearchParams: () => [new URLSearchParams(harness.search), vi.fn()],
 }));
-vi.mock("./Hearth", () => ({
+vi.mock("../frame/DeskProvider", () => ({
   useDesk: () => ({
     state: {
       demo: harness.demo,
@@ -96,15 +96,19 @@ vi.mock("./Hearth", () => ({
     setDebug: vi.fn(),
     setShowDailyBrief: vi.fn(),
   }),
+}));
+vi.mock("../ui/button", () => ({
   Button: ({ children, onClick }: { children: React.ReactNode; onClick: () => void }) => (
     <button type="button" onClick={onClick}>
       {children}
     </button>
   ),
+}));
+vi.mock("../lib/chime", () => ({ chime: vi.fn() }));
+vi.mock("./Hearth", () => ({
   botName: () => "Fern",
   Portrait: () => null,
   Files: () => null,
-  chime: vi.fn(),
 }));
 vi.mock("../components/Pwa", () => ({ InstallApp: () => null }));
 vi.mock("../components/PushControls", () => ({ PushControls: () => null }));
