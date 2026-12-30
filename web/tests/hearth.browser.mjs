@@ -1685,13 +1685,13 @@ try {
   await themed.close();
 
   // Loading text has its own sky; a failed start offers another go.
-  {
-    const startContext = await browser.newContext({ viewport: { width: 2560, height: 720 }, serviceWorkers: "block", reducedMotion: "reduce" });
+  for (const [width, height, detail] of [[2560, 720, "starting"], [390, 720, "diagnostic".repeat(60)]]) {
+    const startContext = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block", reducedMotion: "reduce" });
     const page = await startContext.newPage();
     page.on("pageerror", e => errors.push(e.message));
     let answer;
     const asked = new Promise(resolve => { answer = resolve; });
-    await page.route("**/v1/capabilities", async route => { await asked; await route.fulfill({ status: 503, json: { error: "starting" } }); });
+    await page.route("**/v1/capabilities", async route => { await asked; await route.fulfill({ status: 503, json: { error: detail } }); });
     await page.goto(origin);
     await page.getByText("Opening the workshop", { exact: true }).waitFor();
     await assertHobAccessibility(page, ".hb-opening");
@@ -1699,9 +1699,12 @@ try {
     await page.getByRole("heading", { name: "We can’t reach Hob", level: 1, exact: true }).waitFor();
     await expect(page.locator(".hb-scenery")).toHaveCount(1);
     await assertHobAccessibility(page);
+    const again = page.getByRole("button", { name: "Try now", exact: true });
+    const box = await again.boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= width, `Try now is off the side at ${width}px`);
     await page.unroute("**/v1/capabilities");
-    await page.getByRole("button", { name: "Try now", exact: true }).click();
-    await page.getByRole("banner").waitFor();
+    await again.click();
+    await page.locator(".hb-tabs, .hb-tabbar").first().waitFor();
     await startContext.close();
   }
   // Sign-in tells a stranger what Hob is, and explains a wrong code under the field it belongs to.
@@ -2280,7 +2283,11 @@ try {
   const drawerTask = { id: "drawer-task", actor: "bot:pip", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
     operation: { action: "tool:web_fetch", resource: "https://example.com/prices", summary: "Open the pricing page", grantable: true, labels: ["network"] } };
   let pipTask = drawerTask;
-  await approvalsContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [pipTask] } }));
+  await approvalsContext.route("**/v1/task-approvals?**", async route => {
+    // Once answered, the list catches up after the drawer has closed.
+    if (pipTask.revision === "2") await new Promise(resolve => setTimeout(resolve, 300));
+    await route.fulfill({ json: { records: [pipTask] } });
+  });
   await approvalsContext.route(url => url.pathname === "/v1/task-approvals/drawer-task", route => route.fulfill({ json: { record: pipTask } }));
   await approvalsContext.route("**/v1/task-approvals/drawer-task/decide", route => {
     assert.deepEqual(route.request().postDataJSON(), { revision: "1", choice: "once" });
