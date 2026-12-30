@@ -3491,7 +3491,7 @@ try {
       if (route.request().method() === "POST") await held;
       await route.fallback();
     });
-    await inPanel("Ask Fern why").click();
+    await inPanel("Ask Fern why").first().click();
     await inPanel("Chat with Bracken").click();
     await besidePage.waitForTimeout(500);
     await expect(hobName, "a question for one hob took focus in another's chat").toBeFocused();
