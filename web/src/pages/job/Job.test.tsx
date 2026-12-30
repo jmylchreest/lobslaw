@@ -64,6 +64,6 @@ it("offers Stop while a job can still stop, and Start again once it has failed",
 it("says a missing job is missing, with a way back, and waits before saying so", () => {
   const page = render("/jobs/gone");
   expect(page).toContain(">Job not found</h1>");
-  expect(page).toContain('href="/jobs"');
+  expect(page).toContain('href="/jobs?time=all"');
   expect(render("/threads/gone", {}, "")).toContain(">Opening the job…</h1>");
 });
