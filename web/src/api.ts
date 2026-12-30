@@ -405,16 +405,17 @@ export const api = {
 
   config: () => request<NodeConfig>("/v1/config"),
 
-  settings: () => request<SettingsView>("/v1/settings"),
+  settings: (signal?: AbortSignal) => request<SettingsView>("/v1/settings", { signal }),
 
-  setSetting: (key: string, value: number, revision: number) =>
+  setSetting: (key: string, value: number, revision: number, signal?: AbortSignal) =>
     request<SettingChange>(`/v1/settings/${encodeURIComponent(key)}`, {
       method: "PUT",
       body: JSON.stringify({ value, revision }),
+      signal,
     }),
 
-  clearSetting: (key: string, revision: number) =>
-    request<SettingChange>(`/v1/settings/${encodeURIComponent(key)}?revision=${revision}`, { method: "DELETE" }),
+  clearSetting: (key: string, revision: number, signal?: AbortSignal) =>
+    request<SettingChange>(`/v1/settings/${encodeURIComponent(key)}?revision=${revision}`, { method: "DELETE", signal }),
 
   botSessions: (botId: string) =>
     request<{ sessions: Session[] }>(

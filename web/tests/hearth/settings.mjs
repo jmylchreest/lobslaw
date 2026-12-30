@@ -341,8 +341,8 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   const gone = live.waitForResponse(response => new URL(response.url()).pathname === "/v1/github" && response.status() === 404);
   await live.reload();
   await gone;
-  await expect(panel).toHaveCount(0);
-  await expect(live.getByRole("heading", { name: "Connected to" })).toHaveCount(0);
+  await panel.getByText("GitHub is not set up on this node.").waitFor();
+  await expect(panel.getByRole("button")).toHaveCount(0);
   let signedOut = 0;
   await live.route("**/v1/session", route => route.request().method() === "DELETE" ? (signedOut++, route.fulfill({ json: { status: "ok" } })) : route.fallback());
   const reloaded = live.waitForEvent("load");
