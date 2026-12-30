@@ -15,7 +15,12 @@
 .hb-week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin: 0 -12px; }
 .hb .hb-week-strip button { display: grid; justify-items: center; min-width: 0; min-height: 52px; padding: 4px 0; border: 0; border-radius: var(--hb-radius-md); background: var(--hb-tonal); color: var(--hb-ink); font: 600 var(--hb-text-small)/1.2 var(--hb-sans); cursor: pointer; }
 .hb .hb-week-strip button strong { font-size: var(--hb-heading-card); }
-.hb .hb-week-strip button[aria-pressed="true"] { background: var(--hb-button); color: var(--primary-ink); }
+.hb .hb-week-strip button[aria-pressed="true"] { background-color: var(--hb-button); color: var(--primary-ink); }
+/* Seven 44px days fit a 320px screen only edge to edge. */
+@media (max-width: 360px) {
+  .hb-week-strip { gap: 0; margin: 0 -14px; }
+  .hb .hb-week-strip button { border-inline: 1px solid transparent; background-clip: padding-box; }
+}
 .hb .hb-week-list h2 { margin: 6px 0 0; font-size: var(--hb-heading-card); }
 .hb .hb-week-list ul { margin: 0; padding: 0; list-style: none; }
 .hb-week-list li { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 0; border-top: 1px solid var(--hb-rule); }
