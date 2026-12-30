@@ -618,6 +618,7 @@ try {
   await workspace.getByRole("link", { name: "Chat", exact: true }).click();
   await page.waitForURL(origin + "/");
   // The greeting fades in; contrast is read once it has settled.
+  await page.getByText("What's on the bench today?", { exact: true }).waitFor();
   await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(animation => animation.effect.getTiming().iterations !== Infinity).map(animation => animation.finished)));
   await keepsChannels();
   await openSettings();
