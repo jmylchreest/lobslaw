@@ -866,6 +866,38 @@ try {
   await page.waitForURL(url => url.pathname === "/inbox");
   await link("Files").click();
   await page.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();
+  // Opening in a new tab reads a file too, and focus stays in the list as it leaves Unread.
+  {
+    const filesContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block" });
+    const filesPage = await filesContext.newPage();
+    filesPage.on("pageerror", e => errors.push(e.message));
+    const notes = ["First", "Second", "Third"].map((name, i) => ({ id: `note-${i}`, kind: "update", title: `${name} note`, text: "", bot: "pip", team: "hollow", date: new Date(Date.now() - i * 1000).toISOString(), read: false, archived: false }));
+    await filesContext.route(url => url.pathname === "/v1/hearth", async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), artifacts: [], deliveries: notes } });
+    });
+    await filesContext.route("**/v1/hearth/deliveries/*", route => {
+      notes.find(note => route.request().url().endsWith(note.id)).read = true;
+      return route.fulfill({ json: {} });
+    });
+    await filesPage.goto(origin + "/artifacts?show=unread");
+    const card = name => filesPage.getByRole("main").getByRole("link", { name: new RegExp(`${name} note`) });
+    const newTab = async open => {
+      const tab = filesContext.waitForEvent("page");
+      await open();
+      await (await tab).close();
+    };
+    await newTab(() => card("First").click({ button: "middle" }));
+    await expect(card("First")).toHaveCount(0);
+    await card("Second").focus();
+    await newTab(() => filesPage.keyboard.press("ControlOrMeta+Enter"));
+    await expect(card("Second")).toHaveCount(0);
+    await expect(card("Third"), "focus was lost with the file that was read").toBeFocused();
+    await newTab(() => filesPage.keyboard.press("ControlOrMeta+Enter"));
+    await filesPage.getByRole("status").getByText("Nothing unread.", { exact: true }).waitFor();
+    await expect(filesPage.locator("#hearth-main"), "focus was lost with the last unread file").toBeFocused();
+    await filesContext.close();
+  }
   // Archiving hides the report from All and Unread, but keeps it.
   const shelved = page.getByRole("main").getByRole("link", { name: /What people keep asking us/ });
   const show = page.getByRole("group", { name: "Show", exact: true });

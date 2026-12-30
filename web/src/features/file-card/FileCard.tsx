@@ -11,7 +11,9 @@ const TINTS = ["green", "peach", "blue"];
 export function FileCard({ file, hob, onOpen }: { file: FileItem; hob: string; onOpen: () => void }) {
   const tint = TINTS[(use(PortraitSlots).get(file.bot) ?? 0) % TINTS.length];
   const unread = file.unread.length > 0;
-  return <Link className="hb-file-card" data-tint={tint} to={file.to} onClick={onOpen}>
+  return <Link className="hb-file-card" data-tint={tint} to={file.to} onClick={onOpen}
+    // A middle click opens a new tab.
+    onAuxClick={event => { if (event.button === 1) onOpen(); }}>
     <span className="hb-file-card-body">
       <strong>{file.title}</strong>
       <span className="hb-file-card-meta">
