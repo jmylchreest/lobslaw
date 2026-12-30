@@ -3528,30 +3528,32 @@ try {
       await route.fulfill({ status: 503, json: { error: "Not now." } });
     });
     const about = (root, title) => root.locator(".hb-chat-report").getByRole("link", { name: title, exact: true });
-    const sends = async (root, id, why) => {
+    const sends = async (root, id, version, why) => {
       posted = undefined;
       await root.getByRole("textbox", { name: "Message", exact: true }).fill("Is this finished?");
       await root.getByRole("button", { name: "Send", exact: true }).click();
-      await expect.poll(() => posted?.report, why).toEqual({ id, version: 1 });
+      await expect.poll(() => posted?.report, why).toEqual({ id, version });
     };
     await main.getByRole("button", { name: "Ask Bracken", exact: true }).click();
     await panel.getByRole("textbox", { name: "Message", exact: true }).fill("Is this finished?");
     await besidePage.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Files", exact: true }).click();
     await main.getByRole("link", { name: /What people keep asking us/ }).first().click();
     await main.getByRole("button", { name: "Ask Pip", exact: true }).click();
+    // Earlier steps may have revised it.
+    const pipVersion = Number(await main.getByLabel("Version", { exact: true }).inputValue());
     await about(panel, "What people keep asking us").waitFor();
     await inPanel("Chat with Bracken").click();
     await about(panel, "Long brief").waitFor();
     await expect(panel.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("Is this finished?");
-    await sends(panel, "long-brief", "asking another hob changed the first one's report");
+    await sends(panel, "long-brief", 1, "asking another hob changed the first one's report");
     await besidePage.setViewportSize({ width: 1024, height: 700 });
     await besidePage.getByRole("link", { name: "Chat with Bracken", exact: true }).click();
     await besidePage.waitForURL(url => url.pathname === "/" && url.searchParams.get("report") === "long-brief" && url.searchParams.get("version") === "1");
     await about(main, "Long brief").waitFor();
-    await sends(main, "long-brief", "the Chat link lost the report");
+    await sends(main, "long-brief", 1, "the Chat link lost the report");
     await besidePage.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: /Pip/ }).click();
     await about(main, "What people keep asking us").waitFor();
-    await sends(main, "support-report", "opening a hob from the list lost its report");
+    await sends(main, "support-report", pipVersion, "opening a hob from the list lost its report");
     await besidePage.goto(origin + "/artifacts/long-brief");
 
     // Any number of hobs leaves room for the message box.
