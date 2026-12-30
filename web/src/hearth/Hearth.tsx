@@ -68,7 +68,7 @@ export function Conversation(){
   const {botId}=useParams();const {state,bots,coordinator,team,user,inbox,taskRecords,work,showDailyBrief,topActions}=useDesk();
   const ready=!!user;
   const {sessions}=useChatSessions();
-  const [params,setParams]=useSearchParams();
+  const [,setParams]=useSearchParams();
   const location=useLocation();const beside=use(Beside);
   // Set when this page was opened from the panel.
   const from=(location.state as {panelFrom?:string}|null)?.panelFrom;
@@ -83,8 +83,7 @@ export function Conversation(){
   // The sheet only stands in for the column, so it goes when the column fits.
   useEffect(()=>{if(column)setSheet(false)},[column]);
   if(!bot)return <div className="hb-page"><h1>{ready?botId?"Conversation unavailable":"Meet your first hob":"Opening the conversation…"}</h1>{ready&&<Link className="hb-btn primary" to={botId?"/":"/bots/new"}>{botId?"Back to main chat":"Add a hob"}</Link>}</div>;
-  const attached={id:params.get("report"),version:Number(params.get("version"))};
-  const detach=()=>{beside.detach();setParams(current=>{const next=new URLSearchParams(current);next.delete("report");next.delete("version");return next},{replace:true,state:location.state})};
+  const detach=()=>setParams(current=>{const next=new URLSearchParams(current);next.delete("report");next.delete("version");return next},{replace:true,state:location.state});
   const prompts=bots.flatMap(({id})=>sessions[id]?.ask ? [{...sessions[id].ask,bot:id}] : []);
   const catchUp=()=>setRefresh(value=>value+1);
   const today=(headingId?:string,onRefresh?:()=>void)=><TodayPanel key={JSON.stringify([user,team?.id])} state={state} bots={bots} team={team?.id} approvals={taskRecords} activity={work} prompts={prompts}
@@ -92,10 +91,10 @@ export function Conversation(){
   // The Today panel carries the decisions while it shows, so the header pill steps aside.
   const decisions=!column&&inbox.needsYou>0?<Link className="hb-decision-pill" to="/inbox?filter=needs">{inbox.needsYou} {inbox.needsYou===1?"decision":"decisions"} waiting</Link>:undefined;
   const closeSheet=()=>{setSheet(false);todayButton.current?.focus()};
-  return <div className={`hb-conversation${column?" with-today":""}`}><HobChat bot={bot} attached={attached} onDetach={detach} actionsSlot={topActions}
+  return <div className={`hb-conversation${column?" with-today":""}`}><HobChat bot={bot} onDetach={detach} actionsSlot={topActions}
     headerActions={<>{decisions}{main&&(column?<CatchUpButton onClick={catchUp}/>
       :<button ref={todayButton} type="button" className="hb-btn hb-head-btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={()=>setSheet(true)}>Today</button>)}
-      {beside.room&&from&&<PutBackButton onClick={()=>beside.room?.putBack(from,bot.id,attached)}/>}</>}/>
+      {beside&&from&&<PutBackButton onClick={()=>beside.putBack(from,bot.id)}/>}</>}/>
   {column&&today()}
   {sheet&&!column&&<TodaySheet onClose={closeSheet}>{headingId=>today(headingId,catchUp)}</TodaySheet>}
   </div>;

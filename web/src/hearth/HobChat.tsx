@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { Link } from "react-router-dom";
 import { api, type Bot } from "../api";
-import { useChatSessions } from "../components/ChatSessions";
+import { useChatReports, useChatSessions } from "../components/ChatSessions";
 import { Markdown } from "../components/Markdown";
 import { useLoad } from "../components/ui";
 import { toComposer } from "../features/chat-panel";
@@ -19,18 +19,21 @@ import { ReportReading } from "./ReportReading";
 import { ScheduleReceiptCard, useScheduleReceipts } from "./ScheduleReceiptCard";
 import { personName } from "./WorkspaceIdentity";
 
-export type Attached = { id: string | null; version: number };
 type Props = {
-  bot: Bot; attached?: Attached; onDetach: () => void;
+  bot: Bot;
+  /** Also called when its report is removed. */
+  onDetach?: () => void;
   /** Beside a page, where the panel draws the heading. */
   panel?: boolean;
   headerActions?: ConversationPresentation["headerActions"]; actionsSlot?: HTMLElement | null;
 };
 
 /** One hob's chat with everything the Hearth adds to it. */
-export function HobChat({ bot, attached: asked, onDetach, panel, headerActions, actionsSlot }: Props) {
+export function HobChat({ bot, onDetach, panel, headerActions, actionsSlot }: Props) {
   const {state,bots,coordinator,team,user,inbox,taskRecords,debug,threads,newJob,reloadTeam}=useDesk();
   const {sessions}=useChatSessions();
+  const {reports,attach}=useChatReports();
+  const asked=reports[bot.id];
   const {receipts,stale,reload}=useScheduleReceipts(bot.id,user,!!sessions[bot.id]?.busy);
   const main=bot.id===coordinator?.id;
   // A real lead offers first tasks it can carry out; the sample has its own example.
@@ -40,7 +43,7 @@ export function HobChat({ bot, attached: asked, onDetach, panel, headerActions, 
   const attachedVersion=attached?.versions.find(v=>v.number===asked?.version);
   const report=attached&&attachedVersion?{
     reference:{id:attached.id,version:attachedVersion.number},
-    label:<div ref={chip} className="hb-chat-report"><Icon name="files" size={17}/><div><small>Asking about</small><Link to={`/artifacts/${encodeURIComponent(attached.id)}?version=${attachedVersion.number}`}>{attached.title}</Link><span> · v{attachedVersion.number}</span></div><button type="button" className="hb-icon-btn" onClick={()=>{toComposer(chip.current);onDetach()}} aria-label="Remove report context" title="Remove report context">×</button></div>,
+    label:<div ref={chip} className="hb-chat-report"><Icon name="files" size={17}/><div><small>Asking about</small><Link to={`/artifacts/${encodeURIComponent(attached.id)}?version=${attachedVersion.number}`}>{attached.title}</Link><span> · v{attachedVersion.number}</span></div><button type="button" className="hb-icon-btn" onClick={()=>{toComposer(chip.current);attach(bot.id);onDetach?.()}} aria-label="Remove report context" title="Remove report context">×</button></div>,
   }:undefined;
   const publications:ConversationPresentation["publications"]=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===bot.id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
     const artifact=state.artifacts?.find(a=>a.id===d.artifact),version=artifact?.versions.find(v=>v.number===d.version);

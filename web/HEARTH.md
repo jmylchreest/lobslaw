@@ -25,7 +25,7 @@ The header holds the tabs **Chat**, **Board**, **Inbox**, **Schedules**, **Files
 
 On **Files** and on a report, a hob’s chat sits to the left of the page when the window is at least 1180px wide. Files opens the lead’s chat and a report opens its hob’s. The small portraits switch hob, and your choice holds until you open a page that belongs to another hob. Moving between these pages keeps the draft, the scroll position, attachments and any reply on its way.
 
-**Close chat** leaves a **Chat** button in the header, and this browser remembers the choice. **⌘J** (Ctrl+J) shows or hides the panel. **Widen chat** opens the hob’s full chat page; **Put chat back beside the page** returns to where you were. On a report, **Ask** puts that report in the panel’s message box. **Settings** and **Today** stay on the full chat page. In a narrower window, **Chat** opens the full page instead. Phones have no panel.
+**Close chat** leaves a **Chat** button in the header, and this browser remembers the choice. **⌘J** (Ctrl+J) shows or hides the panel. **Widen chat** opens the hob’s full chat page; **Put chat back beside the page** returns to where you were. On a report, **Ask** puts that report in the panel’s message box. It stays with that hob’s draft, here and in the full chat, until you remove it. **Settings** and **Today** stay on the full chat page. In a narrower window, **Chat** opens the full page instead. Phones have no panel.
 
 **Team** shows each hob’s status and current work: a request waiting on you, its progress, or its last delivery. An Activity timeline lists recent steps, pauses and deliveries. Hobs show their configured role description on Team; idle hobs are **Available**, including after a delivery.
 

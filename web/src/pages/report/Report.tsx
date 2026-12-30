@@ -29,7 +29,7 @@ export function Report() {
 
 export function ReportView({ artifactId }: { artifactId: string }) {
   const { state, bots, setMessage } = useDesk();
-  const { room } = use(Beside);
+  const beside = use(Beside);
   const [params, setParams] = useSearchParams();
   const a = state.artifacts?.find(x => x.id === artifactId);
   const version = a?.versions.find(x => x.number === Number(params.get("version"))) || a?.versions.at(-1);
@@ -102,8 +102,8 @@ export function ReportView({ artifactId }: { artifactId: string }) {
       <Menu label="More actions" icon="more" iconOnly items={[{ label: "Ask for changes", icon: "chat", onSelect: focusChangeRequest }, ...delivery.items]} />
     </>}
     bar={<>
-      {bots.some(b => b.id === a.bot) && (room
-        ? <Button icon="chat" onClick={() => room.ask(a.bot, { id: a.id, version: version.number })}>Ask {name}</Button>
+      {bots.some(b => b.id === a.bot) && (beside
+        ? <Button icon="chat" onClick={() => beside.ask(a.bot, { id: a.id, version: version.number })}>Ask {name}</Button>
         : <ButtonLink to={reportChatPath(a, version.number)} icon="chat">Ask {name}</ButtonLink>)}
       {base && <Button ref={compareButton} onClick={() => setComparing(version.number)}>Compare</Button>}
       {keep}

@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ContextType } from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useNavigate, type Params } from "react-router-dom";
+import { useChatReports } from "../components/ChatSessions";
 import { ChatButton, ChatPanel, focusComposer, setPanelOpen, usePanelFits, usePanelOpen, type ChatPanelHandle } from "../features/chat-panel";
 import { isDockShortcut } from "../hearth/boardCards";
-import { HobChat, type Attached } from "../hearth/HobChat";
+import { HobChat } from "../hearth/HobChat";
 import { botName, hobRole } from "../hearth/presentation";
 import { usePhoneLayout } from "../hearth/WorkspaceHeader";
 import type { Beside } from "./beside";
@@ -28,17 +29,26 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
   if (chat && (pick.returning || pick.owner !== owner)) setPick({ owner, bot: pick.returning || !owner ? pick.bot : undefined });
   const hob = chat && (bots.find(bot => bot.id === pick.bot) ?? bots.find(bot => bot.id === owner) ?? coordinator);
   const shown = !!hob && fits && open;
-  const [report, setReport] = useState<Attached & { bot: string }>();
-  const attached = report && report.bot === hob?.id ? report : undefined;
+  const { reports, attach } = useChatReports();
   const panel = useRef<ChatPanelHandle>(null);
   const button = useRef<HTMLButtonElement>(null);
   const after = useRef<"composer" | "widen">(undefined);
-  const chatPath = (bot: string, about?: Attached) => {
-    const path = bot === coordinator?.id ? "/" : `/bots/${encodeURIComponent(bot)}`;
-    return about?.id ? `${path}?${new URLSearchParams({ report: about.id, version: String(about.version) })}` : path;
+  const chatPath = (bot: string) => {
+    const path = bot === coordinator?.id ? "/" : `/bots/${encodeURIComponent(bot)}`, about = reports[bot];
+    return about ? `${path}?${new URLSearchParams({ report: about.id, version: String(about.version) })}` : path;
   };
   const from = { panelFrom: location.pathname + location.search };
   const scroll = useRef(0);
+
+  // A link can name a report. Each is taken once, so Back does not bring a removed one back.
+  const taken = useRef(new Set<string>());
+  const talking = page?.layout === "chat" && !params.threadId ? params.botId ?? coordinator?.id : undefined;
+  useLayoutEffect(() => {
+    const query = new URLSearchParams(location.search), id = query.get("report");
+    if (!talking || !id || taken.current.has(location.key)) return;
+    taken.current.add(location.key);
+    attach(talking, { id, version: Number(query.get("version")) });
+  }, [talking, location.key, location.search, attach]);
 
   function show() {
     flushSync(() => setPanelOpen(true));
@@ -50,20 +60,19 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
     button.current?.focus({ preventScroll: true });
   }
 
-  const calls: NonNullable<ContextType<typeof Beside>["room"]> = {
+  const calls: NonNullable<ContextType<typeof Beside>> = {
     ask(bot, about) {
       flushSync(() => {
         setPick({ owner, bot });
-        setReport({ bot, ...about });
+        attach(bot, about);
         setPanelOpen(true);
       });
       panel.current?.composer();
     },
-    putBack(to, bot, about) {
+    putBack(to, bot) {
       after.current = "widen";
       scroll.current = (location.state as { panelScroll?: number } | null)?.panelScroll ?? 0;
       setPick({ bot, returning: true });
-      setReport(about.id ? { bot, ...about } : undefined);
       setPanelOpen(true);
       navigate(to);
     },
@@ -71,13 +80,10 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
   const latest = useRef(calls);
   latest.current = calls;
   // Stays the same, so pages do not redraw with the frame.
-  const beside = useMemo<ContextType<typeof Beside>>(() => ({
-    room: fits ? {
-      ask: (...args) => latest.current.ask(...args),
-      putBack: (...args) => latest.current.putBack(...args),
-    } : undefined,
-    detach: () => setReport(undefined),
-  }), [fits]);
+  const beside = useMemo<ContextType<typeof Beside>>(() => fits ? {
+    ask: (...args) => latest.current.ask(...args),
+    putBack: (...args) => latest.current.putBack(...args),
+  } : undefined, [fits]);
 
   // Focus moves in the same draw as the new page.
   useLayoutEffect(() => {
@@ -124,9 +130,9 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
       onPick={bot => setPick({ owner, bot })} onClose={hide}
       onWiden={() => {
         after.current = "composer";
-        navigate(chatPath(hob.id, attached), { state: { ...from, panelScroll: window.scrollY } });
+        navigate(chatPath(hob.id), { state: { ...from, panelScroll: window.scrollY } });
       }}>
-      <HobChat bot={hob} panel attached={attached} onDetach={() => setReport(undefined)} />
+      <HobChat bot={hob} panel />
     </ChatPanel> : undefined,
   };
 }

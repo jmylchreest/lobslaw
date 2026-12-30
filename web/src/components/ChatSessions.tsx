@@ -21,6 +21,8 @@ interface ReplyContext {
 }
 interface ChatSession {
   messages: ChatMessage[]; historyLoaded: boolean; busy: boolean; working: boolean; draft: string;
+  /** The report the draft asks about. */
+  report?: ReportReference;
   partial: string; liveReply: { id: string; at: number } | null; turnId: string | null;
   notice: string; error: Error | null; reconnecting: boolean;
   /** The last turn stopped before finishing (restart or lost journal), so it can be continued rather than resent. */
@@ -84,6 +86,7 @@ const ChatContext = createContext<{
 } | null>(null);
 
 const AskContext = createContext<Record<string, Pick<ChatSession, "ask">>>({});
+const ReportContext = createContext<{ reports: Record<string, ReportReference>; attach: (botId: string, report?: ReportReference) => void }>({ reports: {}, attach: () => {} });
 
 function requestID() {
   const bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
@@ -547,17 +550,22 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   }, [recover, update]);
   const answered = useCallback((botId: string, promptId: string) => update(botId, (s) => ({ ...s, ask: acknowledgePrompt(s.ask, promptId) })), [update]);
   const draft = useCallback((botId: string, value: string) => update(botId, (s) => ({ ...s, draft: value })), [update]);
+  const attach = useCallback((botId: string, report?: ReportReference) => update(botId, (s) => ({ ...s, report })), [update]);
+  const attached = JSON.stringify(Object.entries(sessions).flatMap(([id, { report }]) => report ? [[id, report]] : []));
+  const reports = useMemo(() => ({ reports: Object.fromEntries(JSON.parse(attached) as [string, ReportReference][]), attach }), [attached, attach]);
   const waiting = JSON.stringify(Object.entries(sessions).flatMap(([id, { ask }]) => ask ? [[id, ask]] : []));
   const asks = useMemo(() => Object.fromEntries((JSON.parse(waiting) as [string, ChatSession["ask"]][]).map(([id, ask]) => [id, { ask }])), [waiting]);
   return (
     <ChatContext value={{ sessions, send, resume, stop, recover, history, answered, draft, viewing }}>
-      <AskContext value={asks}>{children}</AskContext>
+      <AskContext value={asks}><ReportContext value={reports}>{children}</ReportContext></AskContext>
     </ChatContext>
   );
 }
 
 /** Waiting questions only, so typing does not redraw the frame. */
 export const useChatAsks = () => use(AskContext);
+/** The report each hob is being asked about. It stays with that hob's draft. */
+export const useChatReports = () => use(ReportContext);
 export function useChatSessions() {
   const value = use(ChatContext);
   if (!value) throw new Error("ChatSessionsProvider is required");

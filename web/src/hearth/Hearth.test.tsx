@@ -5,7 +5,7 @@ import { pages } from "../pages";
 import { Hearth } from "./Hearth";
 import type { Snapshot } from "./model";
 
-vi.mock("../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }), useChatAsks: () => ({}) }));
+vi.mock("../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }), useChatAsks: () => ({}), useChatReports: () => ({ reports: {}, attach: () => {} }) }));
 
 const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[] }));
 vi.mock("react", async original => ({
