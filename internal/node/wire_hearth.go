@@ -138,6 +138,11 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 				return err
 			}
 			body := j.Outcome
+			sender := operatorInboxSender
+			if scheduleID, scheduled := strings.CutPrefix(j.Origin, "schedule:"); scheduled {
+				sender = "schedule:hearth-" + scheduleID + ":always"
+				body = "This scheduled request is due now. Carry it out now; do not create another schedule or commitment. For a reminder, write the reminder itself as your final reply, not a promise to remind later. Your final reply is delivered to the owner automatically; do not duplicate it with notify.\n\n" + body
+			}
 			if j.Context != "" {
 				body += "\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{Source: "job-material", Trust: promptgen.TrustUntrusted, Content: j.Context}})
 			}
@@ -148,7 +153,7 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 				restrictions = turn.CombineRestrictions(restrictions, &pb.WorkRestrictions{LocalOnly: true})
 			}
 			exposed := turn.ExposureFrom(ctx) || hearthJobExposed(j)
-			if _, err = n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{WorkRestrictions: restrictions, UntrustedExposure: exposed, ExposureClassified: true, ConnectorProvenance: turn.ProvenanceFrom(ctx), SharedConversation: new(exposed), Recipient: j.Bot, Sender: operatorInboxSender, RequestedBy: owner, TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: j.Title, Body: body}, hearthInboxID(j), j.Created); err == nil {
+			if _, err = n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{WorkRestrictions: restrictions, UntrustedExposure: exposed, ExposureClassified: true, ConnectorProvenance: turn.ProvenanceFrom(ctx), SharedConversation: new(exposed), Recipient: j.Bot, Sender: sender, RequestedBy: owner, TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: j.Title, Body: body}, hearthInboxID(j), j.Created); err == nil {
 				n.wakeInboxDrain()
 			}
 			return err

@@ -99,7 +99,9 @@ func (s *Service) ResolveRoutineTasks(ctx context.Context, owner string, rows []
 			if _, known := pb.TaskApprovalState_name[int32(task.State)]; !known || task.State == pb.TaskApprovalState_TASK_APPROVAL_STATE_UNSPECIFIED {
 				continue
 			}
-			h.Execution = strings.ToLower(strings.TrimPrefix(task.State.String(), "TASK_APPROVAL_STATE_"))
+			if h.Execution != "failed" || task.State != pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED {
+				h.Execution = strings.ToLower(strings.TrimPrefix(task.State.String(), "TASK_APPROVAL_STATE_"))
+			}
 			h.Approval = "none pending"
 			if task.State == pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING {
 				h.Approval = "pending"

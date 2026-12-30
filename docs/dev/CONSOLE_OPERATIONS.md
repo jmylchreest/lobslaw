@@ -158,3 +158,12 @@ acceptance or human receipt. Delivery remains unknown without evidence.
 The web page shares `ScheduleHistory` for both sources. Recurrence and overlap
 remain with the existing schedulers; no merged scheduler or new event ledger is
 introduced. See aide decision `routine-occurrence-history`.
+
+Hearth schedule jobs carry an occurrence instruction: execute the saved request
+now rather than creating another schedule. Their inbox sender selects the existing
+owner notification outbox on completion. Classified owner-written occurrences
+retain the same private audience and exposure as ordinary Hearth jobs. A failed
+tool receipt leaves the occurrence failed even when the model ends with a reply;
+task-history enrichment preserves that failure. Schedule snapshots derive status
+from the latest kept job and clear the next run of an exhausted one-off. Coming up
+also reads owner-authorised bot routines and omits exhausted Hearth one-offs.
