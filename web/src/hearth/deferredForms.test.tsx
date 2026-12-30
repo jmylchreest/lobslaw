@@ -1,8 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GiveJob, MonitorForm, Schedules, Settings } from "./forms";
+import { GiveJob, MonitorForm } from "./forms";
 import { Report } from "../pages/report/Report";
-import { api } from "../api";
 import { hearthApi } from "./model";
 
 const harness = vi.hoisted(() => ({
@@ -104,14 +103,10 @@ vi.mock("../ui/button", () => ({
     </button>
   ),
 }));
-vi.mock("../lib/chime", () => ({ chime: vi.fn() }));
 vi.mock("./Hearth", () => ({
   botName: () => "Fern",
   Portrait: () => null,
 }));
-vi.mock("../components/Pwa", () => ({ InstallApp: () => null }));
-vi.mock("../components/PushControls", () => ({ PushControls: () => null }));
-vi.mock("./GitHubPanel", () => ({ GitHubPanel: () => null }));
 vi.mock("./ReportReading", () => ({ ReportReading: () => null, readReportSections: () => undefined }));
 
 beforeEach(() => {
@@ -181,16 +176,6 @@ const cases = [
     },
     label: "Save standing brief",
     message: "Monitor saved. The Hearth will check it in the background.",
-  },
-  {
-    name: "preferences",
-    Component: Settings,
-    action: 0,
-    path: "settings",
-    errorIndex: -1,
-    payload: harness.prefs,
-    label: "Save preferences",
-    message: "Preferences saved.",
   },
   {
     name: "artifact follow-up",
@@ -489,96 +474,4 @@ describe("schedule builder", () => {
       harness.prefs = prefs;
     }
   });
-});
-
-it("keeps a failed sample button action from escaping the transition", async () => {
-  const error = new Error("Sample unavailable");
-  harness.mutate.mockRejectedValue(error);
-  const report = vi.spyOn(console, "error").mockImplementation(() => {});
-  renderToStaticMarkup(<Schedules />);
-  harness.buttons.find((button) => button.children === "Simulate a failure")!.onClick!();
-  await expect(Promise.all(harness.tasks)).resolves.toBeDefined();
-  expect(report).toHaveBeenCalledWith(error);
-  expect(harness.message).not.toHaveBeenCalled();
-});
-
-it("keeps a sign-out failure from escaping the transition or reporting success", async () => {
-  harness.demo = false;
-  const error = new Error("Sign-out unavailable");
-  vi.spyOn(api, "logout").mockRejectedValue(error);
-  const report = vi.spyOn(console, "error").mockImplementation(() => {});
-  renderToStaticMarkup(<Settings />);
-  harness.buttons.find((button) => button.children === "Sign out")!.onClick!();
-  await expect(Promise.all(harness.tasks)).resolves.toBeDefined();
-  expect(report).toHaveBeenCalledWith(error);
-  expect(harness.message).not.toHaveBeenCalled();
-});
-
-describe("Settings controls", () => {
-  it.each([
-    ["UTC", "UTC", '<option value="UTC" selected="">UTC</option><option value="Europe/London">Europe/London</option>'],
-    ["Etc/GMT+3", "Etc/GMT+3", '<option value="UTC">UTC</option><option value="Etc/GMT+3" selected="">Etc/GMT+3</option><option value="Europe/London">Europe/London</option>'],
-    // UTC and the saved alias stay selectable after picking another zone.
-    ["Etc/GMT+3", "Europe/London", '<option value="UTC">UTC</option><option value="Etc/GMT+3">Etc/GMT+3</option><option value="Europe/London" selected="">Europe/London</option>'],
-    // A chosen alias stays listed after another zone is saved.
-    ["Europe/London", "Etc/GMT+3", '<option value="UTC">UTC</option><option value="Etc/GMT+3" selected="">Etc/GMT+3</option><option value="Europe/London">Europe/London</option>'],
-  ])("lists UTC, the saved timezone %s and the chosen %s", (saved, chosen, options) => {
-    vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["Europe/London"]);
-    const prefs = harness.prefs;
-    harness.prefs = { ...prefs, timezone: saved };
-    harness.values[0] = { ...prefs, timezone: chosen };
-    try {
-      const html = renderToStaticMarkup(<Settings />);
-      expect(Intl.supportedValuesOf).toHaveBeenCalledWith("timeZone");
-      expect(html).toContain(`<select required="" aria-labelledby="timezone-label" aria-describedby="timezone-description">${options}</select>`);
-    } finally { harness.prefs = prefs; }
-  });
-
-  it("starts an unset time zone at the browser's zone, in its own row outside Quiet hours", () => {
-    vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["America/Chicago", "Europe/London"]);
-    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "America/Chicago" } as Intl.ResolvedDateTimeFormatOptions);
-    const prefs = harness.prefs;
-    harness.prefs = { ...prefs, timezone: "" };
-    try {
-      const html = renderToStaticMarkup(<Settings />);
-      const row = html.match(/<section class="hb-pref-line hb-timezone-line">.*?<\/section>/s)![0];
-      expect(row).toContain('<strong id="timezone-label">Time zone</strong>');
-      expect(row).toContain('<option value="America/Chicago" selected="">America/Chicago</option>');
-      expect(row).not.toContain('<option value=""');
-      expect(html.match(/<div class="hb-form-aside hb-quiet-fields">.*?<\/div>/s)![0]).not.toContain("timezone");
-    } finally { harness.prefs = prefs; }
-  });
-
-  it("keeps a chosen zone in the browser's order, so arrow keys move through the list", () => {
-    vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["Africa/Abidjan", "Africa/Accra", "Europe/London"]);
-    harness.values[0] = { ...harness.prefs, timezone: "Africa/Accra" };
-    expect(renderToStaticMarkup(<Settings />)).toContain('<select required="" aria-labelledby="timezone-label" aria-describedby="timezone-description"><option value="UTC">UTC</option><option value="Africa/Abidjan">Africa/Abidjan</option><option value="Africa/Accra" selected="">Africa/Accra</option><option value="Europe/London">Europe/London</option></select>');
-  });
-
-  it("falls back to a timezone field where the browser can't list timezones", () => {
-    vi.stubGlobal("Intl", { ...Intl, supportedValuesOf: undefined });
-    try {
-      harness.values[0] = { ...harness.prefs, timezone: "Europe/London" };
-      const html = renderToStaticMarkup(<Settings />);
-      expect(html).toContain('<input required="" aria-labelledby="timezone-label" aria-describedby="timezone-description" value="Europe/London"/>');
-      expect(html).not.toContain("<select");
-    } finally { vi.unstubAllGlobals(); }
-  });
-
-  it("hides quiet time fields when off and exposes an explicit switch", () => {
-    harness.values[0] = { ...harness.prefs, quietStart: "", quietEnd: "" };
-    const html = renderToStaticMarkup(<Settings />);
-    expect(html).toContain('aria-labelledby="quiet-hours-label" class="switch" type="button" role="switch" aria-checked="false"');
-    expect(html).not.toContain('type="time"');
-    expect(html).toContain("Delivery and quiet hours");
-    expect(html).not.toContain("hb-badge");
-  });
-});
-
-
-it("explains an empty source-check schedule and names what pausing stops", () => {
-  const html = renderToStaticMarkup(<Schedules/>);
-  expect(html).toContain("No sources to check yet");
-  expect(html).toContain("Pause automatic source checks");
-  expect(html).not.toContain("Next source check · —");
 });

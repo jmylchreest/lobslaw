@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, type GitHubConnectInfo, type GitHubStatus } from "../api";
-import { useAsyncAction } from "../components/ui";
+import { api, ApiError, type GitHubConnectInfo, type GitHubStatus } from "../../api";
+import { useAsyncAction } from "../../components/ui";
+import { moveFocus } from "../../lib/focus";
+import { Button } from "../../ui/button";
+import { Section } from "../../ui/section";
+import { SettingRow } from "../../ui/setting-row";
+import "./github-connection.css";
 
 const pollInterval = 2_000;
 const flowMessages = {
@@ -10,9 +15,9 @@ const flowMessages = {
 };
 
 export function GitHubPanel({ demo }: { demo: boolean }) {
-  if (demo) return <section className="hb-card stack" aria-label="GitHub connection">
-    <h3>GitHub</h3><p>Not connected</p><p>Available in a live workshop</p>
-  </section>;
+  if (demo) return <Section title="Connected to"><section className="hb-github" aria-label="GitHub connection">
+    <SettingRow label="GitHub" hint="Not connected"><p>Available in a live workshop</p></SettingRow>
+  </section></Section>;
   return <GitHubConnection/>;
 }
 
@@ -25,6 +30,8 @@ function GitHubConnection() {
   const [checkError, setCheckError] = useState("");
   const [revision, setRevision] = useState(0);
   const action = useRef<AbortController | null>(null);
+  const connect = useRef<HTMLButtonElement>(null);
+  const pressed = useRef(false);
 
   useEffect(() => () => action.current?.abort(), []);
   useEffect(() => {
@@ -53,6 +60,7 @@ function GitHubConnection() {
 
   function manage(connect: boolean) {
     if (action.current) return;
+    pressed.current = true;
     setError("");
     run(() => updateConnection(connect));
   }
@@ -86,60 +94,44 @@ function GitHubConnection() {
     }
   }
 
+  const linked = !!(status?.connected || status?.pending);
+  // Disconnect and Retry go once they work, taking focus with them.
+  useEffect(() => { if (pressed.current) moveFocus(null, connect.current); }, [linked, checkError]);
+
   if (hidden || (!status && !checkError)) return null;
   const message =
     status?.flow && status.flow in flowMessages ? flowMessages[status.flow as keyof typeof flowMessages] : "";
   return (
-    <section className="hb-card stack" aria-label="GitHub connection" aria-busy={busy}>
-      <h3>GitHub</h3>
-      {status && <p>{status.connected ? `Connected as ${status.login}` : "Not connected"}</p>}
-      <p>Install the GitHub App on your chosen repositories, then connect your account for your Hobs.</p>
-      {status?.pending && (
-        <div role="status">
-          <p>Waiting for GitHub authorisation.</p>
-          {info ? (
-            <p>
-              Open{" "}
-              <a href={info.url} target="_blank" rel="noopener noreferrer">
-                {info.url}
-              </a>{" "}
-              and enter <strong>{info.code}</strong>.
-            </p>
-          ) : (
-            <p>Complete the device flow you already started, or disconnect to cancel it.</p>
-          )}
-        </div>
-      )}
-      {message && <p role="status">{message}</p>}
-      {error && <p role="alert">{error}</p>}
-      {checkError && (
-        <p role="alert">
-          {checkError}{" "}
-          <button
-            type="button"
-            className="hb-text-btn"
-            disabled={busy}
-            onClick={() => setRevision((value) => value + 1)}
-          >
-            Retry status
-          </button>
-        </p>
-      )}
-      <div className="hb-actions">
-        <button
-          type="button"
-          className="hb-btn"
-          disabled={busy || !status || status.pending}
-          onClick={() => manage(true)}
-        >
-          Connect GitHub
-        </button>
-        {(status?.connected || status?.pending) && (
-          <button type="button" className="hb-btn" disabled={busy} onClick={() => manage(false)}>
-            Disconnect
-          </button>
+    <Section title="Connected to"><section className="hb-github" aria-label="GitHub connection" aria-busy={busy}>
+      <SettingRow label="GitHub" hint={status && (status.connected ? `Connected as ${status.login}` : "Not connected")}
+        control={<div className="hb-github-actions">
+          <Button ref={connect} tone={linked ? "" : "primary"} busy={busy || !status || status.pending} onClick={() => manage(true)}>Connect GitHub</Button>
+          {linked && <Button busy={busy} onClick={() => manage(false)}>Disconnect</Button>}
+        </div>}>
+        <p>Install the GitHub App on your chosen repositories, then connect your account for your Hobs.</p>
+        {status?.pending && (
+          <div role="status">
+            <p>Waiting for GitHub authorisation.</p>
+            {info ? (
+              <p>
+                Open{" "}
+                <a href={info.url} target="_blank" rel="noopener noreferrer">
+                  {info.url}
+                </a>{" "}
+                and enter <strong>{info.code}</strong>.
+              </p>
+            ) : (
+              <p>Complete the device flow you already started, or disconnect to cancel it.</p>
+            )}
+          </div>
         )}
-      </div>
-    </section>
+        {message && <p role="status">{message}</p>}
+        {error && <p role="alert">{error}</p>}
+        {checkError && <>
+          <p role="alert">{checkError}</p>
+          <Button busy={busy} onClick={() => { pressed.current = true; setRevision((value) => value + 1); }}>Retry status</Button>
+        </>}
+      </SettingRow>
+    </section></Section>
   );
 }

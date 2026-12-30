@@ -17,7 +17,6 @@ import { TeachOnce } from "./TeachOnce";
 import { botName, clock, hobRole, isActiveJob, isSampleRequest, requestCopy } from "./presentation";
 import { RequestActions } from "./ApprovalDrawer";
 import { HobManage, removeHob, setWorking } from "./HobManage";
-import "./styles/system-settings.css";
 import "../ui/styles/tokens.css";
 import "./workshop.css";
 import "./styles/conversation.css";

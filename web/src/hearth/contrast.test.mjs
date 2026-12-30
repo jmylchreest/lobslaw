@@ -166,7 +166,8 @@ describe("Hob contrast", () => {
         for (const [fg, bg] of [["focus", "moss-light"], ["moss", "moss-light"], ["moss", "card"], ["control", "soft-rule"], ["button", "ground"]]) {
           expect(contrast(hb(fg), hb(bg), values), `${fg} on ${bg}`).toBeGreaterThanOrEqual(3);
         }
-        expect(resolve(declaration(".hb-segmented label:has(:checked)", "box-shadow"), values)).toContain("inset 0 0 0 1px var(--hb-control)");
+        const pills = readFileSync(new URL("../ui/pills/pills.css", import.meta.url), "utf8");
+        expect(pills).toMatch(/\.hb-pill-choice label:has\(:checked\) \{[^}]*box-shadow: inset 0 0 0 1px var\(--hb-control\)/);
       });
       it("keeps Team chips readable", () => {
         for (const selector of [".hb-team-chip", ".hb-team-chip.asks", ".hb-team-chip.working", ".hb-team-tag", ".hb-team-tag.delivered", ".hb-team-tag.asks", ".hb-team-time"]) {

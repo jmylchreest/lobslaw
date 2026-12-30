@@ -1,10 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, type SettingRow } from "../api";
-import { applyChange, FileRow, LiveRow } from "./SystemSettings";
+import { ApiError, type SettingRow } from "../../api";
+import { applyChange } from "./change";
+import { FileSetting } from "./FileSetting";
+import { LimitSetting } from "./LimitSetting";
 
 const api = vi.hoisted(() => ({ setSetting: vi.fn(), clearSetting: vi.fn() }));
-vi.mock("../api", async (original) => ({ ...(await original<typeof import("../api")>()), api }));
+vi.mock("../../api", async (original) => ({ ...(await original<typeof import("../../api")>()), api }));
 
 const tools: SettingRow = { key: "compute.limits.max_tool_calls_per_turn", tier: 1, kind: "int", set: true, value: 25, source: "file", min: 1, max: 500, default: 30, file_value: 25, zero_means: "unlimited", can_write: true };
 const stored: SettingRow = { ...tools, source: "stored", value: 40, updated_by: "user:james", updated_at: "2026-12-17T10:05:00Z" };
@@ -13,38 +15,38 @@ const form = (entries: Record<string, string>) => Object.entries(entries).reduce
 
 beforeEach(() => vi.resetAllMocks());
 
-describe("live row", () => {
-  it("offers a bounded number input and Save to a writer", () => {
-    const html = renderToStaticMarkup(<LiveRow row={tools} revision={4} onChanged={noop} />);
-    expect(html).toContain("Tool calls per turn");
+describe("a limit", () => {
+  it("offers a writer a bounded number and slider, and Save only after a change", () => {
+    const html = renderToStaticMarkup(<LimitSetting row={tools} revision={4} onChanged={noop} />);
+    expect(html).toContain("Tool calls in one turn");
+    expect(html).toContain('type="range"');
     expect(html).toContain('min="1"');
     expect(html).toContain('max="500"');
     expect(html).toContain("From config.toml");
-    expect(html).toContain(">Save<");
+    expect(html).not.toContain(">Save<");
     expect(html).not.toContain("Use file value");
   });
 
   it("shows who changed a stored value and offers a reset", () => {
-    const html = renderToStaticMarkup(<LiveRow row={stored} revision={4} onChanged={noop} />);
-    expect(html).toContain("Changed in Hob");
+    const html = renderToStaticMarkup(<LimitSetting row={stored} revision={4} onChanged={noop} />);
     expect(html).toContain("Changed by user:james on 17 Dec 2026");
     expect(html).toContain("config.toml has 25.");
     expect(html).toContain("Use file value");
   });
 
   it("is read only for a caller who cannot write", () => {
-    const html = renderToStaticMarkup(<LiveRow row={{ ...stored, can_write: false }} revision={4} onChanged={noop} />);
+    const html = renderToStaticMarkup(<LimitSetting row={{ ...stored, can_write: false }} revision={4} onChanged={noop} />);
     expect(html).toContain("<strong>40</strong>");
     expect(html).not.toContain("<input");
     expect(html).not.toContain("<button");
   });
 
   it("says Unlimited, never 0, for a zero tool-call cap", () => {
-    const html = renderToStaticMarkup(<LiveRow row={{ ...tools, value: 0, file_value: 0 }} revision={4} onChanged={noop} />);
-    expect(html).toContain("<strong>Unlimited</strong>");
-    expect(html).toContain("(no cap)");
+    const html = renderToStaticMarkup(<LimitSetting row={{ ...tools, value: 0, file_value: 0 }} revision={4} onChanged={noop} />);
+    expect(html).toContain("No cap now.");
+    expect(html).toContain('aria-valuetext="Unlimited"');
     expect(html).toContain("config.toml has Unlimited.");
-    expect(html).not.toContain("<strong>0</strong>");
+    expect(html).not.toContain('value="0"');
     expect(html).toContain('placeholder="Unlimited"');
   });
 });
@@ -111,24 +113,24 @@ describe("applyChange", () => {
   });
 });
 
-describe("file rows", () => {
+describe("a file setting", () => {
   const row: SettingRow = { key: "gateway.http.port", tier: 3, kind: "int", set: true, source: "file", value: 8080, toml: "[gateway.http]\nport = 8080" };
 
   it("gives a writer the TOML line and a copy button", () => {
-    const html = renderToStaticMarkup(<ul><FileRow row={row} writer /></ul>);
+    const html = renderToStaticMarkup(<ul><FileSetting row={row} writer /></ul>);
     expect(html).toContain("[gateway.http]\nport = 8080");
     expect(html).toContain("Copy TOML for gateway.http.port");
   });
 
   it("gives a reader only whether it is set", () => {
-    const html = renderToStaticMarkup(<ul><FileRow row={{ ...row, value: undefined, toml: undefined }} writer={false} /></ul>);
+    const html = renderToStaticMarkup(<ul><FileSetting row={{ ...row, value: undefined, toml: undefined }} writer={false} /></ul>);
     expect(html).toContain("Set");
     expect(html).not.toContain("8080");
     expect(html).not.toContain("Copy");
   });
 
   it("shows a secret as hidden", () => {
-    const html = renderToStaticMarkup(<ul><FileRow row={{ ...row, key: "gateway.telegram.token", secret: true, value: undefined, toml: undefined }} writer /></ul>);
+    const html = renderToStaticMarkup(<ul><FileSetting row={{ ...row, key: "gateway.telegram.token", secret: true, value: undefined, toml: undefined }} writer /></ul>);
     expect(html).toContain("Hidden");
   });
 });

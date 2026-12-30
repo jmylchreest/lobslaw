@@ -4,7 +4,7 @@ import { api, type Bot, type InboxItem, type TaskApproval } from "../api";
 import { NewBot } from "./NewBot";
 import { Approval } from "./BotRoom";
 import { TaskCard } from "./TaskApprovals";
-import { GitHubPanel } from "../hearth/GitHubPanel";
+import { GitHubPanel } from "../features/github-connection";
 import { LiveJobCard } from "../hearth/LiveJobCard";
 
 const state = vi.hoisted(() => ({

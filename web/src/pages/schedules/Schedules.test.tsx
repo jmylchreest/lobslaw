@@ -1,0 +1,79 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { RoutineHistory, Snapshot } from "../../hearth/model";
+import { Schedules } from "./Schedules";
+
+const fixture = vi.hoisted(() => ({ histories: [] as RoutineHistory[], state: {} as object }));
+vi.mock("react", async original => {
+  const react = await original<typeof import("react")>();
+  return { ...react, useState: (initial: unknown) => [Array.isArray(initial) ? fixture.histories : initial, vi.fn()] };
+});
+vi.mock("../../frame/DeskProvider", () => ({
+  useDesk: () => ({ state: fixture.state, bots: [], team: { id: "ours" }, mutate: vi.fn(), setMessage: vi.fn() }),
+}));
+
+const base = { prefs: { timezone: "UTC" }, schedules: [], monitors: [], jobs: [], last: "2026-12-26T09:00:00Z" };
+const schedule = { id: "s", title: "Morning brief", outcome: "", bot: "fern", team: "ours", context: "", formats: [], cadence: "daily", time: "09:00", timezone: "UTC", paused: false, next: "2026-12-27T09:00:00Z" };
+const monitor = { id: "m", name: "Status page", bot: "fern", team: "ours", interval: 15, paused: false, next: "2026-12-26T09:15:00Z", last: "", status: "", url: "https://example.test", field: "status", match: "", fixUrl: "" };
+
+function render(state: object = {}, histories: RoutineHistory[] = []) {
+  fixture.state = { ...base, ...state } as unknown as Snapshot;
+  fixture.histories = histories;
+  return renderToStaticMarkup(<MemoryRouter><Schedules /></MemoryRouter>);
+}
+
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-26T10:00:00Z")); });
+afterEach(() => vi.useRealTimers());
+
+it("lists owner-authorised bot routines, their next run and their history", () => {
+  const html = render({}, [{ id: "routine", source: "bot", owner: "user:alice", bot: "worker", title: "Morning brief", timezone: "Europe/London", schedule: "0 9 * * *", nextRun: "2026-12-27T09:00:00Z", paused: false,
+    history: [
+      { at: "2026-12-26T09:00:00Z", outcome: "queued", task: "task", inbox: "item", approval: "pending", execution: "waiting", delivery: "unknown" },
+      { at: "2026-12-25T09:00:00Z", outcome: "skipped: previous occurrence is still active", delivery: "unknown" },
+      { at: "2026-12-24T09:00:00Z", outcome: "dispatch failed", delivery: "unknown" },
+    ],
+  }]);
+  for (const words of ["Bot routines", "Daily at 09:00", "Europe/London", "user:alice", "Next run", "Run history", "Approval: pending", "Execution: waiting", "Delivery: unknown", "Inbox item item", "dispatch failed"]) expect(html).toContain(words);
+  expect(html).toContain('href="/approvals/task"');
+  expect(html).not.toContain("No upcoming runs");
+  expect(html.indexOf("queued")).toBeLessThan(html.indexOf("skipped"));
+  // Only the one run that is known goes on the week.
+  expect(html.match(/<li[^>]*><strong>09:00<\/strong>/g)).toHaveLength(1);
+});
+
+it("offers examples and says nothing is coming when there are no schedules", () => {
+  const html = render();
+  expect(html).toContain("Start with an example");
+  expect(html).toContain('aria-label="Use Morning brief"');
+  expect(html).toContain("No upcoming runs");
+  expect(html).toContain("No sources to check yet");
+  expect(html).toContain("Pause all watches");
+  expect(html).not.toContain("Watches are paused.");
+});
+
+it("shows the banner while watches are paused", () => {
+  const html = render({ prefs: { timezone: "UTC", checksPaused: true } });
+  expect(html).toContain("Watches are paused.");
+  expect(html).toContain("Start watching again");
+  expect(html).not.toContain("Pause all watches");
+});
+
+it("shows only this team's schedules and watches", () => {
+  const html = render({ schedules: [schedule, { ...schedule, id: "x", team: "theirs", title: "Their brief" }], monitors: [{ ...monitor, team: "theirs" }] });
+  expect(html).toContain('role="switch" aria-checked="true"');
+  expect(html).not.toContain("Their brief");
+  expect(html).toContain("Nothing being watched yet.");
+});
+
+it("has no switch for a finished one-off", () => {
+  const html = render({ schedules: [{ ...schedule, cadence: "once", date: "2026-12-20", completed: "2026-12-20T09:00:00Z" }] });
+  expect(html).toContain("Finished");
+  expect(html).not.toContain('role="switch"');
+  expect(html).toContain("Run now");
+});
+
+it("says how quiet hours stand", () => {
+  expect(render({ prefs: { timezone: "UTC", quietStart: "22:00", quietEnd: "07:00" } })).toContain("Quiet from 22:00 to 07:00");
+  expect(render()).toContain("No quiet hours");
+});

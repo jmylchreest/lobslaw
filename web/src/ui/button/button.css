@@ -1,2 +1,4 @@
 .hb .hb-btn.icon-only { flex: none; width: 44px; padding: 0; }
 @media (forced-colors: active) { .hb .hb-btn.primary { border: 3px solid; } }
+.hb .hb-btn[aria-disabled="true"] { color: var(--hb-muted); cursor: not-allowed; }
+.hb .hb-btn.primary[aria-disabled="true"] { color: var(--primary-ink); opacity: .7; }
