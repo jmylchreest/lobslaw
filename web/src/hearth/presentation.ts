@@ -1,4 +1,4 @@
-import type { Bot, InboxItem, TaskApproval } from "../api";
+import type { Bot, InboxItem, ReportReference, TaskApproval } from "../api";
 import { sourceSubject } from "../sourceBlocks";
 import { date, type Artifact, type Delivery, type Job, type Snapshot } from "./model";
 
@@ -268,6 +268,12 @@ function noteFile(delivery: Delivery, { search, format }: FileQuery) {
   };
   const match = (!format || format === "note") && [delivery.title, delivery.text].some(t => t.toLowerCase().includes(search));
   return { item, match };
+}
+
+/** The report a hob can be asked about, if its team still has that version. */
+export function reportVersion(state: Pick<Snapshot, "artifacts">, team: string | undefined, bot: string, about: ReportReference) {
+  const artifact = state.artifacts?.find(a => a.id === about.id && a.bot === bot && (!team || a.team === team));
+  return artifact?.versions.some(v => v.number === about.version) ? artifact : undefined;
 }
 
 /** Saved files and notes for a team, filtered and split by day. */

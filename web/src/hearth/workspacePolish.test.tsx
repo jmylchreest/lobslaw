@@ -16,7 +16,7 @@ vi.mock("react", async original => ({
     return [index in harness.values ? harness.values[index] : typeof initial === "function" ? initial() : initial, vi.fn()];
   },
 }));
-vi.mock("../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }) }));
+vi.mock("../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }), useChatAsks: () => ({}), useChatReports: () => ({ reports: {}, attach: () => {} }) }));
 vi.mock(import("../routes/BotRoom"), async importOriginal => ({ ...await importOriginal(), BotRoom: () => null }));
 vi.mock("../routes/TaskApprovals", () => ({ TaskApprovals: () => null }));
 vi.mock("./forms", async importOriginal => ({ ...await importOriginal(), GiveJob: () => null, Settings: () => null, MonitorForm: () => null }));

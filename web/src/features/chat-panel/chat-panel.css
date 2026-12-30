@@ -1,0 +1,69 @@
+.hb-layout.with-chat { grid-template-columns: 380px minmax(0, 1fr); }
+.hb-chat-panel {
+  position: sticky; top: var(--hb-gap); align-self: start; display: flex; flex-direction: column; min-width: 0; height: calc(100dvh - var(--hb-chrome));
+  overflow: hidden; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card);
+}
+.hb-chat-panel-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 18px; padding: 16px 0 14px; border-bottom: 1px solid var(--hb-rule); }
+.hb-chat-panel-head > .hb-portrait { flex: none; }
+.hb-chat-panel-name { flex: 1 1 80px; min-width: 0; }
+.hb .hb-chat-panel-name h2 { margin: 0; overflow: hidden; color: var(--hb-ink); font: 600 var(--hb-text-title)/1.3 var(--hb-sans); letter-spacing: normal; text-overflow: ellipsis; white-space: nowrap; }
+.hb .hb-chat-panel-name p { display: -webkit-box; margin: 0; overflow: hidden; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* Two rows of three, then it scrolls. The padding keeps focus rings whole. */
+.hb-chat-panel-hobs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; box-sizing: border-box; max-width: 132px; max-height: 80px; margin: -4px; padding: 4px; overflow-y: auto; scrollbar-width: thin; }
+.hb-chat-panel-hobs button { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--hb-radius-pill); background: transparent; }
+.hb-chat-panel-hobs button::before { content: ""; position: absolute; inset: -4px; }
+.hb-chat-panel-tools { display: flex; flex: none; margin-right: -6px; }
+.hb .hb-chat-panel-tools .hb-btn.icon-only { width: 36px; min-height: 36px; padding: 0; }
+.hb .hb-chat-panel-note { flex: none; margin: 0; padding: 8px 18px 4px; color: var(--hb-muted); font-size: var(--hb-text-small); }
+
+/* The room fills what the heading leaves. */
+.hb-chat-panel > .hb-room { display: flex; flex: 1; flex-direction: column; min-height: 0; height: auto; }
+.hb-chat-panel > :is(.wrap, .spinner, .loading) { margin: 18px; }
+.hb-chat-panel .hb-room .thread { flex: 1; min-height: 0; padding: 8px 18px; overflow-x: hidden; overflow-y: auto; }
+.hb-chat-panel .hb-room .msg { gap: 8px; padding: 4px 0; }
+.hb-chat-panel .hb-room .opening { padding: 24px 0 12px; }
+
+/* Bubbles show speech; names and faces stay for screen readers. */
+.hb-chat-panel .msg:not(.hb-request, .hb-posted-message) > :is(.hb-portrait, .hb-you),
+.hb-chat-panel .msg:not(.hb-request, .hb-posted-message) .from { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hb-chat-panel .msg { position: relative; }
+.hb-chat-panel .hb-room .msg:not(.hb-request, .hb-posted-message) .txt {
+  width: fit-content; max-width: min(100%, 320px); margin: 0; padding: 11px 16px; overflow-wrap: anywhere; border: 1px solid transparent;
+  border-radius: var(--hb-radius-lg); background: var(--hb-deep);
+}
+/* Tables and code need the whole width. */
+.hb-chat-panel .hb-room .msg:not(.me) .txt:has(table, pre) { width: auto; max-width: 100%; }
+.hb-chat-panel .txt :is(table, pre) { display: block; max-width: 100%; overflow-x: auto; overflow-wrap: normal; }
+.hb-chat-panel .hb-room .msg.me .grow { display: flex; flex-direction: column; align-items: flex-end; }
+.hb-chat-panel .hb-room .msg.me .txt { background: var(--hb-moss); color: var(--hb-card); }
+.hb-chat-panel .msg.me .txt :is(a, b, small, span) { color: inherit; }
+.hb-chat-panel :is(.hb-chat-handoff, .hb-live-job, .hb-schedule-receipt) { width: 100%; margin-left: 0; }
+.hb-chat-panel .msg.hb-posted-message > .grow { min-width: 0; }
+.hb-chat-panel .hb-room .hb-files a { box-sizing: border-box; width: 100%; min-width: 0; gap: 8px; }
+.hb-chat-panel .hb-room .hb-files small { display: none; }
+
+.hb-chat-panel .hb-room .composer { padding: 8px 14px 14px; }
+.hb-chat-panel .hb-room .composer-in.docked .ta { padding: 12px 16px 4px; }
+.hb-chat-panel .hb-room .composer-tools .composer-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hb-chat-panel .composer-tools .composer-send, .hb-chat-panel .composer-tools .composer-stop { margin-left: auto; }
+.hb-chat-panel .queue-line, .hb-chat-panel .chat-reconnecting { padding-inline: 18px; }
+
+/* The header button, drawn as its own pill. */
+.hb .hb-chat-open {
+  position: relative; display: flex; align-items: center; gap: 10px; min-height: 54px; margin-right: 12px; padding: 0 18px 0 6px; border: 0; border-radius: var(--hb-radius-pill);
+  background: var(--hb-card); box-shadow: var(--hb-shadow-bar); color: var(--hb-ink); font: 600 var(--hb-text-control)/1 var(--hb-sans); text-decoration: none;
+}
+.hb .hb-chat-open:hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
+.hb-header.with-chat { grid-template-columns: auto auto auto minmax(var(--hb-gap), 1fr) auto; }
+.hb-header.with-chat::before { grid-area: 1 / 2 / 2 / 4; }
+.hb-header.with-chat > .hb-chat-open { grid-column: 1; }
+.hb-header.with-chat > .hb-brand { grid-column: 2; }
+.hb-header.with-chat > .hb-tabs { grid-column: 3; }
+.hb-header.with-chat > .hb-header-end { grid-column: 5; }
+@media (max-width: 1100px) {
+  .hb .hb-chat-open { width: 54px; margin-right: 8px; padding: 0; justify-content: center; }
+  .hb .hb-chat-open > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (forced-colors: active) {
+  .hb-chat-panel, .hb .hb-chat-open, .hb-chat-panel .hb-room .msg .txt { border: 1px solid CanvasText; }
+}

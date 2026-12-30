@@ -1,31 +1,26 @@
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { use, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Markdown } from "../components/Markdown";
 import { useChatSessions } from "../components/ChatSessions";
-import { BotRoom } from "../routes/BotRoom";
-import { useLoad } from "../components/ui";
-import { startersFor } from "./hobStarters";
 import { AppFrame } from "../frame/AppFrame";
 import { DeskProvider, useDesk } from "../frame/DeskProvider";
 import type { Page } from "../frame/page";
 import { pulseStatus } from "../frame/pulseStatus";
 import { GatePage } from "../templates/gate-page";
 import { Button } from "../ui/button";
-import { date, fileHref, labels, reportChatPath, type Artifact, type Delivery } from "./model";
+import { date, labels, reportChatPath, type Artifact, type Delivery } from "./model";
 import { Icon } from "./Icon";
 import { ReportReading, readReportSections } from "./ReportReading";
-import { HobPortrait, renderHearthPortrait } from "./HobPortrait";
-import { ScheduleReceiptCard, useScheduleReceipts } from "./ScheduleReceiptCard";
-import type { ConversationPresentation } from "../routes/BotRoom";
+import { HobPortrait } from "./HobPortrait";
+import { HobChat } from "./HobChat";
+import { PutBackButton } from "../features/chat-panel";
+import { Beside } from "../frame/beside";
 import { CatchUpButton, TodayPanel, TodaySheet, useTodayColumn } from "./TodayPanel";
 import { TeachOnce } from "./TeachOnce";
-import { botName, clock, deliveryKind, deliveryTag, deliveryUpdate, fileKilobytes, groupDeliveries, hobRole, isActiveJob, isSampleRequest, listTime, approveVersion, needsYouLabel, plainText, requestCopy } from "./presentation";
-import { PendingRequestCard, RequestActions } from "./ApprovalDrawer";
+import { botName, clock, hobRole, deliveryKind, deliveryTag, deliveryUpdate, fileKilobytes, groupDeliveries, isActiveJob, isSampleRequest, listTime, approveVersion, needsYouLabel, plainText, requestCopy } from "./presentation";
+import { RequestActions } from "./ApprovalDrawer";
 import { HobManage, removeHob, setWorking } from "./HobManage";
-import { serverNow } from "./progress";
-import { personName } from "./WorkspaceIdentity";
-import { threadLabel } from "./jobThreads";
 import "./styles/system-settings.css";
 import "../ui/styles/tokens.css";
 import "./workshop.css";
@@ -70,13 +65,15 @@ export function LegacyAssignment(){
 }
 
 export function Conversation(){
-  const {botId}=useParams();const {state,bots,coordinator,team,user,inbox,taskRecords,work,debug,showDailyBrief,threads,newJob,topActions,reloadTeam}=useDesk();
+  const {botId}=useParams();const {state,bots,coordinator,team,user,inbox,taskRecords,work,showDailyBrief,topActions}=useDesk();
   const ready=!!user;
   const {sessions}=useChatSessions();
-  const [params,setParams]=useSearchParams();
+  const [,setParams]=useSearchParams();
+  const location=useLocation();const beside=use(Beside);
+  // Set when this page was opened from the panel.
+  const from=(location.state as {panelFrom?:string}|null)?.panelFrom;
   const id=botId||coordinator?.id;
   const bot=bots.find(b=>b.id===id);
-  const {receipts,stale,reload}=useScheduleReceipts(bot?.id,user,!!(id&&sessions[id]?.busy));
   const wide=useTodayColumn();
   const [sheet,setSheet]=useState(false);
   const [refresh,setRefresh]=useState(0);
@@ -85,61 +82,24 @@ export function Conversation(){
   const column=main&&ready&&showDailyBrief&&wide;
   // The sheet only stands in for the column, so it goes when the column fits.
   useEffect(()=>{if(column)setSheet(false)},[column]);
-  // A real lead offers first tasks it can carry out; the sample has its own example.
-  const serverTools=useLoad(()=>main&&!state.demo?api.tools():Promise.resolve([]),[main,state.demo]).data;
   if(!bot)return <div className="hb-page"><h1>{ready?botId?"Conversation unavailable":"Meet your first hob":"Opening the conversation…"}</h1>{ready&&<Link className="hb-btn primary" to={botId?"/":"/bots/new"}>{botId?"Back to main chat":"Add a hob"}</Link>}</div>;
-  const attached=state.artifacts?.find(a=>a.id===params.get("report")&&a.bot===bot.id&&(!team||a.team===team.id));
-  const attachedVersion=attached?.versions.find(v=>v.number===Number(params.get("version")));
-  const detach=()=>setParams(current=>{const next=new URLSearchParams(current);next.delete("report");next.delete("version");return next},{replace:true});
-  const report=attached&&attachedVersion?{
-    reference:{id:attached.id,version:attachedVersion.number},
-    label:<div className="hb-chat-report"><Icon name="files" size={17}/><div><small>Asking about</small><Link to={`/artifacts/${encodeURIComponent(attached.id)}?version=${attachedVersion.number}`}>{attached.title}</Link><span> · v{attachedVersion.number}</span></div><button type="button" className="hb-icon-btn" onClick={detach} aria-label="Remove report context" title="Remove report context">×</button></div>,
-  }:undefined;
-  const publications:ConversationPresentation["publications"]=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
-    const artifact=state.artifacts?.find(a=>a.id===d.artifact),version=artifact?.versions.find(v=>v.number===d.version);
-    const text=d.text||version?.text;
-    return {id:d.id,at:Date.parse(d.date),node:<div className="msg hb-posted-message"><Portrait bot={d.bot} size={32}/><div className="grow"><div className="from">{botName(bots,d.bot)}<time dateTime={d.date}>{clock(Date.parse(d.date))}</time></div>{d.kind!=="reminder"&&<strong>{d.title}</strong>}{text&&(version?<ReportReading text={text} demo={state.demo}/>:<Markdown>{text}</Markdown>)}{artifact&&version&&<Files artifact={artifact} version={version.number}/>}</div></div>};
-  });
-  for(const receipt of receipts){
-    publications.push({id:`schedule-${receipt.id}`,turn:receipt.turn_id,at:Date.parse(receipt.created_at),
-      node:<ScheduleReceiptCard receipt={receipt} bot={bot.id} timezone={state.prefs.timezone} stale={stale} reload={reload}/>});
-  }
-  const liveReports=(state.deliveries||[]).flatMap(d=>{
-    if(d.bot!==bot.id||!d.turn||!d.artifact||!d.version||(team&&d.team!==team.id))return [];
-    const artifact=state.artifacts?.find(a=>a.id===d.artifact&&a.bot===bot.id&&a.team===d.team);
-    return artifact?.versions.some(v=>v.number===d.version)?[{id:d.id,turn:d.turn,title:artifact.title,to:`/artifacts/${encodeURIComponent(artifact.id)}?version=${d.version}`}]:[];
-  });
+  const detach=()=>setParams(current=>{const next=new URLSearchParams(current);next.delete("report");next.delete("version");return next},{replace:true,state:location.state});
   const prompts=bots.flatMap(({id})=>sessions[id]?.ask ? [{...sessions[id].ask,bot:id}] : []);
-  // The hob that is waiting shows what it waits on, in its own conversation.
-  const name=bot.display_name||bot.id;
-  const pending=[
-    ...inbox.waiting.filter(j=>j.bot===bot.id).map(j=>{const thread=threads.find(t=>t.id===j.id),label=thread&&threadLabel(thread);return <PendingRequestCard key={`job:${j.id}`} bot={bot.id} name={name} job={j} approval={taskRecords.find(t=>t.id===j.task)} demo={state.demo} at={Date.parse(j.created)} context={label?`asks permission in ${label}`:undefined}/>}),
-    ...inbox.otherApprovals.filter(a=>a.actor===`bot:${bot.id}`).map(a=><PendingRequestCard key={`task:${a.id}`} bot={bot.id} name={name} approval={a} at={Date.parse(a.createdAt||"")||Date.now()}/>),
-  ];
   const catchUp=()=>setRefresh(value=>value+1);
   const today=(headingId?:string,onRefresh?:()=>void)=><TodayPanel key={JSON.stringify([user,team?.id])} state={state} bots={bots} team={team?.id} approvals={taskRecords} activity={work} prompts={prompts}
     lead={bot.id} refresh={refresh} onRefresh={onRefresh} headingId={headingId}/>;
   // The Today panel carries the decisions while it shows, so the header pill steps aside.
   const decisions=!column&&inbox.needsYou>0?<Link className="hb-decision-pill" to="/inbox?filter=needs">{inbox.needsYou} {inbox.needsYou===1?"decision":"decisions"} waiting</Link>:undefined;
   const closeSheet=()=>{setSheet(false);todayButton.current?.focus()};
-  return <div className={`hb-conversation${column?" with-today":""}`}><BotRoom key={JSON.stringify([user,team?.id,bot.id])} conversationId={bot.id} onChanged={()=>void reloadTeam()} presentation={{main,onNewJob:text=>newJob({bot:main?"":bot.id,...(text&&{text})}),role:hobRole(bot),demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
-    taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports,progress:state.progress,now:serverNow(state)},pending:pending.length?pending:undefined,
-    suggestions:main&&state.chatExample?[{label:"Try an example",text:state.chatExample}]
-      :main&&!state.demo&&serverTools?startersFor(bot.tools,serverTools.map(t=>t.name)).slice(0,3).map(s=>({label:s.start,text:s.first,firstOnly:true})):undefined,you:personName(user),
-    actionsSlot:topActions,
-    headerActions:<>{decisions}{main&&(column?<CatchUpButton onClick={catchUp}/>
-      :<button ref={todayButton} type="button" className="hb-btn hb-head-btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={()=>setSheet(true)}>Today</button>)}</>,
-  }}/>
+  return <div className={`hb-conversation${column?" with-today":""}`}><HobChat bot={bot} onDetach={detach} actionsSlot={topActions}
+    headerActions={<>{decisions}{main&&(column?<CatchUpButton onClick={catchUp}/>
+      :<button ref={todayButton} type="button" className="hb-btn hb-head-btn" aria-haspopup="dialog" aria-expanded={sheet} onClick={()=>setSheet(true)}>Today</button>)}
+      {beside&&from&&<PutBackButton onClick={()=>beside.putBack(from,bot.id)}/>}</>}/>
   {column&&today()}
   {sheet&&!column&&<TodaySheet onClose={closeSheet}>{headingId=>today(headingId,catchUp)}</TodaySheet>}
   </div>;
 }
 
-export function Files({artifact,version}:{artifact:Artifact;version:number}){
-  const files=artifact.versions.find(v=>v.number===version)?.files||[];
-  if(!files.length)return null;
-  return <section className="hb-files"><h3>Attached files</h3>{files.map(f=><a key={f.format} href={fileHref(artifact.id,version,f.format)} download={f.name}><span className="hb-file-tag">{f.format.toUpperCase()}</span><span><b>{f.name}</b><small>{fileKilobytes(f.size)} KB</small></span><strong>Download <Icon name="download" size={15}/></strong></a>)}</section>;
-}
 /** Download chips for a version's files: the type as a tag, then the file name. */
 function FileChips({artifact,version}:{artifact:Artifact;version:number}){
   const files=artifact.versions.find(v=>v.number===version)?.files||[];

@@ -14,12 +14,14 @@ import { botName } from "../hearth/presentation";
 import { usePhoneLayout, WorkspaceHeader } from "../hearth/WorkspaceHeader";
 import { AccountMenu, HomeWordmark, WorkspaceIdentity } from "../hearth/WorkspaceIdentity";
 import { Button } from "../ui/button";
+import { Beside } from "./beside";
 import { useFrameDesk } from "./DeskProvider";
 import { Opening, Unreachable } from "./gates";
 import { HobList } from "./HobList";
 import { Menu } from "./Menu";
 import { matchPage, type Page } from "./page";
 import { Stage } from "./Stage";
+import { useChatBeside } from "./useChatBeside";
 
 const applePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -52,6 +54,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
   const place = threadId ? threads.find(t => t.id === threadId)?.title : botId && botName(bots, botId);
   const title = pageTitle(page?.title, summary.needsYou, place);
   const phone = usePhoneLayout();
+  const aside = useChatBeside(page, match?.params ?? {});
   const docking = onBoard && !phone;
   useEffect(() => {
     if (!docking) return;
@@ -78,7 +81,8 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
           <PhoneChips bots={bots} coordinator={coordinator} state={state} approvals={teamApprovals} work={work} inbox={summary} threads={threads}
             currentBot={home ? coordinator?.id : chatBot} currentThread={threadId} />
         </WorkspaceHeader> : (
-          <header className="hb-header">
+          <header className={`hb-header${aside.button ? " with-chat" : ""}`}>
+            {aside.button}
             <div className="hb-brand">
               <HomeWordmark />
               <WorkspaceIdentity groups={groups} team={team} onGroupChange={setGroup}/>
@@ -95,23 +99,26 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
             </div>
           </header>
         )}
-        <div className={`hb-layout${wide ? " wide" : ""}`}>
+        <MascotPortrait value={renderHearthPortrait}>
+        <Beside value={aside.beside}>
+        <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)} quietSample={state.demo && !state.chatStarted}
+          threadPath={id => id === aside.shown ? location.pathname : id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>
+        <div className={`hb-layout${aside.panel ? " with-chat" : wide ? " wide" : ""}`}>
           {!phone && !wide && <HobList current={chatBot} home={home} thread={threadId} onSchedules={onSchedules} />}
+          {aside.panel}
           <main id="hearth-main" tabIndex={-1}>
             {error && <div className="hb-notice" role="alert">Latest status unavailable. {error} <Button onClick={retry}>Retry</Button></div>}
             {/* Only phones show this. Elsewhere it is under the hob list. */}
             {state.prefs.checksPaused && !onSchedules && <p className="hb-notice hb-paused-note">Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
             {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
-            <MascotPortrait value={renderHearthPortrait}>
-              <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)} quietSample={state.demo && !state.chatStarted}
-                threadPath={id => id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>
-                {phone && chat && <NeedsYouBanner />}
-                {routes}
-                {jobDraft && <NewJob initial={jobDraft} attempts={jobAttempts} onDraft={keepJob} onClose={closeJob} />}
-              </ApprovalDrawerProvider>
-            </MascotPortrait>
+            {phone && chat && <NeedsYouBanner />}
+            {routes}
+            {jobDraft && <NewJob initial={jobDraft} attempts={jobAttempts} onDraft={keepJob} onClose={closeJob} />}
           </main>
         </div>
+        </ApprovalDrawerProvider>
+        </Beside>
+        </MascotPortrait>
         {phone && sectionNav}
         <CommandBar pages={pages} open={commandOpen} onClose={() => setCommandOpen(false)} bots={bots} coordinator={coordinator} demo={state.demo} onNewJob={newJob} />
       </Stage>

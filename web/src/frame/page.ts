@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { matchRoutes, type Location, type RouteObject } from "react-router-dom";
+import { matchRoutes, type Location, type Params, type RouteObject } from "react-router-dom";
 import type { IconName } from "../hearth/Icon";
+import type { Desk } from "./DeskProvider";
 
 export interface Page {
   path: string;
@@ -21,6 +22,8 @@ export interface Page {
   layout?: "chat" | "jobs";
   /** Hides the header on phones. */
   detail?: true;
+  /** Shows chat beside the page, with this hob or the lead. */
+  chat?: (params: Readonly<Params>, desk: Desk) => string | undefined;
   /** No menu or header. */
   bare?: true;
 }

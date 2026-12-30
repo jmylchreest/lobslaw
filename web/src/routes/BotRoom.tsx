@@ -13,6 +13,7 @@ import { botVars } from "../theme";
 import { CheckIcon, Chevron, Collapse, Disclosure, StateText, StatusMark, useFeedback, useNewItems } from "../components/Motion";
 import { CONTINUE_INTERRUPTED, useBotChat, type ChatMessage } from "../components/ChatSessions";
 import { Composer } from "../components/Composer";
+import { toComposer } from "../features/chat-panel";
 import { TranscriptText } from "../components/SourceContent";
 import { MessageFiles } from "../components/Uploads";
 import { legacyChatFiles, type MessageFile } from "../uploads";
@@ -24,6 +25,7 @@ import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../hearth/liv
 import type { Progress } from "../hearth/model";
 import { jobCommand } from "../hearth/newJobDraft";
 import { clock } from "../hearth/presentation";
+import { placeAt, placedLine, type Place } from "../lib/place";
 
 /** One bot, one room.
  *
@@ -49,8 +51,19 @@ type Entry =
   | { kind: "posted"; id: string; at: number; node: ReactNode };
 
 type RoomPortrait = (id: string, size: number, state?: "working" | "waiting") => ReactNode;
+/** Where a reader had scrolled to in each conversation. */
+const places = new Map<string, Place>();
+const lines = (pane: Element) => [...pane.querySelectorAll(".thread-in :is(.msg, p, li, pre, tr, h1, h2, h3, h4)")].map(el => {
+  const { messageId, workId, jobId, request } = el.closest<HTMLElement>("[data-message-id], [data-work-id], [data-job-id], [data-request]")?.dataset ?? {};
+  return { el, entry: messageId ?? workId ?? jobId ?? request, text: el.textContent };
+});
+
 export interface ConversationPresentation {
+  /** Names the conversation, so the panel and the full page share a scroll position. */
+  place?: string;
   portrait: RoomPortrait;
+  /** Beside a page: the panel has its own heading, without settings. */
+  panel?: boolean;
   publications: { id: string; at: number; node: ReactNode; turn?: string }[];
   role?: string;
   example?: string;
@@ -163,10 +176,15 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   const arrivals = useNewItems(work, botId);
   const threadPane = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const place = presentation?.place;
+  const kept = useRef(place ? places.get(place) : undefined);
   const lastScrollTop = useRef(0);
   const focusedWork = useRef<string | null>(null);
   const holdWork = useRef(false);
-  useEffect(() => { follow.current = true; lastScrollTop.current = 0; }, [botId]);
+  useEffect(() => {
+    follow.current = !kept.current;
+    lastScrollTop.current = threadPane.current?.scrollTop ?? 0;
+  }, [botId]);
 
   // A new bot is a new room. Carrying the spoken lines across would
   // show a conversation the bot you just opened has never had.
@@ -206,9 +224,17 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       lastScrollTop.current = pane.scrollTop;
       return;
     }
+    if (!ask && kept.current && !selectedWork) {
+      const line = placedLine(lines(pane), kept.current)?.el;
+      if (line) pane.scrollTop += line.getBoundingClientRect().top - pane.getBoundingClientRect().top - kept.current.offset;
+      lastScrollTop.current = pane.scrollTop;
+      return;
+    }
     if (!follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
     // Instant, because smooth scrolls lag behind text that is still streaming in.
     pane.scrollTo({ top: pane.scrollHeight, behavior: "instant" });
+    // So a scroll up before the next frame still counts as the reader's.
+    if (follow.current) lastScrollTop.current = pane.scrollTop;
   });
   // Re-pin whenever the thread's content changes.
   useLayoutEffect(() => pin(), [said, work, feed, working, partial, ask, settings, selectedWork]);
@@ -222,7 +248,14 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     const observer = new ResizeObserver(() => pin());
     observer.observe(content);
     observer.observe(pane);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (!place || kept.current || !pane.isConnected) return;
+      const top = pane.getBoundingClientRect().top, all = lines(pane), tops = all.map(({ el }) => el.getBoundingClientRect().top - top);
+      const line = tops.findIndex(offset => offset >= 0);
+      if (follow.current || line < 0) places.delete(place);
+      else places.set(place, placeAt(all, line, tops[line]));
+    };
   }, [threadMounted]);
   useEffect(() => {
     if (!selectedWork) { focusedWork.current = null; holdWork.current = false; return; }
@@ -322,7 +355,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   </div>;
   return (
     <div ref={room} className={`chat${presentation ? " hb-room" : ""}`} style={presentation ? undefined : botVars(bot.id)}>
-      <header className={`room-head${presentation?.actionsSlot ? " sr-only" : ""}`}>
+      {!presentation?.panel && <header className={`room-head${presentation?.actionsSlot ? " sr-only" : ""}`}>
         {portrait?.(bot.id, 24, ask ? "waiting" : busy || (work ?? []).some(item => item.status === "claimed") ? "working" : undefined) ?? <Mascot id={bot.id} size={30} dim={!bot.enabled} working={busy || (work ?? []).some((item) => item.status === "claimed")} />}
         <div className="grow">
           <div className="room-nm">
@@ -334,7 +367,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
             : <div className="meta">{bot.description || `bot:${bot.id}`}</div>}
         </div>
         {(slot => slot ? createPortal(actions, slot) : actions)(presentation?.actionsSlot)}
-      </header>
+      </header>}
 
       {/* What a screen reader is told, and the only thing on this
           screen that is live.
@@ -352,6 +385,8 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
         const el = event.currentTarget;
         if (el.scrollTop === lastScrollTop.current) return;
         holdWork.current = false;
+        if (kept.current) follow.current = false;
+        kept.current = undefined;
         if (el.scrollHeight - el.clientHeight - el.scrollTop < bottomThreshold) follow.current = true;
         else if (el.scrollTop < lastScrollTop.current) follow.current = false;
         lastScrollTop.current = el.scrollTop;
@@ -385,15 +420,15 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 const entry = e.kind === "said" ? <Said key={e.id} e={e} bot={bot} portrait={portrait} debug={!presentation || !!presentation.debug} you={presentation ? presentation.you || "You" : undefined} />
                 : e.kind === "live-job" ? <LiveJobCard key={`job-${e.job.id}`} job={e.job} title={e.title} names={names} portrait={portrait} demo={presentation?.demo}
                     reports={live?.reports.filter(report => report.turn === e.job.id) ?? []} progress={live?.progress} now={live?.now} onChanged={() => { reloadWork(); reloadFeed(); }} />
-                : e.kind === "posted" ? <div className="hb-publication" key={e.id}>{e.node}</div>
+                : e.kind === "posted" ? <div className="hb-publication" key={e.id} data-message-id={e.id}>{e.node}</div>
                 : e.kind === "sent" ? <Handoff key={`s-${e.item.id}`} item={e.item} names={names} />
                 : e.kind === "exchange" ? <AgentExchangeCard key={`x-${e.item.id}`} item={e.item} reply={e.reply} viewer={bot.id} names={names} portrait={portrait} task={tasks.get(e.item.task_id || e.reply?.task_id || "")} />
                 : <Work key={e.item.id} item={e.item} botId={bot.id} onChanged={reloadWork} arrived={arrivals.has(e.item.id)} presentation={presentation} />;
                 return divider ? [divider, entry] : [entry];
               })}
               {presentation?.pending}
-              {ask && <Approval key={ask.id} ask={ask} onAnswered={() => answered(botId, ask.id)} />}
-              {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} />{interrupted && !busy && resumable && <button className="btn sm" onClick={() => { void resumeTurn(botId, name); }}>Resume</button>}{interrupted && !busy && !resumable && <button className="btn sm" onClick={() => { void sendMessage(botId, CONTINUE_INTERRUPTED, name, [], [], undefined, undefined, true); }}>Continue</button>}<button className="btn ghost sm" onClick={() => {
+              {ask && <Approval key={ask.id} ask={ask} quiet={presentation?.panel} onAnswered={() => answered(botId, ask.id)} />}
+              {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} />{interrupted && !busy && resumable && <button className="btn sm" onClick={() => { toComposer(room.current); void resumeTurn(botId, name); }}>Resume</button>}{interrupted && !busy && !resumable && <button className="btn sm" onClick={() => { toComposer(room.current); void sendMessage(botId, CONTINUE_INTERRUPTED, name, [], [], undefined, undefined, true); }}>Continue</button>}<button className="btn ghost sm" onClick={() => {
                 const last = [...said].reverse().find((message) => message.from === "me");
                 if (last) setDraft(last.text);
               }}>Use last message again</button></div>}
@@ -406,7 +441,13 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
         {!opening && !busy && !draft.trim() && starters}
         {/* The queue position is a status, so the live region above already reads it out; this line is for the eye. */}
         {busy && ahead !== null && <div className="queue-line">Waiting for the model · {ahead} ahead of you</div>}
-        <Composer conversation={`bot:${botId}`} draft={draft} seededAt={seededAt} onChange={setDraft} onSend={(...args) => { follow.current = true; send(...args); }} busy={busy} onStop={() => stop(botId)} context={presentation?.report?.label} contextUsage={session.contextUsage} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
+        <Composer conversation={`bot:${botId}`} draft={draft} seededAt={seededAt} onChange={setDraft} onSend={(...args) => {
+          // Send turns into Stop, so a pressed button hands focus back.
+          if (document.activeElement?.matches(".composer-send")) toComposer(room.current);
+          follow.current = true;
+          kept.current = undefined;
+          send(...args);
+        }} busy={busy} onStop={() => { toComposer(room.current); stop(botId); }} context={presentation?.report?.label} contextUsage={session.contextUsage} placeholder={presentation?.report ? `Ask ${name} about this report…` : `Message ${name}…`}
           docked={presentation ? composerCommands.map(({ label, name, to }) => <button key={label} type="button" className="hb-command" aria-label={name} onClick={() => to ? navigate(to) : presentation.onNewJob?.()}>{label}</button>) : undefined} />
       </Collapse>
     </div>
@@ -423,10 +464,14 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
 export function Approval({
   ask,
   onAnswered,
+  quiet,
 }: {
   ask: { id: string; reason: string; action?: string; resource?: string };
   onAnswered: () => void;
+  /** Beside a page: takes focus only from its own chat. */
+  quiet?: boolean;
 }) {
+  const group = useRef<HTMLDivElement>(null);
   const { pending, run } = useAsyncAction();
   const [answered, setAnswered] = useState(false);
   const busy = pending || answered;
@@ -444,16 +489,21 @@ export function Approval({
   // action of the pair, and both are one Tab apart. Neither fires on
   // Enter without the button being focused first.
   useEffect(() => {
-    approve.current?.focus();
+    if (!quiet || approve.current?.closest(".chat")?.contains(document.activeElement)) approve.current?.focus();
   }, [ask.id]);
 
   function answer(approve: boolean) {
     if (answered || pending) return;
     setError(null);
+    // The buttons switch off, so the question holds focus meanwhile.
+    group.current?.focus();
     run(async () => {
       try {
         await api.resolvePrompt(ask.id, approve);
         setAnswered(true);
+        // Only if still here and nothing else has taken focus.
+        const box = group.current;
+        if (box && (document.activeElement === document.body || box.contains(document.activeElement))) toComposer(box);
         onAnswered();
       } catch (e) {
         setError(e as Error);
@@ -468,7 +518,7 @@ export function Approval({
     // dialog would promise a focus trap and an Escape-to-dismiss that
     // do not exist — and should not, because dismissing the question
     // is not the same as answering it.
-    <div className="ask" role="group" aria-labelledby={`ask-${ask.id}-title`} aria-describedby={`ask-${ask.id}-reason`}>
+    <div ref={group} tabIndex={-1} className="ask" role="group" aria-labelledby={`ask-${ask.id}-title`} aria-describedby={`ask-${ask.id}-reason`}>
       {/* Announced the moment it arrives, for anyone not watching. */}
       <div className="ask-hd" id={`ask-${ask.id}-title`} role="status">
         Needs your approval

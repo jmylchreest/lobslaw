@@ -46,11 +46,13 @@ export async function answerSample({ decide, announce, moveFocus }: {
 }
 
 /** Focuses the reader's new message in the open thread once it shows, so the question is what the reader lands on. */
-function focusQuestion(before: Set<string>, onThread: () => boolean, deadline = Date.now() + FOCUS_WAIT_MS) {
+function focusQuestion(before: Set<string>, onThread: () => boolean, free: () => boolean, deadline = Date.now() + FOCUS_WAIT_MS) {
   return new Promise<void>(resolve => {
     const look = () => {
       const added = onThread() ? [...document.querySelectorAll<HTMLElement>('.thread .msg.me[data-message-id^="message-"]')].find(el => !before.has(el.dataset.messageId ?? "")) : undefined;
       if (added) {
+        // Whoever has since taken focus keeps it.
+        if (!free()) return resolve();
         added.tabIndex = -1;
         added.focus();
         return resolve();
@@ -116,6 +118,9 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
   const latest = useRef(sessions);
   latest.current = sessions;
   const inFlight = useRef(new Set<string>());
+  const pathTo = useRef(threadPath);
+  pathTo.current = threadPath;
+  const handedBack = useRef<Element | null>(null);
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
   const askWhy = useCallback((asked: AskWhyRequest) => {
     const { bot } = asked;
@@ -123,9 +128,15 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
     inFlight.current.add(bot);
     setSending(new Set(inFlight.current));
     const path = threadPath(bot);
+    const asker = document.activeElement;
+    // Free unless someone has moved to another control since.
+    const free = () => {
+      const now = document.activeElement;
+      return !now?.matches(FOCUSABLE) || now === handedBack.current || now.contains(asker);
+    };
     const before = new Set((latest.current[bot]?.messages ?? []).map(message => message.id));
     if (here.current !== path) navigate(path);
-    void Promise.race([sendAskWhy(send, asked), focusQuestion(before, () => here.current === path)]).finally(() => {
+    void Promise.race([sendAskWhy(send, asked), focusQuestion(before, () => here.current === pathTo.current(bot), free)]).finally(() => {
       inFlight.current.delete(bot);
       setSending(new Set(inFlight.current));
     });
@@ -145,6 +156,7 @@ export function ApprovalDrawerProvider({ decideSample, announce, botName, thread
     // It takes focus unless the Today sheet is still open under the drawer.
     if (main && document.activeElement === main) return;
     if (!opener?.isConnected) return focusNext(null);
+    handedBack.current = opener;
     opener.focus();
     keepPlace(opener);
   };

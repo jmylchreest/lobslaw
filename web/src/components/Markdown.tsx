@@ -28,6 +28,8 @@ export function Markdown({ children }: { children: string }) {
           // horizontal scroller so the table slides instead of the
           // whole page.
           table: ({ children }) => <div className="md-tw"><table>{children}</table></div>,
+          // The page already has its one top heading.
+          h1: ({ children }) => <h1 aria-level={2}>{children}</h1>,
           // Anything a model links to is external and untrusted.
           a: ({ href, children }) => (
             <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>

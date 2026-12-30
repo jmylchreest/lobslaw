@@ -17,6 +17,8 @@ const paths = {
   more: "M4 12h.01M12 12h.01M20 12h.01",
   arrow: "M4 12h15m-6-6 6 6-6 6",
   arrowUpRight: "M6 18 18 6M6 6h12v12",
+  expand: "M14 4h6v6M20 4l-6 6M10 20H4v-6M4 20l6-6",
+  sidebar: "M4 5h16v14H4zM9 5v14",
   back: "M20 12H5m6-6-6 6 6 6",
   chevron: "M9 6l6 6-6 6",
   check: "M4 12l5 5L20 6",

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { ChangeRequest, focusChangeRequest } from "../../features/change-request";
 import { DownloadButton } from "../../features/download-button";
 import { ClearedEntry, ReportCompare, ReportDocument, ReportVersion, WorkRecord } from "../../features/report-document";
 import { SharePanel } from "../../features/share-panel";
+import { Beside } from "../../frame/beside";
 import { useDesk } from "../../frame/DeskProvider";
 import { date, reportChatPath } from "../../hearth/model";
 import { botName, clock } from "../../hearth/presentation";
@@ -28,6 +29,7 @@ export function Report() {
 
 export function ReportView({ artifactId }: { artifactId: string }) {
   const { state, bots, setMessage } = useDesk();
+  const beside = use(Beside);
   const [params, setParams] = useSearchParams();
   const a = state.artifacts?.find(x => x.id === artifactId);
   const version = a?.versions.find(x => x.number === Number(params.get("version"))) || a?.versions.at(-1);
@@ -100,7 +102,9 @@ export function ReportView({ artifactId }: { artifactId: string }) {
       <Menu label="More actions" icon="more" iconOnly items={[{ label: "Ask for changes", icon: "chat", onSelect: focusChangeRequest }, ...delivery.items]} />
     </>}
     bar={<>
-      {bots.some(b => b.id === a.bot) && <ButtonLink to={reportChatPath(a, version.number)} icon="chat">Ask {name}</ButtonLink>}
+      {bots.some(b => b.id === a.bot) && (beside
+        ? <Button icon="chat" onClick={() => beside.ask(a.bot, { id: a.id, version: version.number })}>Ask {name}</Button>
+        : <ButtonLink to={reportChatPath(a, version.number)} icon="chat">Ask {name}</ButtonLink>)}
       {base && <Button ref={compareButton} onClick={() => setComparing(version.number)}>Compare</Button>}
       {keep}
     </>}

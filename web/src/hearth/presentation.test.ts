@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { Bot, InboxItem, TaskApproval } from "../api";
 import type { Job, Snapshot } from "./model";
-import { approveVersion, clock, deliveryKind, deliveryTag, fileGroups, fileKilobytes, fileTime, hobRole, hobStatus, inboxSummary, listTime, needsYouLabel, nextRunParts, plainText, teamActivity, teamSummary, type FileQuery } from "./presentation";
+import { approveVersion, clock, deliveryKind, deliveryTag, fileGroups, fileKilobytes, fileTime, hobRole, hobStatus, inboxSummary, listTime, needsYouLabel, nextRunParts, plainText, reportVersion, teamActivity, teamSummary, type FileQuery } from "./presentation";
 import type { Delivery } from "./model";
 import { readFindings } from "./ReportReading";
 
@@ -236,6 +236,16 @@ it("lists a delivery as a note when its file is not there", () => {
 it("gives each saved file only its own deliveries", () => {
   expect(files().groups.flatMap(g => g.files).map(f => [f.title, f.unread.map(d => d.id)])).toEqual(
     [["Support report", ["r1"]], ["Morning brief", ["note/1"]], ["Old list", []]]);
+});
+
+it("finds a report to ask about only for its own hob, team and version", () => {
+  const state = { artifacts: [{ id: "plan", bot: "fern", team: "ours", versions: [{ number: 1 }, { number: 2 }] }] } as Snapshot;
+  expect(reportVersion(state, "ours", "fern", { id: "plan", version: 2 })?.id).toBe("plan");
+  expect(reportVersion(state, undefined, "fern", { id: "plan", version: 1 })?.id).toBe("plan");
+  expect(reportVersion(state, "ours", "fern", { id: "plan", version: 99 })).toBeUndefined();
+  expect(reportVersion(state, "ours", "pip", { id: "plan", version: 2 })).toBeUndefined();
+  expect(reportVersion(state, "theirs", "fern", { id: "plan", version: 2 })).toBeUndefined();
+  expect(reportVersion({ artifacts: null }, "ours", "fern", { id: "plan", version: 2 })).toBeUndefined();
 });
 
 it("keeps each note apart, even with the same title", () => {
