@@ -143,7 +143,7 @@ export function Schedules() {
             const detail = [done ? "Finished" : a.paused && "Paused", routineFrequency(a, zone), a.status !== "Queued" && a.status].filter(Boolean).join(" · ");
             return <Row key={a.id} lead={<HobPortrait bot={a.bot} size={38} />} title={a.title} detail={detail}
               end={!done && <Switch aria-label={a.title} aria-disabled={waiting || undefined} checked={!a.paused} onChange={on => acts("schedules", a.id, on ? "resume" : "pause")} />}>
-              <p>{botName(bots, a.bot)} · Hearth schedule{history?.owner && ` · ${history.owner}`} · {(a.formats || []).map(f => f.toUpperCase()).join(" / ") || "Inbox report"}</p>
+              <p>{botName(bots, a.bot)} · Hearth schedule{history?.owner && ` · ${history.owner}`} · {(a.formats || []).map(f => f.toUpperCase()).join(" / ") || "Note in Files"}</p>
               {!a.paused && !done && <p>{due(a.next) ? "Due now" : `Next run ${date(a.next, zone)}`}</p>}
               <RowActions>
                 <Button busy={waiting} onClick={() => acts("schedules", a.id, "run")}>Run now</Button>
