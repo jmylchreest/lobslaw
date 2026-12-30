@@ -963,7 +963,7 @@ try {
     const entry = number => ({ id: `brief-${number}`, kind: "result", title: "Long brief", text: "", artifact: "brief", version: number, bot: "pip", team: "hollow", date, read: false, archived: false });
     const brief = { id: "brief", title: "Long brief", bot: "pip", team: "hollow", approved: 0, versions: [version(1)] };
     const entries = [entry(1)], reads = [];
-    let name = "Pip", refuse = false, reading = Promise.resolve();
+    let name = "Pip", refuse = false, offline = false, reading = Promise.resolve();
     await reportContext.route(url => url.pathname === "/v1/hearth", async route => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...await response.json(), artifacts: [brief], deliveries: entries } });
@@ -977,6 +977,7 @@ try {
       const id = route.request().url().split("/").at(-1);
       reads.push(id);
       await reading;
+      if (offline) return route.fulfill({ status: 503, json: { error: "Hob is restarting." } });
       entries.find(item => item.id === id).read = route.request().postDataJSON().read;
       await route.fulfill({ json: {} });
     });
@@ -1034,6 +1035,24 @@ try {
     entries.push(entry(3));
     await expect(picker.getByRole("option")).toHaveCount(3);
     assert.equal(reads.length, sent, "a version nobody has looked at was marked read");
+    // A failed read is tried again when the version is next shown, unless it was marked by hand.
+    offline = true;
+    await picker.selectOption("3");
+    await reportPage.getByText("Hob is restarting.").waitFor();
+    offline = false;
+    await picker.selectOption("1");
+    await expect(press("Compare")).toHaveCount(0);
+    await picker.selectOption("3");
+    await expect.poll(() => entries[2].read, "a failed read was never tried again").toBe(true);
+    await press("More actions").click();
+    await press(/^Mark (un)?read$/).click();
+    const byHand = reads.length;
+    await picker.selectOption("1");
+    await expect(press("Compare")).toHaveCount(0);
+    await picker.selectOption("3");
+    await expect(press("Compare")).toBeVisible();
+    assert.equal(reads.length, byHand, "a version marked by hand was marked again");
+    await picker.selectOption("1");
     // Choosing another version closes a comparison for good.
     await picker.selectOption("2");
     await press("Compare").click();
