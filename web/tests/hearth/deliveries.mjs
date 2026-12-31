@@ -94,6 +94,9 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
 
   // A revised report is one entry, unread until opened.
   const { report, request, deliveries: [older, latest] } = await pipsPart;
+  // Two requests would take the delivery card's place on Home.
+  await expect.poll(async () => (await snapshot()).jobs.find(job => job.id === request.id).state, { timeout: 30_000 }).toBe("waiting");
+  await post(`/v1/hearth/jobs/${encodeURIComponent(request.id)}`, { action: "deny" });
   const path = `/artifacts/${encodeURIComponent(report.id)}`;
   const versions = () => deliveries(d => d.artifact === report.id);
   const onHome = main.getByRole("link", { name: "Inbox reading check · 2 versions", exact: true }), inFiles = main.getByRole("link", { name: /^Inbox reading check/ });
@@ -171,9 +174,6 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await showFiles("");
   await main.getByRole("link", { name: /^What people keep asking us/ }).waitFor();
   await expect(inFiles).toHaveCount(0);
-  // Two requests would take the delivery card's place on Home.
-  await expect.poll(async () => (await snapshot()).jobs.find(job => job.id === request.id).state, { timeout: 30_000 }).toBe("waiting");
-  await post(`/v1/hearth/jobs/${encodeURIComponent(request.id)}`, { action: "deny" });
   await page.goto(origin);
   await main.getByRole("region", { name: /^(New for you|Delivered today)$/ }).waitFor();
   await expect(onHome).toHaveCount(0);
