@@ -7,7 +7,6 @@ import { CommandBar } from "../hearth/CommandBar";
 import { isCommandShortcut } from "../hearth/commandItems";
 import { PortraitSlots, renderHearthPortrait, workshopPortraits } from "../hearth/HobPortrait";
 import { Icon } from "../hearth/Icon";
-import { NewJob } from "../hearth/NewJob";
 import { pageTitle } from "../hearth/pageTitle";
 import { NeedsYouBanner, PhoneChips } from "../hearth/PhoneBar";
 import { botName, clock } from "../hearth/presentation";
@@ -26,7 +25,7 @@ import { useChatBeside } from "./useChatBeside";
 const applePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function AppFrame({ pages }: { pages: readonly Page[] }) {
-  const { state, error, retry, message, setMessage, groups, team, setGroup, userName, bots, coordinator, inbox: summary, approvals: teamApprovals, work, threads, mutate, newJob, jobDraft, jobAttempts, keepJob, closeJob, setTopActions, prefSaving } = useFrameDesk();
+  const { state, error, retry, message, setMessage, groups, team, setGroup, userName, bots, coordinator, inbox: summary, approvals: teamApprovals, work, threads, mutate, newJob, setTopActions, prefSaving } = useFrameDesk();
   // Schedules has its own pause note.
   const onSchedules = !!useMatch({ path: "/schedules", end: true });
   const [commandOpen, setCommandOpen] = useState(false);
@@ -99,7 +98,6 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
             {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
             {phone && chat && <NeedsYouBanner />}
             {routes}
-            {jobDraft && <NewJob initial={jobDraft} attempts={jobAttempts} onDraft={keepJob} onClose={closeJob} />}
           </main>
         </div>
         </ApprovalDrawerProvider>

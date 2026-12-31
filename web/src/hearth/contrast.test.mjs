@@ -7,7 +7,6 @@ const sharedCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8"
 const chatCss = readFileSync(new URL("./styles/conversation.css", import.meta.url), "utf8");
 const messageCss = readFileSync(new URL("../ui/message/message.css", import.meta.url), "utf8");
 const drawerCss = readFileSync(new URL("./styles/drawer.css", import.meta.url), "utf8");
-const scheduleCss = readFileSync(new URL("./styles/schedule.css", import.meta.url), "utf8");
 const teamCss = readFileSync(new URL("./styles/team.css", import.meta.url), "utf8");
 const commandCss = readFileSync(new URL("./styles/command-bar.css", import.meta.url), "utf8");
 const progressCss = readFileSync(new URL("./styles/progress.css", import.meta.url), "utf8");
@@ -233,7 +232,6 @@ describe("Hob contrast", () => {
     expect(css).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(chatCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(drawerCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
-    expect(scheduleCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(tokensCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(commandCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
   });

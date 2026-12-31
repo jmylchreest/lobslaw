@@ -44,7 +44,7 @@ it.each([["/approvals", "/"], ["/approvals/request", "/"], ["/jobs/scan", "/jobs
   expect(tab).toContain('aria-current="true"');
 });
 
-it.each(["/", "/bots/fern", "/inbox/delivery", "/hobs/fern", "/artifacts/report", "/schedules/new"])("highlights only its own section at %s", path => {
+it.each(["/", "/bots/fern", "/inbox/delivery", "/hobs/fern", "/artifacts/report", "/schedules/monitor", "/jobs/new"])("highlights only its own section at %s", path => {
   const section = path === "/" || path.startsWith("/bots") ? "/" : path.startsWith("/inbox") ? "/artifacts" : "/" + path.split("/")[1];
   const links = workspace(path).match(/<a [^>]*class="active"[^>]*>/g)!;
   expect(links).toHaveLength(1);

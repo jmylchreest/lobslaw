@@ -1,8 +1,7 @@
 import { Navigate, useLocation, useParams } from "react-router-dom";
 import { useDesk } from "./frame/DeskProvider";
 import type { Page } from "./frame/page";
-import { Conversation, HobProfile, LegacyAssignment, NotFound } from "./hearth/Hearth";
-import { GiveJob, MonitorForm } from "./hearth/forms";
+import { Conversation, HobProfile, NotFound } from "./hearth/Hearth";
 import { Team } from "./hearth/Team";
 import { chatPath } from "./hearth/presentation";
 import { LearnedReviews } from "./routes/LearnedReviews";
@@ -11,12 +10,14 @@ import { Files } from "./pages/files/Files";
 import { Home } from "./pages/home/Home";
 import { Job } from "./pages/job/Job";
 import { Jobs } from "./pages/jobs/Jobs";
+import { NewJob } from "./pages/new-job/NewJob";
 import { DeliveryNote } from "./pages/report/DeliveryNote";
 import { Report } from "./pages/report/Report";
 import { SharedReport } from "./pages/report/SharedReport";
 import { Schedules } from "./pages/schedules/Schedules";
 import { Settings } from "./pages/settings/Settings";
 import { SystemSettings } from "./pages/system-settings/SystemSettings";
+import { Watch } from "./pages/watch/Watch";
 import { NewBot } from "./routes/NewBot";
 import { TaskApprovals } from "./routes/TaskApprovals";
 
@@ -51,10 +52,23 @@ function DeliveryAddress() {
   return artifact ? <Navigate to={`/artifacts/${encodeURIComponent(artifact.id)}?version=${delivery!.version}`} replace /> : <DeliveryNote />;
 }
 
-// A new key each visit clears the form.
-function NewSchedulePage() {
-  const { key } = useLocation();
-  return <GiveJob key={key} />;
+// Each visit reads what arrived; tidying its address is the same visit.
+function NewJobPage() {
+  const { key, state } = useLocation();
+  return <NewJob key={(state as { visit?: string } | null)?.visit ?? key} />;
+}
+
+function OldSchedulePage() {
+  const { search } = useLocation();
+  const query = new URLSearchParams(search);
+  // New schedule meant a daily one unless it said otherwise.
+  if (!query.has("cadence") && !query.has("example")) query.set("cadence", "daily");
+  return <Navigate to={{ pathname: "/jobs/new", search: `?${query}` }} replace />;
+}
+
+function WatchPage() {
+  const { search } = useLocation();
+  return <Watch key={search} />;
 }
 
 function AddHobPage() {
@@ -77,8 +91,8 @@ export const pages: readonly Page[] = [
   { path: "/threads/:threadId", title: "Jobs", element: <Job />, parent: "/jobs", detail: true },
   { path: "/artifacts/:artifactId", title: "Files", element: <Report />, parent: "/artifacts", detail: true, chat: ({ artifactId }, desk) => desk.state.artifacts?.find(artifact => artifact.id === artifactId)?.bot },
   { path: "/shared/:artifactId", title: "Files", element: <SharedReport /> },
-  { path: "/schedules/new", title: "Schedules", element: <NewSchedulePage />, parent: "/schedules" },
-  { path: "/schedules/monitor", title: "Schedules", element: <MonitorForm />, parent: "/schedules" },
+  { path: "/jobs/new", title: "New job", element: <NewJobPage />, parent: "/jobs", chat: () => undefined },
+  { path: "/schedules/monitor", title: "Watch for a change", element: <WatchPage />, parent: "/schedules", chat: () => undefined },
   { path: "/settings/system", title: "Settings", element: <SystemSettings />, chat: () => undefined, parent: "/settings/delivery" },
   { path: "/bots/new", title: "Add a hob", element: <AddHobPage /> },
   { path: "/bots/:botId", element: <Conversation />, layout: "chat", parent: "/" },
@@ -89,7 +103,7 @@ export const pages: readonly Page[] = [
   // Old addresses.
   { path: "/inbox", element: <InboxAddress /> },
   { path: "/coordinator", element: <CoordinatorAddress /> },
-  { path: "/jobs/new", element: <LegacyAssignment /> },
+  { path: "/schedules/new", element: <OldSchedulePage /> },
   { path: "/board", element: <OldJobsAddress from="board" /> },
   { path: "/threads", element: <OldJobsAddress from="all" /> },
   { path: "/settings", element: <Navigate to="/settings/delivery" replace /> },

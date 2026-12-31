@@ -1,0 +1,7 @@
+.hb-surface { display: flex; flex-direction: column; gap: 20px; min-width: 0; padding: 26px; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); overflow-wrap: anywhere; }
+.hb .hb-surface p { margin: 0; }
+@media (max-width: 660px) { .hb-surface { padding: 18px 16px; } }
+@media (forced-colors: active) { .hb-surface { border: 1px solid CanvasText; } }
+.hb-surface-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding-top: 18px; border-top: 1px solid var(--hb-rule); }
+.hb-surface-foot > [role=status] { flex: 1 1 260px; }
+.hb-surface-foot > :last-child { margin-left: auto; }

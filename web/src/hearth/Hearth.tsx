@@ -17,9 +17,7 @@ import "../ui/styles/tokens.css";
 import "./workshop.css";
 import "./styles/conversation.css";
 import "./styles/drawer.css";
-import "./styles/new-job.css";
 import "./styles/team.css";
-import "./styles/schedule.css";
 import "./styles/command-bar.css";
 import "./styles/progress.css";
 import "./styles/phone.css";
@@ -38,12 +36,6 @@ export function NotFound() {
       <Link className="hb-btn" to="/artifacts">Look in Files</Link>
     </div>
   </GatePage>;
-}
-
-export function LegacyAssignment(){
-  const [params]=useSearchParams();const {bots}=useDesk();const bot=bots.find(b=>b.id===params.get("bot"));
-  if(params.has("schedule"))return <Navigate to="/schedules/new" replace/>;
-  return <Navigate to={bot?`/bots/${encodeURIComponent(bot.id)}`:"/"} replace/>;
 }
 
 export function Conversation(){

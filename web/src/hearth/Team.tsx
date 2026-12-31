@@ -45,7 +45,7 @@ export function Team() {
           <p>{teamSummary(people)}</p>
         </div>
         {!state.demo && <Link className="hb-btn" to="/bots/new">Add agent</Link>}
-        <button type="button" className="hb-btn primary hb-team-cta" aria-haspopup="dialog" onClick={() => newJob()}>New job</button>
+        <button type="button" className="hb-btn primary hb-team-cta" onClick={() => newJob()}>New job</button>
       </header>
       <div className="hb-team-grid">
         {people.map(p => <TeamCard key={p.b.id} {...p} onGive={() => newJob({ bot: p.b.id })} demo={state.demo} approval={p.request && taskRecords.find(t => t.id === p.request!.task)} />)}
@@ -126,7 +126,7 @@ function TeamCard({ b, name, request, ask, review, active, handed, delivery, nex
       </li>}
     </ul>;
     footer = status === "Off duty" ? <Link className="hb-btn hb-team-give" to={chat}>Open {name}</Link>
-      : <button type="button" className="hb-btn hb-team-give" aria-haspopup="dialog" onClick={onGive}>Give {name} a job</button>;
+      : <button type="button" className="hb-btn hb-team-give" onClick={onGive}>Give {name} a job</button>;
   }
   return <article className={`hb-team-card ${tone}`} aria-labelledby={`team-${b.id}`}>
     <header className="hb-team-head">

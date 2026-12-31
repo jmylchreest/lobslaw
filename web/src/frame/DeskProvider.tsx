@@ -1,12 +1,15 @@
 import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { useChatAsks } from "../components/ChatSessions";
 import { TASK_DECIDED } from "../hearth/ApprovalDrawer";
 import { jobThreads, type JobThread } from "../hearth/jobThreads";
 import { liveJobsForRoom } from "../hearth/liveJobs";
 import { hearthApi, inQuietHours, type Snapshot } from "../hearth/model";
-import { emptyDraft, type Attempts, type JobDraft } from "../hearth/newJobDraft";
+import { emptyDraft, type Attempts, type FormDraft, type JobDraft } from "../hearth/newJobDraft";
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
+import type { Saving } from "../hearth/sent";
+import { blankWatch, type WatchFields, type WatchMemory } from "../hearth/watchFields";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
 import { approvalReader } from "../lib/approvalReader";
@@ -14,7 +17,14 @@ import { inTime, whyNot } from "../lib/inTime";
 import { ACTIVITY_LIMIT, reachesBack, type Reads } from "../lib/standing";
 import { takingTurns } from "../lib/takingTurns";
 import type { PrefPatch } from "../hearth/prefQueue";
+import { useKeptForm, type KeptForm } from "./useKeptForm";
 import { usePrefSaving } from "./usePrefSaving";
+
+interface JobMemory extends Saving {
+  draft: FormDraft; attempts: Attempts;
+  /** What a button brought, until New job reads it. Never kept in history. */
+  handover?: Partial<JobDraft>;
+}
 
 export interface Desk {
   state: Snapshot;
@@ -42,9 +52,11 @@ export interface Desk {
   reload: () => Promise<void>;
   reloadTeam: () => Promise<void>;
   setRoster: (update: (bots: Bot[]) => Bot[]) => void;
-  mutate: <T = unknown>(path: string, value: unknown) => Promise<T>;
+  mutate: <T = unknown>(path: string, value: unknown, signal?: AbortSignal) => Promise<T>;
   setMessage: (value: string) => void;
   newJob: (job?: Partial<JobDraft>) => void;
+  jobForm: KeptForm<JobMemory, string>;
+  watchForm: KeptForm<WatchMemory, WatchFields>;
   debug: boolean;
   setDebug: (value: boolean) => void;
   /** Where a chat puts its buttons on phones. */
@@ -62,10 +74,6 @@ export interface FrameDesk extends Omit<Desk, "state"> {
   setGroup: (id: string) => void;
   userName: string;
   setTopActions: (slot: HTMLDivElement | null) => void;
-  jobDraft?: JobDraft;
-  jobAttempts: Attempts;
-  keepJob: (draft: JobDraft) => void;
-  closeJob: () => void;
 }
 
 const Context = createContext<FrameDesk | null>(null);
@@ -94,13 +102,17 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   // A failed hob list is asked for again with each poll.
   const hobsFailed = useRef(false);
   const seen = useRef<Set<string> | null>(null);
-  const [jobDraft, setJobDraft] = useState<JobDraft>();
-  // Keeps what was typed when New job closes.
-  const keptJob = useRef(emptyDraft);
-  // Stops a job starting twice if its reply is lost.
-  const [jobAttempts] = useState<Attempts>(() => new Map());
   // Jobs asked to stop, which the server still shows as working.
   const jobStops = useRef(new Set<string>()).current;
+  // Attempts stop a job starting twice if its reply is lost.
+  const jobForm = useKeptForm<FormDraft, JobMemory, string>(() => ({ draft: emptyDraft, attempts: new Map() }), emptyDraft, (draft, text) => draft.text === text);
+  const watchForm = useKeptForm<WatchFields, WatchMemory, WatchFields>(() => ({ draft: blankWatch }), blankWatch, Object.is);
+  const { memory } = jobForm;
+  const navigate = useNavigate();
+  const newJob = useCallback((job: Partial<JobDraft> = {}) => {
+    memory.handover = job;
+    navigate("/jobs/new");
+  }, [memory, navigate]);
   const [restarting, setRestartingJobs] = useState<ReadonlySet<string>>(new Set<string>());
   const setRestarting = useCallback((id: string, on: boolean) => setRestartingJobs(ids => {
     const next = new Set(ids);
@@ -109,7 +121,6 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   }), []);
   // A job seen not working has nothing left to stop.
   useEffect(() => { for (const job of state?.jobs ?? []) if (job.state !== "working") jobStops.delete(job.id); }, [state, jobStops]);
-  const newJob = useCallback((job?: Partial<JobDraft>) => setJobDraft(keptJob.current = { ...(keptJob.current.text.trim() ? keptJob.current : emptyDraft), ...job }), []);
 
   function setDebug(value: boolean) {
     localStorage.setItem("hob-chat-debug", String(value));
@@ -234,8 +245,8 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const check = useCallback(async () => { await Promise.all([load(), loadContext(), refresh(true)]); }, [load, loadContext, refresh]);
 
-  async function mutate<T,>(path: string, value: unknown) {
-    const result = await hearthApi.post<T>(path, value);
+  async function mutate<T,>(path: string, value: unknown, signal?: AbortSignal) {
+    const result = await hearthApi.post<T>(path, value, signal);
     await load();
     return result;
   }
@@ -258,10 +269,9 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const desk = {
     state, user, team, bots, roster, jobStops, restarting, setRestarting, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
-    reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob,
+    reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob, jobForm, watchForm,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
-    jobDraft, jobAttempts, keepJob: (draft: JobDraft) => { keptJob.current = draft; }, closeJob: () => setJobDraft(undefined),
   };
   return <Context value={desk}>{children}</Context>;
 }

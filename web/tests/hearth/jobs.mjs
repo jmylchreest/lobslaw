@@ -80,10 +80,10 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   }
   await add.focus();
   await desk.keyboard.press("Enter");
-  await expect(desk.locator(".hb-new-job")).toHaveCount(1);
-  await desk.keyboard.press("Escape");
-  await expect(desk.locator(".hb-new-job")).toHaveCount(0);
-  await expect(add).toBeFocused();
+  await desk.waitForURL(origin + "/jobs/new");
+  await expect(desk.getByRole("textbox", { name: "What needs doing?", exact: true })).toBeFocused();
+  await desk.goBack();
+  await add.waitFor();
 
   const hob = desk.getByRole("combobox", { name: "Hob", exact: true });
   await hob.selectOption("pip");
