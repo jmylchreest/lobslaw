@@ -47,9 +47,11 @@ Change a template and every page that uses it changes with it.
    }
    ```
 
-3. Add one entry to the list in `pages.tsx`:
+3. Import the page in `pages.tsx`, and add one entry to its list:
 
    ```tsx
+   import { Notes } from "./pages/notes/Notes";
+
    { path: "/notes", title: "Notes", element: <Notes />, chat: () => undefined, menu: { icon: "files", label: "Notes" } },
    ```
 

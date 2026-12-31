@@ -45,8 +45,7 @@ await workshop(async ({ browser, origin }) => {
   await catalog.getByRole("button", { name: "Welcome Researcher in" }).click();
   await catalog.waitForURL(origin + "/bots/researcher");
   await catalog.getByRole("heading", { name: "Researcher", exact: true }).waitFor();
-  const firstTask = await catalog.getByRole("textbox", { name: "Message", exact: true }).inputValue({ timeout: 8000 });
-  assert.match(firstTask, /^Research a topic I give you\./);
+  await expect(catalog.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(/^Research a topic I give you\./, { timeout: 8000 });
   assert.deepEqual(created.tools, ["web_search"]);
   assert.equal(created.instructions, researcherInstructions);
   assert.equal(sentTurns, 0);

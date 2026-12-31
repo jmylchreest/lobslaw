@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { EVERY, workshopOf } from "./helpers/add-hob.mjs";
+import { answeredOnLeaving } from "./helpers/leaving.mjs";
 import { assertHobAccessibility, steps, workshop } from "./workshop.mjs";
 
 await workshop(async ({ browser, origin }) => {
@@ -113,6 +114,18 @@ await workshop(async ({ browser, origin }) => {
     await page.getByText("Sorrel created").waitFor();
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Researcher");
     assert.equal(world.sent.length, 1);
+  });
+
+  await step("a reply landing just as you leave does not bring you back", async () => {
+    const { page } = await open();
+    await answeredOnLeaving(page, "/v1/bots");
+    await page.goto(origin + "/bots/new");
+    await welcome(page).click();
+    await page.waitForFunction(() => window.answered);
+    await page.getByRole("banner").getByRole("link", { name: "Hobs", exact: true }).click();
+    await page.getByText("Researcher created").waitFor();
+    await expect(page.locator(".hb-add-hob")).toHaveCount(0);
+    assert.equal(page.url(), origin + "/hobs");
   });
 
   await step("A8 a slow list of hobs does not hold up a finished add", async () => {

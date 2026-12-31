@@ -1,6 +1,8 @@
 import { useActionState, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { SubmitButton } from "../components/ui";
+import { useFeedback } from "../components/Motion";
+import { useOpenPage } from "../lib/openPage";
 import { hearthApi, type Job } from "./model";
 
 export const instructionBytes = (text: string) => new TextEncoder().encode(text.trim()).length;
@@ -12,7 +14,7 @@ export function reusableJobSteps(job: Pick<Job, "outcome">) {
 }
 
 export function TeachOnce({ job, skillAvailable }: { job: Job; skillAvailable: boolean }) {
-  const navigate = useNavigate();
+  const navigate = useNavigate(), here = useOpenPage(), notify = useFeedback();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(() =>
     job.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^[-]+|[-]+$/g, "").slice(0, 63) || "repeat-this-job",
@@ -25,7 +27,8 @@ export function TeachOnce({ job, skillAvailable }: { job: Job; skillAvailable: b
     try {
       const saved = await hearthApi.post<{ reviewPath: string }>(`teach-skill/${encodeURIComponent(job.id)}`, { name, steps });
       if (saved.reviewPath !== "/learned") throw new Error("Draft saved. Open Learned proposals to review it.");
-      navigate(saved.reviewPath);
+      if (here()) navigate(saved.reviewPath);
+      else notify("Draft saved. Open Learned proposals to review it.");
       return "";
     } catch (err) {
       return (err as Error).message;

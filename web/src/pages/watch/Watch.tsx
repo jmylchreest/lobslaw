@@ -7,6 +7,7 @@ import { botName } from "../../hearth/presentation";
 import { saveOnce } from "../../hearth/sent";
 import { keptWatch, openingWatch, sampleWatch, sectionFilled, testSentence, watchRequest, type WatchFields } from "../../hearth/watchFields";
 import { inTime } from "../../lib/inTime";
+import { useOpenPage } from "../../lib/openPage";
 import { ScenePage } from "../../templates/scene-page";
 import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";
@@ -33,7 +34,7 @@ export function Watch() {
   const [error, setError] = useState("");
   const [testing, setTesting] = useState(false);
   const running = useRef(false);
-  const live = useRef(true);
+  const open = useOpenPage();
   // An earlier try was saved with other settings.
   const [changed, setChanged] = useState(false);
   const [shown, setShown] = useState(round);
@@ -46,7 +47,6 @@ export function Watch() {
     setChanged(false);
   }
   useEffect(() => {
-    live.current = true;
     memory.draft = opening.draft;
     memory.secret = opening.secret;
     if (opening.saved) {
@@ -56,7 +56,6 @@ export function Watch() {
     }
     // The link's hob is read once, so Back keeps a later choice.
     if (query.has("bot")) navigate("/schedules/monitor", { replace: true });
-    return () => { live.current = false; };
   }, []);
 
   const hobs = bots.filter(b => b.enabled);
@@ -99,15 +98,15 @@ export function Watch() {
       press: "Start watching",
     }).then(saved => {
       if (saved === "changed") {
-        if (live.current) setChanged(true);
+        if (open()) setChanged(true);
         else setMessage("Your earlier try was saved with other settings.");
         return;
       }
       setMessage(SAVED);
-      if (live.current) navigate("/schedules");
+      if (open()) navigate("/schedules");
       watchForm.clear(sent);
     }, (error: Error) => {
-      if (live.current) setError(error.message);
+      if (open()) setError(error.message);
       else setMessage(error.message);
     }).finally(() => {
       running.current = false;

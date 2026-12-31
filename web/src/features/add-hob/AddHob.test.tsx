@@ -8,6 +8,7 @@ import { AddHob } from "./AddHob";
 
 const tools = vi.hoisted(() => ({ data: null as ToolInfo[] | null, error: null as Error | null, loading: false }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn(), Link: () => null }));
+vi.mock("../../lib/openPage", () => ({ useOpenPage: () => () => true }));
 vi.mock("../../components/ui", () => ({ useLoad: () => ({ ...tools, reload: vi.fn() }) }));
 
 const team = { id: "crew", name: "Crew", bots: 3 } as Group;

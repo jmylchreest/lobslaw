@@ -9,6 +9,7 @@ import { moveFocus } from "../../lib/focus";
 import type { Kept } from "../../lib/kept";
 import { inTime, whyNot } from "../../lib/inTime";
 import { everyTool } from "../../lib/hobTools";
+import { useOpenPage } from "../../lib/openPage";
 import { addHob, asSent, hobId, keepSend, sameText, sameTools, type AddState, type HobDraft, type NewHob } from "../../lib/newHob";
 import { toolDisplayName } from "../../toolNames";
 import { Button } from "../../ui/button";
@@ -49,14 +50,13 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
   });
   const { choice = hobStarters[0].name, drafts, refusals, arrivals, sent, sending } = useSyncExternalStore(kept.subscribe, kept.get, kept.get);
   const [roleOpen, setRoleOpen] = useState(false);
-  const live = useRef(true);
+  const open = useOpenPage();
   const button = useRef<HTMLButtonElement>(null), pressed = useRef(false);
   const cards = useRef<HTMLDivElement>(null), heading = useRef<HTMLHeadingElement>(null);
   const navigate = useNavigate();
   const notify = useFeedback();
   const tools = useLoad(() => api.tools(inTime()));
   const reasonId = useId(), headingId = useId();
-  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
   const starter = hobStarters.find(s => s.name === choice);
   const draft = drafts[choice] ?? draftOf(starter);
@@ -120,7 +120,7 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
     kept.set(state => ({ ...state, sending: choice, arrivals: without(state.arrivals, choice), refusals: without(state.refusals, choice) }));
     const added = await addHob(hob, sent);
     // Told where they are now, if the card or page has gone.
-    const elsewhere = () => !live.current || (kept.get().choice ?? hobStarters[0].name) !== choice;
+    const elsewhere = () => !open() || (kept.get().choice ?? hobStarters[0].name) !== choice;
     const forget = (state: AddState, id?: string) => state.sent.filter(send => send.hob.id !== id);
     if (added.kind === "refused") {
       kept.set(state => ({ ...state, sending: undefined, sent: forget(state, added.settled), refusals: { ...state.refusals, [choice]: added.message } }));
@@ -133,7 +133,7 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
       const lost = added.sent, who = lost.hob.display_name;
       const { choice: from, first } = sent.find(send => send.hob === lost.hob) ?? { choice, first: starter?.first };
       kept.set(state => ({ ...state, sending: undefined, sent: keepSend(state.sent, { ...lost, choice: from, first }) }));
-      if (!live.current) say(lost.state === "unsure"
+      if (!open()) say(lost.state === "unsure"
         ? `The reply was lost, so we cannot tell whether ${who} was added. Open Add a hob to check.`
         : `The reply was lost and ${who} was not found, but it may still arrive. Open Add a hob to send it again.`);
       return;
