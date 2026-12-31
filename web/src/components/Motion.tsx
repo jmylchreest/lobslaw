@@ -30,7 +30,7 @@ export function useChangeMotion<T extends Element>(value: unknown, preset: keyof
   useLayoutEffect(() => {
     const changed = previous.current !== value;
     previous.current = value;
-    if (!changed || reduced || !ref.current?.animate) return;
+    if (!changed || reduced || !ref.current?.animate || ref.current.closest("[data-still]")) return;
     const animation = ref.current.animate(frames[preset], { duration: preset === "status" ? 220 : 360, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
     return () => animation.cancel();
   }, [value, preset, reduced]);

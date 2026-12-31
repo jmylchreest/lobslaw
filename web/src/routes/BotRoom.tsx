@@ -503,9 +503,8 @@ export function Approval({
   // Arriving never takes focus from typing, or puts it on an answer.
   useEffect(() => {
     setNotice(`Needs your approval: ${reason}`);
-    const idle = !document.activeElement || document.activeElement === document.body;
     const typing = group.current?.closest(".chat")?.querySelector<HTMLTextAreaElement>(".composer textarea")?.value;
-    if (!quiet && idle && !typing) group.current?.focus();
+    if (!quiet && !typing) moveFocus(null, group.current, {});
   }, [ask.id]);
 
   function answer(approve: boolean) {

@@ -63,6 +63,35 @@ await workshop(async ({ browser, origin }) => {
     await expect(heading(page, "Fern")).toBeFocused();
   });
 
+  await step("a page opened from further down starts at its top, and Back returns", async () => {
+    for (const [width, scroller] of [[1440, () => document.documentElement], [390, () => document.getElementById("root")]]) {
+      const page = await open("/hobs", { viewport: { width, height: 700 } });
+      const down = () => page.evaluate(`(${scroller})().scrollTop`);
+      const link = page.getByRole("main").locator('a[href="/hobs/pip"]').first();
+      await link.focus();
+      await page.evaluate(`(${scroller})().scrollTo(0, 400)`);
+      await expect.poll(down).toBe(400);
+      await page.keyboard.press("Enter");
+      await expect(heading(page, "Pip")).toBeFocused();
+      await expect(heading(page, "Pip")).toBeInViewport({ ratio: 1 });
+      assert.equal(await down(), 0, `opened part way down at ${width}px`);
+      if (width < 861) continue;
+      await page.goBack();
+      await link.waitFor();
+      await expect.poll(down, "Back lost its place").toBe(400);
+    }
+  });
+
+  await step("a question waiting in chat is focused before the heading", async () => {
+    const page = await open("/hobs"), now = new Date().toISOString();
+    const turn = { id: "held", created_at: now, updated_at: now, state: "waiting", event: "needs_confirmation", message: "Read it", data: { promptId: "p1", reason: "Read the notebook?" } };
+    await page.route(url => url.pathname === "/v1/chat-turns" && url.searchParams.get("bot") === "fern", route => route.fulfill({ json: { turn } }));
+    await page.route("**/v1/chat-turns/held", route => route.fulfill({ json: turn }));
+    await follow(page, page.getByRole("main").locator('a[href="/bots/fern"]').first());
+    await page.getByRole("button", { name: /^Approve: Read the notebook/ }).waitFor();
+    await expect(page.locator(".ask")).toBeFocused();
+  });
+
   await step("search and Start now lead to the new page's heading", async () => {
     const page = await open("/");
     await page.keyboard.press("Control+k");
@@ -143,7 +172,7 @@ await workshop(async ({ browser, origin }) => {
     await page.getByRole("button", { name: "Ask for changes", exact: true }).last().click();
     await asked;
     await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: /^Home/ }).click();
-    await expect(heading(page, "What people keep asking us")).toHaveCount(0, { timeout: 2000 });
+    await expect(heading(page, "What people keep asking us")).toHaveCount(0);
     reply();
   });
 

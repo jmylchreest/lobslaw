@@ -247,6 +247,16 @@ await workshop(async ({ browser, origin }) => {
     await short.close();
   }
 
+  // A phone on its side still opens with the whole message box in sight.
+  for (const viewport of [{ width: 667, height: 375 }, { width: 375, height: 380 }]) {
+    const side = await browser.newPage({ viewport, serviceWorkers: "block", timezoneId: "UTC" });
+    await side.goto(origin + "/bots/bracken");
+    const { y, height } = await side.locator(".composer-in").boundingBox();
+    const bar = await side.locator(".hb-tabbar").boundingBox().catch(() => null);
+    assert.ok(y + height <= (bar?.y ?? viewport.height), `the message box ends at ${y + height}px of ${viewport.height}`);
+    await side.close();
+  }
+
   // A keyboard that shrinks the page leaves the box in sight.
   {
     const typing = await browser.newPage({ viewport: { width: 360, height: 740 }, serviceWorkers: "block", timezoneId: "UTC", hasTouch: true, isMobile: true });
