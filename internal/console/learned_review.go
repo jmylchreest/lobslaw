@@ -41,4 +41,8 @@ type LearnedReview struct {
 	TurnID      string
 	Active      bool
 	Pending     *LearnedChange
+	// Warnings is empty in lists, which do not scan.
+	Warnings       []string
+	OutsideContent bool
+	Origin         string
 }

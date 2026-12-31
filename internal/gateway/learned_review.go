@@ -18,11 +18,25 @@ type LearnedReview = console.LearnedReview
 
 const learnedReviewAction = "learned:review"
 
+// learnedReviewNotes are the server's own lines, each ending in a newline.
+func learnedReviewNotes(r LearnedReview) string {
+	var b strings.Builder
+	for _, warning := range r.Warnings {
+		fmt.Fprintf(&b, "Warning: %s\n", warning)
+	}
+	if r.OutsideContent {
+		b.WriteString("This drew on outside content.\n")
+	}
+	return b.String()
+}
+
 // Full current and proposed content, including removed files, remains visible.
 // Proposal text is data sent directly to the user, never instructions fed to a model.
 func renderLearnedReview(r LearnedReview) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s — revision %d\nID: %s\nSource turn: %s\n", r.Name, r.Revision, r.ID, r.TurnID)
+	b.WriteString(learnedReviewNotes(r))
+	// The ID contains the name, so both are quoted onto one line.
+	fmt.Fprintf(&b, "%q — revision %d\nID: %q\nSource turn: %s\n", r.Name, r.Revision, r.ID, r.TurnID)
 	if r.Pending != nil {
 		if r.Active {
 			b.WriteString("\nCurrent approved version\n")

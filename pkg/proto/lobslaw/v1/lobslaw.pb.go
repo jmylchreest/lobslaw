@@ -10912,9 +10912,11 @@ type SelfTaughtRecord struct {
 	// description is the one-line summary the similarity check and any
 	// future index render. Distinct from body, which is the whole
 	// instruction.
-	Description   string `protobuf:"bytes,22,opt,name=description,proto3" json:"description,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Description string `protobuf:"bytes,22,opt,name=description,proto3" json:"description,omitempty"`
+	// True when known to draw on outside content; false means unknown.
+	OutsideContent bool `protobuf:"varint,23,opt,name=outside_content,json=outsideContent,proto3" json:"outside_content,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SelfTaughtRecord) Reset() {
@@ -11101,6 +11103,13 @@ func (x *SelfTaughtRecord) GetDescription() string {
 	return ""
 }
 
+func (x *SelfTaughtRecord) GetOutsideContent() bool {
+	if x != nil {
+		return x.OutsideContent
+	}
+	return false
+}
+
 // PendingRevision is a refinement that has been proposed against an
 // existing artefact and not yet approved.
 type PendingRevision struct {
@@ -11113,10 +11122,12 @@ type PendingRevision struct {
 	// rationale is why the proposer thinks this is better. Required in
 	// practice: a diff with no reasoning is a diff nobody can approve
 	// with any confidence.
-	Rationale     string                 `protobuf:"bytes,5,opt,name=rationale,proto3" json:"rationale,omitempty"`
-	ProposedAt    *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=proposed_at,json=proposedAt,proto3" json:"proposed_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Rationale  string                 `protobuf:"bytes,5,opt,name=rationale,proto3" json:"rationale,omitempty"`
+	ProposedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=proposed_at,json=proposedAt,proto3" json:"proposed_at,omitempty"`
+	// True when known to draw on outside content; false means unknown.
+	OutsideContent bool `protobuf:"varint,7,opt,name=outside_content,json=outsideContent,proto3" json:"outside_content,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *PendingRevision) Reset() {
@@ -11189,6 +11200,13 @@ func (x *PendingRevision) GetProposedAt() *timestamppb.Timestamp {
 		return x.ProposedAt
 	}
 	return nil
+}
+
+func (x *PendingRevision) GetOutsideContent() bool {
+	if x != nil {
+		return x.OutsideContent
+	}
+	return false
 }
 
 // SelfTaughtUsage is the telemetry that R17's staleness transitions
@@ -22087,18 +22105,24 @@ func (x *ConsoleLearnedChange) GetTurnId() string {
 }
 
 type ConsoleLearnedReview struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	Body          string                 `protobuf:"bytes,4,opt,name=body,proto3" json:"body,omitempty"`
-	Files         map[string]string      `protobuf:"bytes,5,rep,name=files,proto3" json:"files,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Revision      uint64                 `protobuf:"varint,6,opt,name=revision,proto3" json:"revision,omitempty"`
-	Digest        string                 `protobuf:"bytes,7,opt,name=digest,proto3" json:"digest,omitempty"`
-	TurnId        string                 `protobuf:"bytes,8,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
-	Active        bool                   `protobuf:"varint,9,opt,name=active,proto3" json:"active,omitempty"`
-	Pending       *ConsoleLearnedChange  `protobuf:"bytes,10,opt,name=pending,proto3" json:"pending,omitempty"`
-	Author        string                 `protobuf:"bytes,11,opt,name=author,proto3" json:"author,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Id          string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Name        string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Description string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Body        string                 `protobuf:"bytes,4,opt,name=body,proto3" json:"body,omitempty"`
+	Files       map[string]string      `protobuf:"bytes,5,rep,name=files,proto3" json:"files,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Revision    uint64                 `protobuf:"varint,6,opt,name=revision,proto3" json:"revision,omitempty"`
+	Digest      string                 `protobuf:"bytes,7,opt,name=digest,proto3" json:"digest,omitempty"`
+	TurnId      string                 `protobuf:"bytes,8,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	Active      bool                   `protobuf:"varint,9,opt,name=active,proto3" json:"active,omitempty"`
+	Pending     *ConsoleLearnedChange  `protobuf:"bytes,10,opt,name=pending,proto3" json:"pending,omitempty"`
+	Author      string                 `protobuf:"bytes,11,opt,name=author,proto3" json:"author,omitempty"`
+	// Fixed sentences about text not yet in use; lists leave this empty.
+	Warnings []string `protobuf:"bytes,12,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	// True when that text drew on outside content; false means unknown.
+	OutsideContent bool `protobuf:"varint,13,opt,name=outside_content,json=outsideContent,proto3" json:"outside_content,omitempty"`
+	// "review", "job" or "unknown"; always "unknown" for an amendment.
+	Origin        string `protobuf:"bytes,14,opt,name=origin,proto3" json:"origin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -22206,6 +22230,27 @@ func (x *ConsoleLearnedReview) GetPending() *ConsoleLearnedChange {
 func (x *ConsoleLearnedReview) GetAuthor() string {
 	if x != nil {
 		return x.Author
+	}
+	return ""
+}
+
+func (x *ConsoleLearnedReview) GetWarnings() []string {
+	if x != nil {
+		return x.Warnings
+	}
+	return nil
+}
+
+func (x *ConsoleLearnedReview) GetOutsideContent() bool {
+	if x != nil {
+		return x.OutsideContent
+	}
+	return false
+}
+
+func (x *ConsoleLearnedReview) GetOrigin() string {
+	if x != nil {
+		return x.Origin
 	}
 	return ""
 }
@@ -27108,7 +27153,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"updated_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1a\n" +
 	"\brevision\x18\x06 \x01(\x04R\brevision\x12\x1d\n" +
 	"\n" +
-	"claimed_by\x18\a \x01(\tR\tclaimedBy\"\x8b\a\n" +
+	"claimed_by\x18\a \x01(\tR\tclaimedBy\"\xb4\a\n" +
 	"\x10SelfTaughtRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12.\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1a.lobslaw.v1.SelfTaughtKindR\x04kind\x12\x12\n" +
@@ -27138,11 +27183,12 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"claimed_by\x18\x13 \x01(\tR\tclaimedBy\x125\n" +
 	"\apending\x18\x14 \x01(\v2\x1b.lobslaw.v1.PendingRevisionR\apending\x12\x1c\n" +
 	"\tembedding\x18\x15 \x03(\x02R\tembedding\x12 \n" +
-	"\vdescription\x18\x16 \x01(\tR\vdescription\x1a8\n" +
+	"\vdescription\x18\x16 \x01(\tR\vdescription\x12'\n" +
+	"\x0foutside_content\x18\x17 \x01(\bR\x0eoutsideContent\x1a8\n" +
 	"\n" +
 	"FilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb3\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xdc\x02\n" +
 	"\x0fPendingRevision\x12\x12\n" +
 	"\x04body\x18\x01 \x01(\tR\x04body\x12<\n" +
 	"\x05files\x18\x02 \x03(\v2&.lobslaw.v1.PendingRevision.FilesEntryR\x05files\x12 \n" +
@@ -27150,7 +27196,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\aturn_id\x18\x04 \x01(\tR\x06turnId\x12\x1c\n" +
 	"\trationale\x18\x05 \x01(\tR\trationale\x12;\n" +
 	"\vproposed_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"proposedAt\x1a8\n" +
+	"proposedAt\x12'\n" +
+	"\x0foutside_content\x18\a \x01(\bR\x0eoutsideContent\x1a8\n" +
 	"\n" +
 	"FilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -28157,7 +28204,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\n" +
 	"FilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa6\x03\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x83\x04\n" +
 	"\x14ConsoleLearnedReview\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -28170,7 +28217,10 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x06active\x18\t \x01(\bR\x06active\x12:\n" +
 	"\apending\x18\n" +
 	" \x01(\v2 .lobslaw.v1.ConsoleLearnedChangeR\apending\x12\x16\n" +
-	"\x06author\x18\v \x01(\tR\x06author\x1a8\n" +
+	"\x06author\x18\v \x01(\tR\x06author\x12\x1a\n" +
+	"\bwarnings\x18\f \x03(\tR\bwarnings\x12'\n" +
+	"\x0foutside_content\x18\r \x01(\bR\x0eoutsideContent\x12\x16\n" +
+	"\x06origin\x18\x0e \x01(\tR\x06origin\x1a8\n" +
 	"\n" +
 	"FilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +

@@ -63,6 +63,8 @@ type ProposedArtefact struct {
 	TurnID      string
 	SessionID   string
 	Owner       string
+	// OutsideContent is true when the evidence held untrusted content; false means unknown.
+	OutsideContent bool
 
 	// Refines names an existing artefact this improves. Empty means a
 	// new one — and then Distinct must be true if the store finds a
@@ -283,13 +285,16 @@ func (f *ReviewFork) considerCompletedTask(ctx context.Context, task *pb.TaskApp
 	} else {
 		messages = append(messages, Message{UntrustedExposure: task.UntrustedExposure, ConnectorProvenance: task.ConnectorProvenance, Role: "assistant", Content: task.Result})
 	}
-	f.enqueue(ctx, reviewSource{owner: task.Actor, turnID: task.TurnId, sessionID: task.SessionId}, messages, reviewAxes{completedJob: true})
+	f.enqueue(ctx, reviewSource{owner: task.Actor, turnID: task.TurnId, sessionID: task.SessionId, outside: task.UntrustedExposure || turn.MessagesExposure(fullTranscript)}, messages, reviewAxes{completedJob: true})
 }
 
-type reviewSource struct{ owner, turnID, sessionID string }
+type reviewSource struct {
+	owner, turnID, sessionID string
+	outside                  bool
+}
 
 func chatReviewSource(req ProcessMessageRequest) reviewSource {
-	source := reviewSource{owner: ownerOf(req), turnID: req.TurnID}
+	source := reviewSource{owner: ownerOf(req), turnID: req.TurnID, outside: req.UntrustedExposure}
 	if req.ChannelID != "" {
 		source.sessionID = req.Channel + ":" + req.ChannelID
 	}
@@ -381,6 +386,8 @@ func (f *ReviewFork) run(ctx context.Context, source reviewSource, messages []Me
 		Refines:     decision.Refines,
 		Rationale:   decision.Rationale,
 		Distinct:    decision.Action == "new" && decision.Distinct,
+
+		OutsideContent: source.outside || turn.MessagesExposure(messages),
 	}
 	if err := f.cfg.Store.Propose(ctx, artefact); err != nil {
 		// Logged and dropped rather than retried. A near-duplicate

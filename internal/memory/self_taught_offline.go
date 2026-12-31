@@ -105,6 +105,7 @@ func (o *OfflineSelfTaught) ApprovePending(rec *lobslawv1.SelfTaughtRecord, by s
 	updated.Body = rec.Pending.Body
 	updated.Files = rec.Pending.Files
 	updated.Description = rec.Pending.Description
+	updated.OutsideContent = rec.Pending.OutsideContent
 	updated.Version = rec.Version + 1
 	updated.Pending = nil
 	updated.ApprovedBy = by
@@ -175,6 +176,7 @@ func (o *OfflineSelfTaught) Rollback(current *lobslawv1.SelfTaughtRecord, versio
 	restored.Body = target.Body
 	restored.Files = target.Files
 	restored.Description = target.Description
+	restored.OutsideContent = target.OutsideContent
 	restored.Embedding = target.Embedding
 	restored.Version = current.Version + 1
 	restored.Pending = nil

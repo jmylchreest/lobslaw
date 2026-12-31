@@ -278,6 +278,73 @@ func TestTaskReviewRequiresEligibleCommittedOutcome(t *testing.T) {
 	}
 }
 
+func TestReviewReportsOutsideContent(t *testing.T) {
+	t.Parallel()
+	plain := Message{Role: "user", Content: "Tidy the notes", ConnectorProvenance: turn.ProvenanceClean}
+	reply := Message{Role: "assistant", Content: "Done", ConnectorProvenance: turn.ProvenanceClean}
+	exposed := plain
+	exposed.UntrustedExposure = true
+	for _, test := range []struct {
+		name           string
+		turn           bool
+		messages, full []Message
+		want           bool
+	}{
+		{"none known", false, []Message{plain}, []Message{plain}, false},
+		{"turn", true, []Message{plain, reply}, nil, true},
+		{"earlier message", false, []Message{exposed, plain}, nil, true},
+		{"rest of the job", false, []Message{plain}, []Message{exposed, plain}, true},
+	} {
+		for _, route := range []string{"chat", "job"} {
+			if route == "chat" && test.full != nil && test.want {
+				continue // a chat has no wider transcript
+			}
+			t.Run(test.name+"/"+route, func(t *testing.T) {
+				t.Parallel()
+				f, store, provider := newFork(t, ReviewConfig{SkillToolIterations: 1})
+				provider.reply = decisionJSON(t, reviewDecision{Action: "new", Name: "tidy", Body: "steps", Distinct: true})
+				if route == "chat" {
+					req := aTurn()
+					req.UntrustedExposure = test.turn
+					f.Consider(t.Context(), req, test.messages, 1)
+				} else {
+					task := &pb.TaskApprovalRecord{UntrustedExposure: test.turn, ConnectorProvenance: turn.ProvenanceClean, State: pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED, PrivateReviewOrigin: true, Actor: "bot:researcher", TurnId: "turn", Result: "Done"}
+					for _, m := range test.messages {
+						task.Transcript = append(task.Transcript, turn.MessageToProto(m))
+					}
+					f.considerCompletedTask(t.Context(), task, test.full)
+				}
+				stopTestReview(t, f)
+				if got := store.calls(); len(got) != 1 || got[0].OutsideContent != test.want {
+					t.Errorf("proposed %+v, want outside content %v", got, test.want)
+				}
+			})
+		}
+	}
+}
+
+func TestReviewReportsWhatTheTurnRead(t *testing.T) {
+	t.Parallel()
+	for tool, want := range map[string]bool{"read": false, "fetch_url": true} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			env, _ := exposureEnvironment(t, exposureCall(tool), MockResponse{Content: "done"})
+			f, store, provider := newFork(t, ReviewConfig{SkillToolIterations: 1})
+			provider.reply = decisionJSON(t, reviewDecision{Action: "new", Name: "tidy", Body: "steps", Distinct: true})
+			env.agent.cfg.Review = f
+			req := confirmRequest(t)
+			req.Message, req.Channel, req.ChannelID, req.ConnectorProvenance = "tidy my notes", "rest", "chat", turn.ProvenanceClean
+			if resp, err := env.agent.RunToolCallLoop(t.Context(), req); err != nil || resp.NeedsConfirmation {
+				t.Fatalf("turn: %+v, %v", resp, err)
+			}
+			stopTestReview(t, f)
+			if got := store.calls(); len(got) != 1 || got[0].OutsideContent != want {
+				t.Errorf("proposed %+v, want outside content %v", got, want)
+			}
+		})
+	}
+}
+
 func TestNegativeIntervalDisablesAnAxis(t *testing.T) {
 	t.Parallel()
 	f, _, _ := newFork(t, ReviewConfig{SkillToolIterations: -1, MemoryTurnInterval: -1})
