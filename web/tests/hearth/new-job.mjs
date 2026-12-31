@@ -122,7 +122,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
         for (const day of ["Monday", "Thursday"]) await button(day).click();
       }
       await expect(summary).toContainText(sentence);
-      await expect(summary.getByRole("status")).toContainText(/^First run: /);
+      await expect(summary.getByRole("status").first()).toContainText(/^First run: /);
       const runs = summary.getByRole("listitem");
       await expect(runs).toHaveCount(cadence === "once" ? 1 : 4);
       await button("Try it once").click();
@@ -209,16 +209,16 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await text.fill("Slow preview");
     await expect.poll(() => asked).toBe(1);
     await when("Weekly").check();
-    await expect(summary.getByRole("status")).toContainText(/^First run: Mon/);
+    await expect(summary.getByRole("status").first()).toContainText(/^First run: Mon/);
     release();
     await page.waitForTimeout(400);
     for (const run of await summary.getByRole("listitem").allInnerTexts()) assert.match(run, /^Mon /, "a late preview replaced the newer one");
     failing = true;
     await when("Weekdays").check();
-    await expect(summary.getByRole("status")).toHaveText("No runs today");
+    await expect(summary.getByRole("status").first()).toHaveText("No runs today");
     failing = false;
     await button("Try the runs again").click();
-    await expect(summary.getByRole("status")).toContainText(/^First run: /);
+    await expect(summary.getByRole("status").first()).toContainText(/^First run: /);
     await page.context().close();
   }
 
@@ -286,6 +286,25 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await expect(text).toHaveValue("private words about pay");
     await expect(who("Anyone")).toBeChecked();
     assert.equal(page.url(), origin + "/jobs/new");
+    await page.context().close();
+  }
+
+  // Sending is said once, beside the button that shows it.
+  {
+    const page = await open();
+    const { text, button } = parts(page);
+    await page.goto(origin + "/jobs/new");
+    await text.fill("Say when this is sent");
+    let send;
+    const held = new Promise(resolve => { send = resolve; });
+    await page.route("**/v1/hearth/jobs", async route => { await held; await route.continue(); });
+    const regions = await page.getByRole("status").count();
+    await button("Start now").click();
+    const said = page.getByRole("status").filter({ hasText: "Starting the job…" });
+    await expect(said).toHaveCount(1);
+    assert.equal(await page.getByRole("status").count(), regions, "the message came with its own region, which may not be read out");
+    send();
+    await page.waitForURL(/\/(jobs|threads)\/(?!new)/);
     await page.context().close();
   }
 });

@@ -44,7 +44,7 @@
   .hb-readpage-column, .hb-readpage-page.wide .hb-readpage-column { padding: 20px; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); }
   .hb .hb-readpage-column .hb-page-title, .hb .hb-readpage-page.wide .hb-page-title { font-size: 30px; }
   .hb-readpage-bar {
-    position: fixed; z-index: 5; inset: auto 14px calc(var(--hb-phone-bar) + env(safe-area-inset-bottom, 0px)); display: flex; gap: 6px; padding: 6px;
+    position: fixed; z-index: 5; inset: auto 14px var(--hb-phone-bar); display: flex; gap: 6px; padding: 6px;
     border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-bar);
   }
   .hb .hb-readpage-bar > .hb-btn { flex: 1 0 auto; padding: 0 10px; }
@@ -53,6 +53,6 @@
   .hb-readpage-bar > a .hb-btn-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hb .hb-readpage-tools .hb-readpage-bar .hb-btn:not(.primary) { background-color: var(--hb-tonal); }
   /* Focus and the end of the page stay clear of the bar. */
-  .hb-readpage-body :is(a, button, input, select, textarea) { scroll-margin-bottom: calc(var(--hb-phone-bar) + 76px); }
+  .hb-readpage-body :is(a, button, input, select, textarea) { scroll-margin-bottom: 64px; }
   .hb-readpage-page:has(.hb-readpage-bar:not(:empty)) .hb-readpage-body { padding-bottom: 66px; }
 }

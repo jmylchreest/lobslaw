@@ -11,7 +11,7 @@ export function Learned() {
   const hobOf = (author?: string) => author?.startsWith("bot:") ? oneLine(botName(bots, author.slice(4))) : undefined;
 
   return <ScenePage
-    title={shown ? provenance(shown, hobOf(shown.author)).title : queue.loading || queue.error ? "Something learned" : "No ideas waiting"}
+    title={shown ? provenance(shown, hobOf(shown.author)).title : queue.error ? "Something learned" : queue.loading ? "Learned" : "No ideas waiting"}
     intro={shown && "Nothing changes until you choose."}>
     <LearnedIdeas queue={queue} hobOf={hobOf} />
   </ScenePage>;

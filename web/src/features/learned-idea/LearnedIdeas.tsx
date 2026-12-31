@@ -147,8 +147,11 @@ export function Proposal({ review, hob, answer, onDecide, onCheck }: {
     </div> : <div className="hb-learned-choose">
       {warns > 0 && <p><JumpTo to={warned}>{`Read the ${warns === 1 ? "warning" : `${warns} warnings`} before you choose`}</JumpTo></p>}
       <label><input type="checkbox" checked={read} disabled={busy} onChange={e => setRead(e.target.checked)} /> I have read the instructions and every file above.</label>
-      <p id={why}>{busy ? `Sending “${choice(answer!.approve)}”…`
-        : <>{answer ? "It is still waiting. If your first answer arrives late, whichever is taken first counts." : review.active ? "The version you approved stays in use unless you keep this one." : "It is not in use unless you keep it."}{!read && " Tick the box to choose."}</>}</p>
+      <p id={why}>
+        {/* Always present, so sending is announced. */}
+        <span role="status">{busy && `Sending “${choice(answer!.approve)}”…`}</span>
+        {!busy && <>{answer ? "It is still waiting. If your first answer arrives late, whichever is taken first counts." : review.active ? "The version you approved stays in use unless you keep this one." : "It is not in use unless you keep it."}{!read && " Tick the box to choose."}</>}
+      </p>
       <div>
         <Button disabled={!read} busy={busy} describedBy={described} onClick={() => choose(false)}>{choice(false)}</Button>
         <Button tone="primary" disabled={!read} busy={busy} describedBy={described} onClick={() => choose(true)}>{choice(true)}</Button>

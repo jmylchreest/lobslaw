@@ -5,7 +5,7 @@ export function Viewport() {
   useEffect(() => {
     const viewport = window.visualViewport;
     const root = document.documentElement;
-    let frame = 0;
+    let frame = 0, tall = window.innerHeight;
     const update = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
@@ -16,6 +16,10 @@ export function Viewport() {
         root.style.setProperty("--visible-height", `${Math.round(viewport.height)}px`);
         root.style.setProperty("--visible-top", `${Math.round(viewport.offsetTop)}px`);
         root.classList.toggle("keyboard-open", window.innerHeight - viewport.height > 120);
+        // A keyboard that shrinks the page can cover the field being typed in.
+        const field = document.activeElement;
+        if (tall - window.innerHeight > 120 && field?.matches("input, textarea")) field.scrollIntoView({ block: "nearest" });
+        tall = window.innerHeight;
       });
     };
     update();

@@ -7,8 +7,8 @@ import "./job-summary.css";
 const TINTS = ["green", "peach", "blue"];
 
 /** What is about to happen, in words, with the buttons that do it. */
-export function JobSummary({ bot, sentence, runs, status, statusId, note, children }: {
-  bot: string; sentence: SentencePart[]; runs?: { at: string; label: string }[]; status?: ReactNode; statusId?: string; note: string; children: ReactNode;
+export function JobSummary({ bot, sentence, runs, status, statusId, sending, note, children }: {
+  bot: string; sentence: SentencePart[]; runs?: { at: string; label: string }[]; status?: ReactNode; statusId?: string; sending?: string; note: string; children: ReactNode;
 }) {
   const title = useId();
   const tint = TINTS[(use(PortraitSlots).get(bot) ?? 0) % TINTS.length];
@@ -18,6 +18,8 @@ export function JobSummary({ bot, sentence, runs, status, statusId, note, childr
       <h2 id={title}>Summary</h2>
       <p className="hb-job-summary-sentence">{sentence.map((part, i) => part.strong ? <b key={i}>{part.text}</b> : part.text)}</p>
       <p className="hb-job-summary-status" id={statusId} role="status" tabIndex={-1}>{status}</p>
+      {/* Always present, so sending is announced. */}
+      <p className="sr-only" role="status">{sending}</p>
       {!!runs?.length && <ul aria-label="Next runs">{runs.map(run => <li key={run.at}><time dateTime={run.at}>{run.label}</time></li>)}</ul>}
       <p className="hb-job-summary-note">{note}</p>
       <div className="hb-job-actions">{children}</div>

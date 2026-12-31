@@ -25,7 +25,6 @@
 .hb-scenery .firefly { animation: hb-firefly 4s ease-in-out infinite; }
 
 :root[data-house-hidden] .hb-scenery :is(.house, .lane) { display: none; }
-.hb-scenery.still * { animation: none; }
 .hb-scenery.still .walker { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
   .hb-scenery * { animation: none !important; transition: none !important; }

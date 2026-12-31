@@ -225,4 +225,74 @@ await workshop(async ({ browser, origin }) => {
   assert.equal(await routine.locator("time").count(), 0);
   assert.ok(await routine.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
   await receiptPage.close();
+
+  // Zoomed in, the page scrolls so the message box has room above the menu.
+  for (const viewport of [{ width: 320, height: 256 }, { width: 360, height: 225 }, { width: 844, height: 170 }]) {
+    const size = `${viewport.width}x${viewport.height}`;
+    const short = await browser.newPage({ viewport, serviceWorkers: "block", timezoneId: "UTC" });
+    await short.goto(origin + "/bots/bracken");
+    const box = short.getByRole("main").getByRole("textbox");
+    await box.focus();
+    await short.keyboard.type("hello");
+    const send = short.getByRole("button", { name: "Send", exact: true });
+    const inSight = control => control.evaluate(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return [.2, .8].every(down => el.contains(document.elementFromPoint(x + width / 2, y + height * down)));
+    });
+    await expect.poll(() => inSight(box), `the message box is covered at ${size}`).toBe(true);
+    await send.focus();
+    await expect.poll(() => inSight(send), `Send is covered at ${size}`).toBe(true);
+    const room = await short.locator(".thread").evaluate(el => el.clientHeight);
+    assert.ok(room >= 120, `messages get ${room}px at ${size}`);
+    await short.context().setOffline(true);
+    await short.locator(".pwa-status").waitFor();
+    for (const control of [box, send]) {
+      await control.focus();
+      await expect.poll(() => inSight(control), `the offline notice covers the chat at ${size}`).toBe(true);
+    }
+    await short.close();
+  }
+
+  // On a phone the words get the whole width, with the buttons beneath.
+  for (const [width, path] of [[390, "/bots/bracken"], [320, "/bots/bracken"], [390, "/threads/support-report"]]) {
+    const phone = await browser.newPage({ viewport: { width, height: 740 }, serviceWorkers: "block", timezoneId: "UTC", hasTouch: true, isMobile: true });
+    await phone.goto(origin + path);
+    const words = phone.locator(".composer textarea"), send = phone.locator(".composer-send");
+    await words.fill("Could you compare the three broadband quotes and tell me which one is cheapest over two years?");
+    const [box, text, button] = [await phone.locator(".composer-in").boundingBox(), await words.boundingBox(), await send.boundingBox()];
+    assert.ok(text.width >= box.width - 4, `the words get ${text.width}px of ${box.width}px at ${width}px on ${path}`);
+    assert.ok(button.y >= text.y + text.height && button.x + button.width <= box.x + box.width, `Send is out of place at ${width}px on ${path}`);
+    assert.ok(await words.evaluate(el => el.scrollHeight <= el.clientHeight + 1), `the message is cut off at ${width}px on ${path}`);
+    await phone.close();
+  }
+
+  // On its side or sharing the screen, a phone still shows the whole message box.
+  for (const viewport of [{ width: 667, height: 375 }, { width: 375, height: 400 }]) {
+    const side = await browser.newPage({ viewport, serviceWorkers: "block", timezoneId: "UTC" });
+    await side.goto(origin + "/bots/bracken");
+    await side.locator(".composer-send").waitFor();
+    await expect.poll(() => side.evaluate(() => {
+      const bar = document.querySelector(".hb-tabbar")?.getBoundingClientRect().top ?? innerHeight;
+      return Math.max(0, document.querySelector(".composer-in").getBoundingClientRect().bottom - bar);
+    }), `the message box is not all in sight at ${viewport.width}x${viewport.height}`).toBe(0);
+    await side.close();
+  }
+
+  // A keyboard that shrinks the page leaves the box in sight.
+  {
+    const typing = await browser.newPage({ viewport: { width: 360, height: 740 }, serviceWorkers: "block", timezoneId: "UTC", hasTouch: true, isMobile: true });
+    await typing.goto(origin + "/bots/bracken");
+    const box = typing.getByRole("main").getByRole("textbox");
+    await box.tap();
+    for (const height of [420, 330, 300]) {
+      await typing.setViewportSize({ width: 360, height: 740 });
+      await typing.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await typing.setViewportSize({ width: 360, height });
+      await expect.poll(async () => {
+        const [field, bar] = [await box.boundingBox(), await typing.locator(".hb-tabbar").boundingBox()];
+        return field.y >= 0 && field.y + field.height <= bar.y + 1;
+      }, `the box is covered with ${height}px left`).toBe(true);
+    }
+    await typing.close();
+  }
 });

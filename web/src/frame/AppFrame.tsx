@@ -13,6 +13,7 @@ import { NeedsYouBanner, PhoneChips } from "../hearth/PhoneBar";
 import { botName, clock } from "../hearth/presentation";
 import { usePhoneLayout, WorkspaceHeader } from "../hearth/WorkspaceHeader";
 import { AccountMenu, HomeWordmark, WorkspaceIdentity } from "../hearth/WorkspaceIdentity";
+import { moveFocus, pageHeading } from "../lib/focus";
 import { Button } from "../ui/button";
 import { Beside } from "./beside";
 import { useFrameDesk } from "./DeskProvider";
@@ -22,15 +23,19 @@ import { Menu } from "./Menu";
 import { matchPage, type Page } from "./page";
 import { Stage } from "./Stage";
 import { useChatBeside } from "./useChatBeside";
+import { useLanding } from "./useLanding";
+import { useSettled } from "./useSettled";
 
 const applePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function AppFrame({ pages }: { pages: readonly Page[] }) {
-  const { state, error, retry, message, setMessage, groups, team, setGroup, userName, bots, coordinator, inbox: summary, approvals: teamApprovals, work, threads, mutate, newJob, setTopActions, prefSaving } = useFrameDesk();
+  const { state, error, retry, message, setMessage, groups, team, setGroup, userName, bots, coordinator, inbox: summary, approvals: teamApprovals, work, threads, mutate, newJob, setTopActions, prefSaving, read } = useFrameDesk();
   // Schedules has its own pause note.
   const onSchedules = !!useMatch({ path: "/schedules", end: true });
   const [commandOpen, setCommandOpen] = useState(false);
+  const settled = useSettled(!!state, read.hobs !== undefined && read.approvals !== undefined);
   const location = useLocation();
+  useLanding(location);
   const match = matchPage(pages, location);
   const page = match?.page;
   const searchable = !page?.bare;
@@ -58,7 +63,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
   const sectionNav = <Menu pages={pages} phone={phone} page={page} onSearch={() => setCommandOpen(true)} />;
 
   const routes = <Routes>{pages.map(page => <Route key={page.path} path={page.path} element={page.element} />)}</Routes>;
-  if (!state) return <Stage><title>{title}</title>{error ? <Unreachable detail={error} onRetry={retry} /> : <Opening />}</Stage>;
+  if (!state || !settled) return <Stage><title>{title}</title>{!state && error ? <Unreachable detail={error} onRetry={retry} /> : <Opening />}</Stage>;
   if (page?.bare) return <Stage><title>{title}</title>{routes}</Stage>;
 
   return (
@@ -97,7 +102,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
             {/* Only phones show this. Elsewhere it is under the hob list. */}
             {state.prefs.checksPaused && !onSchedules && <p className="hb-notice hb-paused-note">Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
             <DecisionNotices />
-            {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
+            {message && <div className="hb-receipt" role="status">{message}<button onClick={event => { moveFocus(event.currentTarget, pageHeading()); setMessage(""); }} aria-label="Dismiss message">×</button></div>}
             {phone && chat && <NeedsYouBanner />}
             {routes}
           </main>

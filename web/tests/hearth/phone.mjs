@@ -214,4 +214,24 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await phonePage.getByRole("navigation", { name: "Conversations", exact: true }).waitFor();
     await phoneContext.close();
   }
+
+  // Every tab is wide enough to tap, and large text takes a second row that the page makes room for.
+  {
+    const context = await browser.newContext({ viewport: { width: 320, height: 640 }, serviceWorkers: "block", timezoneId: "UTC" });
+    const page = await context.newPage();
+    await page.goto(origin + "/");
+    const bar = page.getByRole("navigation", { name: "Sections", exact: true });
+    await bar.waitFor();
+    const tabs = () => bar.evaluate(el => [...el.children].map(tab => {
+      const { x, y, width, height } = tab.getBoundingClientRect();
+      const words = [...tab.children].map(each => each.getBoundingClientRect());
+      return { name: tab.textContent, x, y, width, height, words: Math.max(...words.map(word => word.right)) - Math.min(...words.map(word => word.left)) };
+    }));
+    for (const tab of await tabs()) assert.ok(tab.width >= 44 && tab.height >= 44, `${tab.name} is ${tab.width}×${tab.height}px`);
+    assert.equal(new Set((await tabs()).map(tab => tab.y)).size, 1, "the tabs wrap at the usual size");
+    await bar.evaluate(el => { for (const each of el.querySelectorAll("*")) each.style.fontSize = "26px"; });
+    for (const tab of await tabs()) assert.ok(tab.words <= tab.width + 1, `${tab.name} spills out at twice the size`);
+    await expect.poll(() => page.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".hb-layout")).paddingBottom) - document.querySelector(".hb-tabbar").offsetHeight)).toBe(0);
+    await context.close();
+  }
 });
