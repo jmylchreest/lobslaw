@@ -15,14 +15,15 @@
   .hb-top .hb-workshop { overflow: hidden; color: var(--hb-ink); font: 600 14px/1.3 var(--hb-sans); white-space: nowrap; text-overflow: ellipsis; }
   .hb .hb-top .hb-workshop select { min-height: 45px; margin: -10px 0 -5px; }
 
-  .hb-chips { display: flex; gap: 6px; box-sizing: border-box; height: 45px; margin: -5px -14px -10px; padding: 5px 14px 10px; border-radius: 0 0 var(--hb-radius-lg) var(--hb-radius-lg); overflow-x: auto; scrollbar-width: none; }
+  /* Slides sideways, and fades at an edge with more beyond it. */
+  .hb-chips { display: flex; gap: 5px; box-sizing: border-box; height: 45px; margin: -5px -14px -10px; padding: 5px 24px 10px 14px; border-radius: 0 0 var(--hb-radius-lg) var(--hb-radius-lg); overflow-x: auto; scroll-padding-inline: 14px 24px; scrollbar-width: none; mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 20px), transparent); }
   .hb-chips::-webkit-scrollbar { display: none; }
-  .hb-chips > a { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; height: 30px; min-width: 44px; padding: 0 12px; border-radius: var(--hb-radius-pill); background: var(--hb-tonal); color: var(--hb-ink); font: 600 var(--hb-text-small)/1 var(--hb-sans); white-space: nowrap; }
+  .hb-chips > a { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box; height: 30px; min-width: 44px; padding: 0 9px; border-radius: var(--hb-radius-pill); background: var(--hb-tonal); color: var(--hb-ink); font: 600 var(--hb-text-small)/1 var(--hb-sans); white-space: nowrap; }
   .hb-chips > a::before { content: ""; position: absolute; inset: -6px -1px -11px; }
   .hb-chips > a:hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
   .hb-chips > a.active { background: var(--hb-button); color: var(--primary-ink); }
   .hb-chips .hb-count { min-width: 18px; padding: 0 4px; font-size: 12px; line-height: 18px; }
-  .hb-chip-hob { padding-left: 6px; }
+  .hb .hb-chips > .hb-chip-hob { padding-left: 5px; }
   .hb-chip-ring { flex: none; line-height: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--hb-card), 0 0 0 3px var(--hb-idle-ring); }
   .hb-chip-ring.working { box-shadow: 0 0 0 1.5px var(--hb-card), 0 0 0 3px var(--hb-moss-ring); }
   .hb-chip-ring.attention { box-shadow: 0 0 0 1.5px var(--hb-card), 0 0 0 3px var(--hb-ember-ring); }

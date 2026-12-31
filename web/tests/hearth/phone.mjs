@@ -29,8 +29,21 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     assert.deepEqual(await phoneHeader(), phoneChatHeader);
   }
 
-  // Answered first, so only the requests asked for below are waiting.
+  // What needs you leads the row, then goes back to its place once answered.
+  const chips = page.locator(".hb-chips a"), row = page.locator(".hb-chips");
+  const chipOrder = () => chips.evaluateAll(all => all.map(el => (el.getAttribute("aria-label") ?? el.querySelector(".sr-only").textContent).split(",")[0]));
+  assert.deepEqual(await chipOrder(), ["Fern", "HOB-2", "Bracken", "Pip"]);
+  assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth), "three hobs and a job do not fit a phone");
+  await page.setViewportSize({ width: 320, height: 640 });
+  await row.evaluate(el => el.scrollTo(el.scrollWidth, 0));
+  assert.ok(await row.evaluate(el => el.lastElementChild.getBoundingClientRect().right <= el.getBoundingClientRect().right - 20), "the last chip stays under the fade");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const lead = page.getByRole("navigation", { name: "Hobs and jobs", exact: true }).getByRole("link", { name: /^Bracken, / });
+  await lead.focus();
+  // Answered here, so only the requests asked for below are waiting.
   await post("/v1/hearth/jobs/pricing-scan", { action: "approve" });
+  await expect.poll(async () => (await chipOrder()).slice(0, 3), { timeout: 20_000 }).toEqual(["Bracken", "Fern", "Pip"]);
+  await expect(lead).toBeFocused();
   // Touch controls take a 44px tap; phones have no /schedule chip.
   {
     const touchContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block", timezoneId: "UTC" });
