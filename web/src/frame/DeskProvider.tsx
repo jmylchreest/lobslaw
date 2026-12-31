@@ -40,6 +40,8 @@ export interface Desk {
   keptLearned: Kept<LearnedState>;
   state: Snapshot;
   user: string;
+  /** The signed-in person's display name, for chat. */
+  userName: string;
   team?: Group;
   bots: Bot[];
   /** Every hob, in any workshop. */
@@ -85,7 +87,6 @@ export interface FrameDesk extends Omit<Desk, "state"> {
   message: string;
   groups: Group[];
   setGroup: (id: string) => void;
-  userName: string;
   setTopActions: (slot: HTMLDivElement | null) => void;
 }
 

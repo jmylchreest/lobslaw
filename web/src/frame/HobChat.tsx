@@ -18,7 +18,6 @@ import { botName, clock, fileKilobytes, hobRole, reportVersion } from "../lib/pr
 import { serverNow } from "../lib/progress";
 import { ReportReading } from "../features/report-reading";
 import { ScheduleReceiptCard, useScheduleReceipts } from "../features/schedule-receipt";
-import { personName } from "./WorkspaceIdentity";
 
 type Props = {
   bot: Bot;
@@ -31,7 +30,7 @@ type Props = {
 
 /** One hob's chat with everything the Hearth adds to it. */
 export function HobChat({ bot, onDetach, panel, headerActions, actionsSlot }: Props) {
-  const {state,bots,coordinator,team,user,inbox,taskRecords,debug,threads,newJob,reloadTeam}=useDesk();
+  const {state,bots,coordinator,team,user,userName,inbox,taskRecords,debug,threads,newJob,reloadTeam}=useDesk();
   const {sessions}=useChatSessions();
   const {reports,attach}=useChatReports();
   const asked=reports[bot.id];
@@ -69,7 +68,7 @@ export function HobChat({ bot, onDetach, panel, headerActions, actionsSlot }: Pr
   return <BotRoom key={place} conversationId={bot.id} onChanged={()=>void reloadTeam()} presentation={{main,panel,place,onNewJob:text=>newJob({bot:main?"":bot.id,...(text&&{text})}),role:hobRole(bot),demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
     taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports,progress:state.progress,now:serverNow(state)},pending:pending.length?pending:undefined,
     suggestions:main&&state.chatExample?[{label:"Try an example",text:state.chatExample}]
-      :main&&!state.demo&&serverTools?startersFor(bot.tools,serverTools.map(t=>t.name)).slice(0,3).map(s=>({label:s.start,text:s.first,firstOnly:true})):undefined,you:personName(user),
+      :main&&!state.demo&&serverTools?startersFor(bot.tools,serverTools.map(t=>t.name)).slice(0,3).map(s=>({label:s.start,text:s.first,firstOnly:true})):undefined,you:userName,
     actionsSlot,headerActions,
   }}/>;
 }

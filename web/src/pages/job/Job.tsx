@@ -12,7 +12,6 @@ import { botName, isActiveJob } from "../../lib/presentation";
 import { serverNow } from "../../lib/progress";
 import { TeachOnce } from "../../features/teach-once";
 import { usePhoneLayout } from "../../frame/WorkspaceHeader";
-import { personName } from "../../frame/WorkspaceIdentity";
 import { moveFocus } from "../../lib/focus";
 import { jobIntro, jobSource, recordRows, threadEntries } from "../../lib/jobView";
 import { ScenePage } from "../../templates/scene-page";
@@ -48,7 +47,7 @@ export function NoJob({ chat }: { chat: boolean }) {
 }
 
 export function JobView({ thread }: { thread: JobThread }) {
-  const { state, bots, roster, team, groups, setGroup, user, coordinator, taskRecords, jobStops, restarting, setRestarting, mutate, reload, setMessage } = useDesk();
+  const { state, bots, roster, team, groups, setGroup, userName, coordinator, taskRecords, jobStops, restarting, setRestarting, mutate, reload, setMessage } = useDesk();
   const { sessions } = useChatSessions();
   const phone = usePhoneLayout();
   const talk = useRef<JobConversationHandle>(null);
@@ -116,7 +115,7 @@ export function JobView({ thread }: { thread: JobThread }) {
   return <ScenePage close title={thread.title} intro={jobIntro(thread, name, state.progress, { now, stopping })}
     actions={elsewhere && <Button onClick={() => open(elsewhere.id)}>{`Open ${elsewhere.name}`}</Button>}>
     <JobBoard stacked={phone}
-      talk={<JobConversation ref={talk} thread={thread} name={name} you={personName(user) || "You"} lead={coordinator?.id} botName={hob} reachable={here}
+      talk={<JobConversation ref={talk} thread={thread} name={name} you={userName || "You"} lead={coordinator?.id} botName={hob} reachable={here}
         startedBy={source.asked ? undefined : source.by} {...sources} />}
       record={<JobRecord title={thread.live ? "Steps" : `What ${name} has done`} empty="Nothing to show yet." onAnswer={() => talk.current?.request()}
         rows={recordRows(thread, entries, { artifacts: state.artifacts, demo: state.demo, now, hob })} />}
