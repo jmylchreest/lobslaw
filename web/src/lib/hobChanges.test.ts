@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type Bot } from "../api";
-import { changeHob, impactText, keepNote, keptNote, latestOnly, noteKey, noteLanded, notesRead, noteView, readHob, removeHob, saveNote, stillHere } from "./hobChanges";
+import { changeHob, impactText, keepNote, keptNote, laterNote, latestOnly, noteKey, noteLanded, notesRead, noteView, readHob, removeHob, saveNote, stillHere, type ReadNote } from "./hobChanges";
 
 const fern = { id: "fern", display_name: "Fern", enabled: true, revision: 3, created_at: "one" } as Bot;
 const roster = () => {
@@ -151,12 +151,12 @@ describe("notes", () => {
     const store = (note: string) => { at.note = note; at.revision++; return { revision: `${at.revision}` }; };
     const look = () => { Object.assign(page, at); notesRead("ann", { [bot]: page.note }); };
     const reload = vi.fn(async () => look());
-    const post = vi.fn(async (text: string, from: string) => {
+    const post = vi.fn(async (text: string, from: string): Promise<{ revision?: string }> => {
       if (at.note !== from && at.note !== text) throw new ApiError(409, "the saved note changed elsewhere");
       return store(text);
     });
     const read = vi.fn(async () => ({ note: at.note, revision: `${at.revision}`, checksNotes }));
-    const show = (note: string, revision = "0") => { if (page.revision < Number(revision)) page.note = note; };
+    const show = (saved: ReadNote, over: string) => { page.note = laterNote({ note: page.note, revision: `${page.revision}` }, saved, over); };
     return { at, store, look, setMessage, reload, post, read, save: () => saveNote(key, "Fern", page.note, { read, post, show, reload, setMessage }),
       type: (text: string) => { const { from } = noteView(kept(bot), page.note); keepNote(key, { ...kept(bot), from, text }); },
       view: () => noteView(kept(bot), page.note), landed: () => noteLanded(kept(bot), page.note) };
@@ -192,6 +192,28 @@ describe("notes", () => {
     await run.save();
     expect(run.post).toHaveBeenLastCalledWith("second", "first");
     expect(run.at.note).toBe("second");
+  });
+
+  it("saves again when the server doesn't number its saves", async () => {
+    const run = saving("fourteen", "original");
+    run.post.mockImplementationOnce(async text => { run.store(text); return {}; });
+    run.reload.mockImplementation(async () => run.type("second"));
+    run.type("first");
+    await run.save();
+    expect(run.view()).toEqual({ text: "second", from: "first" });
+    await run.save();
+    expect(run.at.note).toBe("second");
+  });
+
+  it.each([
+    ["an older page", "1", "2", "mine"], ["a newer page", "3", "2", "original"], ["the same save", "2", "2", "original"],
+    ["no number from the save", "1", undefined, "mine"], ["no number from the page", undefined, "2", "mine"],
+  ])("shows the later note, with %s", (_, page, saved, shown) => {
+    expect(laterNote({ note: "original", revision: page }, { note: "mine", revision: saved }, "original")).toBe(shown);
+  });
+
+  it("keeps someone else's note when neither read is numbered", () => {
+    expect(laterNote({ note: "theirs" }, { note: "mine" }, "original")).toBe("theirs");
   });
 
   it("saves again after a lost reply was found to have landed, without a refresh", async () => {
