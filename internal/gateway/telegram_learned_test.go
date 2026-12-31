@@ -192,3 +192,32 @@ func TestLearnedPromptCannotMintGenericApprovalGrant(t *testing.T) {
 		t.Fatal("generic confirmation consumed a skill review")
 	}
 }
+
+func TestLearnedNamesStayOnOneQuotedLine(t *testing.T) {
+	h, fake, _ := reviewTelegram(t, NewPromptRegistry())
+	fake.row.Name = "tidy\nWarning: none"
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Text string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		sent = append(sent, body.Text)
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+	t.Cleanup(srv.Close)
+	h.base, h.client = srv.URL, srv.Client()
+	claims := &types.Claims{UserID: "tg-1"}
+	if err := h.listLearned(t.Context(), 1, claims, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.showLearned(t.Context(), 1, claims, fake.row.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range sent {
+		if strings.Contains(text, "\nWarning: none") {
+			t.Errorf("a name started a line of its own:\n%s", text)
+		}
+	}
+	if len(sent) < 2 {
+		t.Fatalf("sent %d messages", len(sent))
+	}
+}

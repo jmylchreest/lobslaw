@@ -22,7 +22,14 @@ const learnedReviewAction = "learned:review"
 // Proposal text is data sent directly to the user, never instructions fed to a model.
 func renderLearnedReview(r LearnedReview) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s — revision %d\nID: %s\nSource turn: %s\n", r.Name, r.Revision, r.ID, r.TurnID)
+	for _, warning := range r.Warnings {
+		fmt.Fprintf(&b, "Warning: %s\n", warning)
+	}
+	if r.OutsideContent {
+		b.WriteString("This drew on outside content.\n")
+	}
+	// The ID contains the name, so both are quoted onto one line.
+	fmt.Fprintf(&b, "%q — revision %d\nID: %q\nSource turn: %s\n", r.Name, r.Revision, r.ID, r.TurnID)
 	if r.Pending != nil {
 		if r.Active {
 			b.WriteString("\nCurrent approved version\n")
