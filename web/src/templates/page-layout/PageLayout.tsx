@@ -9,7 +9,7 @@ export function PageLayout({ title, eyebrow, intro, actions, children }: PageLay
     <header className="hb-page-head">
       <div>
         {eyebrow && <p className="hb-page-eyebrow">{eyebrow}</p>}
-        <h1 className="hb-page-title">{title}</h1>
+        <h1 className="hb-page-title" tabIndex={-1}>{title}</h1>
         {intro && <p className="hb-page-intro">{intro}</p>}
       </div>
       {actions}

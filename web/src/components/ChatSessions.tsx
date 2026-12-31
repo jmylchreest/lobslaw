@@ -1,5 +1,6 @@
 import { createContext, useCallback, use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, api, botReply, type ChatTurn, type ContextUsage, type ReportReference, type TaskMessage, type ToolReceipt } from "../api";
+import { inTime } from "../lib/inTime";
 import { useFeedback } from "./Motion";
 import type { MessageFile } from "../uploads";
 import { useUploadAcceptance } from "./Uploads";
@@ -37,6 +38,26 @@ interface ChatSession {
   replyContext?: ReplyContext;
   discoveredReply?: ReplyContext;
   ask: { id: string; reason: string; action?: string; resource?: string } | null;
+  /** Unsent messages written away from this composer, such as about one job. */
+  asides?: Record<string, Aside>;
+}
+export interface Aside { text: string; refused?: string; unsure?: string; about?: string }
+
+const UNCONFIRMED_SEND = "Couldn't confirm this was sent.";
+/** Whether a send may have arrived, though a repeat may have been refused. */
+export const isUnconfirmed = (error: Error | null | undefined) => !!error?.message.startsWith(UNCONFIRMED_SEND);
+/** A server or proxy failure may follow the message being taken. */
+export const sendRefused = (error: unknown) => error instanceof ApiError && error.status !== 408 && error.status < 500;
+/** A send not yet accepted, whose ID a repeat reuses. */
+interface Unaccepted { id: string; box: string; botId: string; text: string; uploadIDs: string[]; from?: string; stop?: boolean; failure: Error; looking: AbortController }
+
+/** Clears an accepted aside, unless newer words have replaced it. */
+export function takenAside(asides: ChatSession["asides"], key: string, sent: string, id?: string): ChatSession["asides"] {
+  const { [key]: held, ...others } = asides ?? {};
+  if (!held) return asides;
+  if (held.text.trim() === sent.trim()) return others;
+  // A note about another send stays.
+  return held.about && held.about !== id ? asides : { ...others, [key]: { text: held.text } };
 }
 const empty: ChatSession = { messages: [], historyLoaded: false, busy: false, working: false, draft: "", partial: "", liveReply: null, turnId: null, notice: "", ahead: null, error: null, interrupted: false, resumable: false, ask: null, reconnecting: false };
 
@@ -73,8 +94,9 @@ export function mergeHistory(history: ChatMessage[], live: ChatMessage[], latest
 }
 const ChatContext = createContext<{
   sessions: Record<string, ChatSession>;
-  /** `keepDraft` leaves the composer alone, for a send that is not the composer's text. */
-  send: (botId: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: ReportReference, job?: string, keepDraft?: boolean) => Promise<void>;
+  /** `keep` spares the composer: true, or the sent aside's key. */
+  send: (botId: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: ReportReference, job?: string, keep?: boolean | string) => Promise<void>;
+  aside: (botId: string, key: string, text: string) => void;
   /** Continues an interrupted turn from its saved checkpoint instead of resending the message. */
   resume: (botId: string, name: string) => Promise<void>;
   stop: (botId: string) => void;
@@ -168,6 +190,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   // The running reply an undelivered Stop was meant for, kept apart from the attempt's stale-read check.
   const unsentStop = useRef(new Map<string, string>());
   const creating = useRef(new Map<string, boolean>());
+  const unaccepted = useRef(new Map<string, Unaccepted>());
   const mounted = useRef(true);
   const conversation = useRef<string | null>(null);
   const viewing = useCallback((botId: string) => {
@@ -184,6 +207,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     const active = watchers.current;
     const pending = retries.current;
     const reads = discoveryReads.current;
+    const unsure = unaccepted.current;
     return () => {
       mounted.current = false;
       for (const retry of pending.values()) window.clearTimeout(retry.timer);
@@ -192,13 +216,44 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       active.clear();
       for (const controller of reads.values()) controller.abort();
       reads.clear();
+      for (const sent of unsure.values()) sent.looking.abort();
     };
   }, []);
+
+  // The server has this turn, so nothing of it is unsent.
+  const settle = useCallback((botId: string, turn: ChatTurn) => {
+    for (const [content, sent] of unaccepted.current) {
+      if (sent.botId !== botId || sent.id !== turn.id) continue;
+      unaccepted.current.delete(content);
+      sent.looking.abort();
+      acceptUploads(sent.box, sent.uploadIDs);
+      update(botId, (s) => ({ ...s, error: s.error === sent.failure ? null : s.error,
+        asides: sent.from ? takenAside(s.asides, sent.from, sent.text, sent.id) : s.asides,
+        draft: !sent.from && s.draft.trim() === sent.text.trim() ? "" : s.draft }));
+      if (sent.stop && activeTurn(turn)) void api.stopChatTurn(turn.id).catch((error: Error) => update(botId, (s) => ({ ...s, error })));
+    }
+  }, [acceptUploads, update]);
+
+  // An older turn joins the conversation without taking it over.
+  const recall = useCallback((botId: string, turn: ChatTurn) => update(botId, (s) => {
+    const data = turn.data ?? {}, serverId = data.turnId ?? data.turn_id;
+    const durableTurnId = typeof serverId === "string" ? serverId : undefined;
+    const reply = turn.event === "reply" || turn.event === "final" ? botReply(data) : undefined;
+    let messages = s.messages;
+    const add = (from: ChatMessage["from"], id: string, text: string) => {
+      if (!text.trim() || messages.some((m) => m.id === id || !!durableTurnId && m.from === from && m.durableTurnId === durableTurnId)) return;
+      messages = [...messages, { kind: "said", id, from, text, at: nextMessageTime(messages, Date.parse(turn.created_at)), recovered: true, durableTurnId, files: from === "me" ? turn.files : undefined }];
+    };
+    add("me", `message-${turn.id}`, turn.message);
+    if (reply) add("bot", `reply-${turn.id}`, String(reply.text ?? data.reply ?? ""));
+    return { ...s, messages };
+  }), [update]);
 
   const apply = useCallback((botId: string, turn: ChatTurn, recovered: boolean) => {
     const at = new Date(turn.created_at).getTime();
     const replyId = `reply-${turn.id}`;
     if (!mounted.current || supersededTurn(newest.current.get(botId), turn)) return false;
+    settle(botId, turn);
     const newAttempt = newest.current.get(botId)?.id !== turn.id;
     newest.current.set(botId, turn);
     update(botId, (s) => {
@@ -228,7 +283,9 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         });
       }
       const active = activeTurn(turn);
-      const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: null, interrupted: false, resumable: false, ahead: null,
+      // Another turn says nothing about a send still in doubt.
+      const doubt = isUnconfirmed(s.error) ? s.error : null;
+      const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: doubt, interrupted: false, resumable: false, ahead: null,
         partial: active && !newAttempt ? s.partial : "",
         liveReply: active ? { id: replyId, at: nextMessageTime(messages, at + 1) } : null };
       if (turn.event === "needs_confirmation" && active) return { ...common, notice: "Your approval is needed to continue.", ask: {
@@ -256,7 +313,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       return { ...common, ask: null, notice: "Reply interrupted.", interrupted: turn.state === "interrupted", resumable: turn.state === "interrupted" && !!turn.checkpoint_available && !turn.checkpoint_uncertain, error: new Error(String(data.message ?? "The reply was interrupted. Review the conversation before sending again.")) };
     });
     return true;
-  }, [update]);
+  }, [settle, update]);
 
   const stopTurn = useCallback((botId: string, id: string) => {
     const controller = watchers.current.get(botId);
@@ -335,6 +392,35 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     if (watchers.current.get(botId) === controller) watchers.current.delete(botId);
   }, [adopt, notify, update]);
 
+  // Looks for a send whose answer was lost, until twenty looks find nothing.
+  const confirm = useCallback(async (botId: string, name: string, sent: Unaccepted) => {
+    const { signal } = sent.looking;
+    let missing = 0;
+    for (let wait = 1200; !signal.aborted && missing < 20; wait = Math.min(wait * 2, 30_000)) {
+      await pause(signal, wait);
+      if (signal.aborted) return;
+      try {
+        const turn = await api.chatTurn(sent.id, AbortSignal.any([signal, inTime()]));
+        if (signal.aborted) return;
+        const busy = watchers.current.has(botId);
+        // A running reply needs watching, so wait until we can.
+        if (busy && activeTurn(turn)) continue;
+        const older = busy || supersededTurn(newest.current.get(botId), turn);
+        settle(botId, turn);
+        if (older) return recall(botId, turn);
+        const controller = new AbortController();
+        watchers.current.set(botId, controller);
+        await watch(botId, turn, name, controller, false);
+        return;
+      } catch (error) {
+        if (!(error instanceof ApiError)) continue;
+        if (error.status === 401 || error.status === 403) return;
+        // It may still be on its way, so a miss never means it was refused.
+        if (error.status === 404) missing++;
+      }
+    }
+  }, [settle, recall, update, watch]);
+
   const restoreReply = useCallback((botId: string, latest: Awaited<ReturnType<typeof api.latestChatTurn>>) => {
     if (!latest.reply_turn_id) return;
     const discoveredReply = { id: latest.reply_turn_id, durableId: latest.reply_durable_turn_id, usage: latest.reply_context_usage ?? undefined };
@@ -409,22 +495,36 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   }, [restoreReply, retryDiscovery, watch]);
   recoverRef.current = recover;
 
-  const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference, job?: string, keepDraft = false) => {
+  const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference, job?: string, keep: boolean | string = false) => {
+    const from = typeof keep === "string" ? keep : undefined;
     if ((!text.trim() && !uploadIDs.length) || watchers.current.has(botId)) return;
     attempts.current.delete(botId);
     unsentStop.current.delete(botId);
     const controller = new AbortController();
     watchers.current.set(botId, controller);
     creating.current.set(botId, false);
-    update(botId, (s) => ({ ...s, turnId: null, busy: true, working: true, ask: null, error: null, interrupted: false, resumable: false, notice: "Sending your message…" }));
-    const id = requestID();
+    update(botId, (s) => ({ ...s, turnId: null, busy: true, working: true, ask: null, error: from && isUnconfirmed(s.error) ? s.error : null, interrupted: false, resumable: false, notice: "Sending your message…",
+      asides: from && s.asides?.[from] ? { ...s.asides, [from]: { text: s.asides[from].text } } : s.asides }));
+    const box = from ?? (botId ? `bot:${botId}` : "assistant");
+    const content = JSON.stringify([box, botId, text, uploadIDs, report, job]);
+    const before = unaccepted.current.get(content);
+    before?.looking.abort();
+    unaccepted.current.delete(content);
+    const id = before?.id ?? requestID();
+    const create = () => api.createChatTurn(id, botId, text, undefined, uploadIDs, report, job, inTime());
+    let accepted = false, unsure = isUnconfirmed(before?.failure);
     try {
       // Retrying the same id recovers a lost creation response, never a second turn.
       let turn: ChatTurn;
-      try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report, job); }
+      try { turn = await create(); }
       catch (error) {
         if (error instanceof ApiError && error.status === 409) {
-          const latest = await api.latestChatTurn(botId);
+          // Follow the other reply apart from this one, which is still looked for.
+          if (unsure) {
+            discovered.current.delete(botId);
+            throw error;
+          }
+          const latest = await api.latestChatTurn(botId, undefined, inTime()).catch(() => { throw error; });
           restoreReply(botId, latest);
           creating.current.delete(botId);
           if (latest.turn && !supersededTurn(newest.current.get(botId), latest.turn)) {
@@ -433,20 +533,40 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
           }
           throw error;
         }
-        if (error instanceof ApiError) throw error;
-        try { turn = await api.createChatTurn(id, botId, text, undefined, uploadIDs, report, job); }
-        catch { turn = await api.chatTurn(id); }
+        if (sendRefused(error)) throw error;
+        unsure = true;
+        if ((error as Error).name === "TimeoutError") throw error;
+        try { turn = await create(); }
+        catch (again) {
+          turn = await api.chatTurn(id, inTime()).catch(() => { throw again; });
+        }
       }
       if (!mounted.current) return;
+      accepted = true;
       const shouldStop = creating.current.get(botId);
       creating.current.delete(botId);
-      acceptUploads(botId ? `bot:${botId}` : "assistant", uploadIDs);
-      update(botId, (s) => ({ ...s, draft: keepDraft ? s.draft : "", messages: [...s.messages, { kind: "said", id: `message-${turn.id}`, from: "me", text, at: nextMessageTime(s.messages, Date.parse(turn.created_at)), animate: true, files, job }] }));
+      acceptUploads(box, uploadIDs);
+      update(botId, (s) => ({ ...s, draft: keep ? s.draft : "", asides: from ? takenAside(s.asides, from, text) : s.asides, messages: [...s.messages, { kind: "said", id: `message-${turn.id}`, from: "me", text, at: nextMessageTime(s.messages, Date.parse(turn.created_at)), animate: true, files, job }] }));
+      // A repeat can answer with a turn since passed.
+      if (supersededTurn(newest.current.get(botId), turn)) recall(botId, turn);
       const watching = watch(botId, turn, name, controller, false);
       if (shouldStop && activeTurn(turn)) stopTurn(botId, turn.id);
       await watching;
     } catch (error) {
-      if (mounted.current) update(botId, (s) => ({ ...s, turnId: newest.current.get(botId)?.id ?? null, busy: false, working: false, liveReply: null, error: error as Error }));
+      if (!mounted.current) return;
+      const unsent = !accepted;
+      // An earlier try may still land, whatever became of the repeat.
+      const { message } = error as Error;
+      const failure = !unsent || !unsure ? error as Error : new Error(sendRefused(error) ? `${UNCONFIRMED_SEND} Trying again was refused: ${message}` : UNCONFIRMED_SEND);
+      if (unsent) {
+        const sent: Unaccepted = { id, box, botId, text, uploadIDs, from, stop: creating.current.get(botId), failure, looking: new AbortController() };
+        unaccepted.current.set(content, sent);
+        if (unsure) void confirm(botId, name, sent);
+      }
+      // An unsent aside says so where it was written.
+      const aside = unsent ? from : undefined;
+      update(botId, (s) => ({ ...s, turnId: newest.current.get(botId)?.id ?? null, busy: false, working: false, liveReply: null, error: aside ? s.error : failure,
+        asides: aside ? { ...s.asides, [aside]: { text: s.asides?.[aside]?.text ?? text, about: id, ...(unsure ? { unsure: failure.message } : { refused: message }) } } : s.asides }));
     } finally {
       if (watchers.current.get(botId) === controller) {
         watchers.current.delete(botId);
@@ -454,7 +574,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       }
       if (mounted.current) void recover(botId, name);
     }
-  }, [update, watch, acceptUploads, recover, restoreReply, stopTurn]);
+  }, [update, watch, acceptUploads, recover, restoreReply, stopTurn, confirm, recall]);
 
   const resume = useCallback(async (botId: string, name: string) => {
     if (watchers.current.has(botId)) return;
@@ -550,13 +670,14 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   }, [recover, update]);
   const answered = useCallback((botId: string, promptId: string) => update(botId, (s) => ({ ...s, ask: acknowledgePrompt(s.ask, promptId) })), [update]);
   const draft = useCallback((botId: string, value: string) => update(botId, (s) => ({ ...s, draft: value })), [update]);
+  const aside = useCallback((botId: string, key: string, text: string) => update(botId, (s) => ({ ...s, asides: { ...s.asides, [key]: { text } } })), [update]);
   const attach = useCallback((botId: string, report?: ReportReference) => update(botId, (s) => ({ ...s, report })), [update]);
   const attached = JSON.stringify(Object.entries(sessions).flatMap(([id, { report }]) => report ? [[id, report]] : []));
   const reports = useMemo(() => ({ reports: Object.fromEntries(JSON.parse(attached) as [string, ReportReference][]), attach }), [attached, attach]);
   const waiting = JSON.stringify(Object.entries(sessions).flatMap(([id, { ask }]) => ask ? [[id, ask]] : []));
   const asks = useMemo(() => Object.fromEntries((JSON.parse(waiting) as [string, ChatSession["ask"]][]).map(([id, ask]) => [id, { ask }])), [waiting]);
   return (
-    <ChatContext value={{ sessions, send, resume, stop, recover, history, answered, draft, viewing }}>
+    <ChatContext value={{ sessions, send, resume, stop, recover, history, answered, draft, aside, viewing }}>
       <AskContext value={asks}><ReportContext value={reports}>{children}</ReportContext></AskContext>
     </ChatContext>
   );

@@ -41,9 +41,11 @@ export function boardColumn(thread: Pick<JobThread, "tone" | "open">): BoardColu
 }
 
 /** Open jobs always show; finished ones only if they ended in the window. */
-export function inBoardTime(thread: Pick<JobThread, "ended">, time: BoardTime, now: number, zone: string) {
-  if (time === "all" || thread.ended === undefined) return true;
-  return time === "today" ? dayIn(thread.ended, zone) >= dayIn(now, zone) : thread.ended >= now - WEEK_MS;
+export function inBoardTime(thread: Pick<JobThread, "ended"> & Partial<Pick<JobThread, "open" | "at">>, time: BoardTime, now: number, zone: string) {
+  if (time === "all" || thread.open) return true;
+  const ended = thread.ended ?? thread.at;
+  if (ended === undefined) return true;
+  return time === "today" ? dayIn(ended, zone) >= dayIn(now, zone) : ended >= now - WEEK_MS;
 }
 
 /** The hob doing the work now: a Hearth job's own hob, or the step in hand for work handed out from chat. */

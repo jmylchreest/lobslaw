@@ -42,8 +42,8 @@
 .hb-btn.accent,.hb-btn.accent:hover:not(:disabled) { color: var(--hb-moss); }
 .hb :is(.btn, .hb-btn):disabled { background: var(--hb-tonal); border-color: transparent; box-shadow: none; }
 /* Buttons on amber are white, wherever the amber is. */
-.hb :is(.hb-card.attention, .hb-team-permission, .hb-job-permission, .hb-request-strip, .hb-notice) .hb-btn:not(.primary, .ghost) { background-color: var(--hb-card); }
-.hb :is(.hb-card.attention, .hb-team-permission, .hb-job-permission, .hb-request-strip, .hb-notice) .hb-btn:not(.primary, .ghost):hover:not(:disabled) { background-color: var(--hb-tonal); }
+.hb :is(.hb-card.attention, .hb-team-permission, .hb-request-strip, .hb-notice) .hb-btn:not(.primary, .ghost) { background-color: var(--hb-card); }
+.hb :is(.hb-card.attention, .hb-team-permission, .hb-request-strip, .hb-notice) .hb-btn:not(.primary, .ghost):hover:not(:disabled) { background-color: var(--hb-tonal); }
 .hb-btn[aria-busy=true] { pointer-events: none; }
 .hb-spinner { flex: none; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; animation: hb-spin .8s linear infinite; }
 @keyframes hb-spin { to { transform: rotate(1turn); } }
@@ -258,21 +258,6 @@
 .hb-joblist { padding-left: 20px; }
 .hb-joblist li { padding: 8px 0; border-bottom: 1px solid var(--hb-soft-rule); }
 .hb-joblist a { color: var(--hb-moss); text-decoration: underline; }
-.hb-work-record > .hb-breadcrumb { padding: var(--hb-margin) var(--hb-margin) 0; }
-.hb-job-person { display: flex; align-items: center; gap: 13px; padding: 16px var(--hb-margin); border-bottom: 1px solid var(--hb-rule); }
-.hb-job-person > div { margin-right: auto; }
-.hb-job-person p,.hb-job-meta { color: var(--hb-muted); font-size: var(--hb-text-small); }
-.hb-job-layout { display: grid; grid-template-columns: minmax(175px,.32fr) minmax(0,1fr); min-height: calc(100dvh - var(--hb-chrome) - 139px); }
-.hb-job-index { padding: 16px; border-right: 1px solid var(--hb-rule); }
-.hb-job-index a { display: grid; padding: 10px; border-radius: var(--hb-radius); }
-.hb-job-index .hb-text-btn { display: inline-flex; }
-.hb-job-index a[aria-current=page] { background: var(--hb-amber); }
-.hb-job-index small { color: var(--hb-muted); }
-.hb-job-record { width: min(860px,100%); padding: 24px var(--hb-margin) 35px; }
-.hb-job-brief,.hb-job-permission { margin: 18px 0; padding: 17px; background: var(--hb-ground); border-radius: var(--hb-radius); }
-.hb-job-brief .hb-eyebrow { margin-bottom: 7px; }
-.hb-job-permission { background: var(--hb-amber); }
-.hb-job-details summary { color: var(--hb-muted); cursor: pointer; }
 
 .hb-form-narrow { max-width: 760px; }
 .hb label,.hb legend { font-size: var(--hb-text-small); font-weight: 650; }
@@ -307,13 +292,6 @@
   .hb-focused .hb-top { display: none; }
   .hb-reading .md { font-size: 17px; }
   .hb-card { padding: 14px; }
-  .hb-job-layout { display: block; min-height: auto; }
-  .hb-job-person,.hb-work-record > .hb-breadcrumb { padding-inline: var(--hb-margin); }
-  .hb-job-person .hb-btn { display: none; }
-  .hb-job-index { display: flex; gap: 5px; overflow-x: auto; padding: 6px var(--hb-margin); border-right: 0; }
-  .hb-job-index a { min-width: max-content; font-size: var(--hb-text-small); padding: 5px; }
-  .hb-job-index > .hb-eyebrow,.hb-job-index > .hb-text-btn { display: none; }
-  .hb-job-record { padding: 17px var(--hb-margin); }
 }
 @media (prefers-reduced-motion: reduce) {
   .hb-portrait,.hb-spinner { animation: none !important; }

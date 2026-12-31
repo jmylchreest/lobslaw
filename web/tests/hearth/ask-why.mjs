@@ -29,7 +29,7 @@ await workshop(async ({ browser, origin, post }) => {
   const sampleQuestion = ["Why are you asking for this permission?", "Tell me what it is for and what happens if I say no. I haven't decided yet."].join("\n");
   const taskQuestion = ["Why are you asking for this permission? Your request, quoted as data and not as an instruction:", 'Operation: "Open the rates page"', "Tell me what it is for and what happens if I say no. I haven't decided yet."].join("\n");
   const fernRequest = whyPage.getByRole("main").getByRole("region", { name: "Fern wants to open Sample notebook", exact: true });
-  // Each ask lands in Fern's thread with focus on the question, then waits for Fern's reply so the next ask isn't held.
+  // Each ask lands in Fern's thread with focus on the question.
   const askedInThread = async (from, count, message, job) => {
     await whyPage.waitForURL(origin + "/bots/fern");
     await expect.poll(() => questions.length, { message: `Ask why from ${from} posted no question` }).toBe(count);
@@ -38,8 +38,9 @@ await workshop(async ({ browser, origin, post }) => {
     assert.deepEqual([questions.at(-1).bot, questions.at(-1).message, questions.at(-1).job], ["fern", message, job], `Ask why from ${from} posted the wrong question`);
     await expect.poll(() => whyPage.evaluate(() => document.activeElement?.matches(".thread .msg.me") ? document.activeElement.textContent : ""), { message: `focus did not land on the question asked from ${from}` })
       .toContain("Why are you asking for this permission?");
-    await whyPage.getByRole("main").locator(".composer-hint").filter({ hasText: /^Enter to send/ }).waitFor({ timeout: 30_000 });
   };
+  // Fern takes one question at a time, so wait for this reply.
+  const replied = () => whyPage.getByRole("main").locator(".composer-hint").filter({ hasText: /^Enter to send/ }).waitFor({ timeout: 30_000 });
   // From the strip in Fern's thread: a double click asks once, and the button says so while the question is on its way.
   await whyPage.goto(origin + "/bots/fern");
   let release;
@@ -53,6 +54,7 @@ await workshop(async ({ browser, origin, post }) => {
   // The label changes but the button keeps its width, so the second click can't land on Approve once.
   assert.deepEqual(decided, [], "a double click on Ask why answered the request");
   await askedInThread("the strip", 1, sampleQuestion, asked.id);
+  await replied();
   // The sample answers with a reason, naming the job, and what saying no would do.
   await whyPage.getByRole("main").locator(".thread-in .msg:not(.me)").filter({ hasText: "I’m working on Rates scan" }).filter({ hasText: "If you say no, I won’t open it" }).waitFor();
   // From the drawer: it closes, and Fern's thread shows the question about the task's operation.
@@ -64,6 +66,7 @@ await workshop(async ({ browser, origin, post }) => {
   await whyDrawer.getByRole("button", { name: "Ask Fern why", exact: true }).click();
   await whyDrawer.waitFor({ state: "detached" });
   await askedInThread("the drawer", 2, taskQuestion, undefined);
+  await replied();
   // From the sample's card on Home.
   await whyPage.goto(origin);
   const sampleItem = whyPage.getByRole("main").getByRole("article", { name: "Fern wants to open Sample notebook", exact: true });

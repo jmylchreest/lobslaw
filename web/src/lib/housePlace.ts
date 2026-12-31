@@ -2,9 +2,11 @@ import { useEffect, type RefObject } from "react";
 
 /** Where the house stands, down the scenery's 900-unit drawing. */
 const HOUSE_BASE = 656 / 900;
+/** How far the roof and chimney rise above the base. */
+const HOUSE_HEIGHT = 170 / 900;
 
 /** Slides the scenery so the house stands at the foot of this element. */
-export function useHousePlace(ground: RefObject<HTMLElement | null>) {
+export function useHousePlace(ground: RefObject<HTMLElement | null>, longTitle = false) {
   useEffect(() => {
     const element = ground.current, main = element?.closest("main"), root = document.documentElement;
     if (!element || !main) return;
@@ -21,6 +23,9 @@ export function useHousePlace(ground: RefObject<HTMLElement | null>) {
       // Lower than this would show the picture's top edge. Below, the ground colour carries on.
       const lift = `${Math.round(Math.max(wanted, top))}px`;
       if (root.style.getPropertyValue("--scene-lift") !== lift) root.style.setProperty("--scene-lift", lift);
+      const head = longTitle ? main!.querySelector(".hb-page-head > div") : null;
+      const roof = box.top + lifted - parseFloat(lift) - frame.top + box.height * (HOUSE_BASE - HOUSE_HEIGHT);
+      root.toggleAttribute("data-house-hidden", !!head && head.getBoundingClientRect().bottom + scrolled - frame.top > roof);
     }
     const sizes = new ResizeObserver(place);
     // Anything before the ground can move it by changing size.
@@ -38,6 +43,7 @@ export function useHousePlace(ground: RefObject<HTMLElement | null>) {
       added.disconnect();
       window.removeEventListener("resize", place);
       root.style.removeProperty("--scene-lift");
+      root.removeAttribute("data-house-hidden");
     };
-  }, [ground]);
+  }, [ground, longTitle]);
 }

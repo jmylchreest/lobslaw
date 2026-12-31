@@ -234,7 +234,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await post("/v1/hearth/jobs/pricing-scan", { action: "approve" });
   await expect.poll(async () => (await snapshot()).jobs.find(job => job.id === "pricing-scan").state, { timeout: 30_000 }).toBe("delivered");
   await page.goto(origin+"/jobs/pricing-scan");
-  await link("Read delivery →").click();
+  await link("Read Competitor pricing scan").click();
   await page.waitForURL(origin + "/artifacts/pricing-scan?version=1");
   await page.getByRole("main").getByRole("heading", { name: "Findings" }).waitFor();
   // Beside the report first, then widened to the full chat.

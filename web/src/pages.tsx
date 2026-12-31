@@ -1,15 +1,15 @@
 import { Navigate, useLocation, useParams } from "react-router-dom";
 import { useDesk } from "./frame/DeskProvider";
 import type { Page } from "./frame/page";
-import { Conversation, HobProfile, JobDetail, LegacyAssignment, NotFound } from "./hearth/Hearth";
+import { Conversation, HobProfile, LegacyAssignment, NotFound } from "./hearth/Hearth";
 import { GiveJob, MonitorForm } from "./hearth/forms";
-import { JobThreadView } from "./hearth/JobThread";
 import { Team } from "./hearth/Team";
 import { chatPath } from "./hearth/presentation";
 import { LearnedReviews } from "./routes/LearnedReviews";
 import { inboxAddress, isOldChatLink, jobsAddress } from "./lib/oldAddresses";
 import { Files } from "./pages/files/Files";
 import { Home } from "./pages/home/Home";
+import { Job } from "./pages/job/Job";
 import { Jobs } from "./pages/jobs/Jobs";
 import { DeliveryNote } from "./pages/report/DeliveryNote";
 import { Report } from "./pages/report/Report";
@@ -73,8 +73,8 @@ export const pages: readonly Page[] = [
 
   { path: "/inbox/:deliveryId", title: "Files", element: <DeliveryAddress />, parent: "/artifacts", detail: true, chat: ({ deliveryId }, desk) => desk.state.deliveries?.find(d => d.id === deliveryId)?.bot },
   { path: "/hobs/:botId", title: "Team", element: <HobProfile />, parent: "/hobs", detail: true },
-  { path: "/jobs/:jobId", title: "Jobs", element: <JobDetail />, layout: "jobs", parent: "/jobs", detail: true },
-  { path: "/threads/:threadId", title: "Jobs", element: <JobThreadView />, layout: "chat", parent: "/jobs" },
+  { path: "/jobs/:jobId", title: "Jobs", element: <Job />, parent: "/jobs", detail: true },
+  { path: "/threads/:threadId", title: "Jobs", element: <Job />, parent: "/jobs", detail: true },
   { path: "/artifacts/:artifactId", title: "Files", element: <Report />, parent: "/artifacts", detail: true, chat: ({ artifactId }, desk) => desk.state.artifacts?.find(artifact => artifact.id === artifactId)?.bot },
   { path: "/shared/:artifactId", title: "Files", element: <SharedReport /> },
   { path: "/schedules/new", title: "Schedules", element: <NewSchedulePage />, parent: "/schedules" },

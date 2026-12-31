@@ -3,7 +3,7 @@ import { Link, NavLink } from "react-router-dom";
 import { useChatSessions } from "../components/ChatSessions";
 import { HobPortrait as Portrait } from "../hearth/HobPortrait";
 import { Icon } from "../hearth/Icon";
-import { JobThreadRows } from "../hearth/JobThread";
+import { JobThreadRows } from "../features/job-thread-rows";
 import { channelThreads } from "../hearth/jobThreads";
 import { hobRequests } from "../hearth/phone";
 import { hobStatus } from "../hearth/presentation";
@@ -14,7 +14,7 @@ import { pulseStatus } from "./pulseStatus";
 const closedWork = new Set(["done", "failed", "cancelled"]);
 
 /** Hobs and job threads beside a chat. */
-export function HobList({ current: chatBot, thread, onSchedules }: { current?: string; thread?: string; onSchedules: boolean }) {
+export function HobList({ current: chatBot, onSchedules }: { current?: string; onSchedules: boolean }) {
   const { state, error, bots, coordinator, approvals: teamApprovals, work, inbox: summary, threads } = useFrameDesk();
   const { sessions } = useChatSessions();
   const pulse = pulseStatus(state);
@@ -53,7 +53,7 @@ export function HobList({ current: chatBot, thread, onSchedules }: { current?: s
         })}
         {state && !state.demo && <NavLink to="/bots/new" className="hb-channel-link">Add agent</NavLink>}
       </div>
-      {threads.length > 0 && <JobThreadRows threads={channelThreads(threads, serverNow(state))} current={thread} labelId={`${navIds}-threads`} />}
+      {threads.length > 0 && <JobThreadRows threads={channelThreads(threads, serverNow(state))} labelId={`${navIds}-threads`} />}
     </nav>
     {(pulse.warning || !!error || state?.prefs.checksPaused && !onSchedules) && <div className="hb-pulse">
       <b><Icon name="pulse" size={16} /> {error ? "Hearth status unavailable" : pulse.label}</b>

@@ -56,7 +56,7 @@ await workshop(async ({ browser, origin, post }) => {
   await show.getByRole("button", { name: "Archived", exact: true }).click();
   await page.getByLabel("Search files").fill("What people keep");
   await shelved.click();
-  await assertNoBreadcrumb(page, "A report");
-  await expect(page.getByRole("banner").getByRole("link", { name: "Files", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("What people keep asking us");
+  await assertNoBreadcrumb(page, "A report");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Files", exact: true })).toHaveAttribute("aria-current", "true");
 });

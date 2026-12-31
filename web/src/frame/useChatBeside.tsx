@@ -41,7 +41,7 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
 
   // A link can name a report. Each is taken once, so Back does not bring a removed one back.
   const taken = useRef(new Set<string>());
-  const talking = page?.layout === "chat" && !params.threadId ? params.botId ?? coordinator?.id : undefined;
+  const talking = page?.layout === "chat" ? params.botId ?? coordinator?.id : undefined;
   const query = new URLSearchParams(location.search);
   const about = { id: query.get("report") ?? "", version: Number(query.get("version")) };
   // Until the version turns up, the draft keeps its own report.

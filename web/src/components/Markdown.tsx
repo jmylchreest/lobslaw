@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { SourceContent } from "./SourceContent";
@@ -14,7 +15,12 @@ import { SourceContent } from "./SourceContent";
  * more than usual here: a bot's reply can contain text it fetched from
  * a web page, so this string is not necessarily the model's own words.
  */
-export function Markdown({ children }: { children: string }) {
+/** `under` is the level of the heading these words sit beneath. */
+export function Markdown({ children, under }: { children: string; under?: 2 | 3 }) {
+  const headings = under ? Object.fromEntries([1, 2, 3, 4, 5, 6].map(level => [`h${level}`, `h${Math.min(6, under + level)}`])) : {
+    // The page already has its one top heading.
+    h1: ({ children }: { children?: ReactNode }) => <h1 aria-level={2}>{children}</h1>,
+  };
   return (
     <div className="md">
       <ReactMarkdown
@@ -28,8 +34,7 @@ export function Markdown({ children }: { children: string }) {
           // horizontal scroller so the table slides instead of the
           // whole page.
           table: ({ children }) => <div className="md-tw"><table>{children}</table></div>,
-          // The page already has its one top heading.
-          h1: ({ children }) => <h1 aria-level={2}>{children}</h1>,
+          ...headings,
           // Anything a model links to is external and untrusted.
           a: ({ href, children }) => (
             <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>

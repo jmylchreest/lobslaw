@@ -36,8 +36,6 @@
   .hb-phone-banner-action { flex: none; color: var(--hb-moss); font-weight: 600; }
   /* The banner says it on phones, so the chat header's pill steps aside. */
   .hb .room-actions .hb-decision-pill { display: none; }
-  .hb-room.hb-job-thread .room-head { grid-template-columns: 24px minmax(0,1fr) auto; }
-  .hb-room.hb-job-thread .room-actions { grid-column: 3; grid-row: 1; }
   /* The name row is for screen readers once its buttons move up; block layout keeps its heading a real box. */
   .hb-room .room-head.sr-only { display: block; min-height: 0; padding: 0; }
   .hb-top-actions { display: flex; flex: none; margin-left: auto; }
