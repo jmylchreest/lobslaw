@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"time"
@@ -109,7 +110,7 @@ func (s hearthStore) Save(ctx context.Context, owner string, record hearth.Works
 	}
 	result, err := s.raft.ApplyOrForward(ctx, raw, 5*time.Second)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", hearth.ErrUnconfirmed, err)
 	}
 	if failure, ok := result.(error); ok {
 		return failure

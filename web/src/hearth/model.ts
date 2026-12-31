@@ -9,7 +9,7 @@ export interface FileInfo { name:string; format:string; size:number }
 export interface Version { number:number; text:string; date:string; job:string; base?:number; files:FileInfo[] }
 export interface Artifact { id:string; title:string; bot:string; team:string; approved?:number; versions:Version[]; shares?:Record<string,number> }
 export type Cadence = "quick" | "daily" | "weekdays" | "weekly" | "once" | "custom";
-export interface Routine extends JobInput { id:string; cadence:Cadence; time:string; timezone:string; date?:string; days?:number[]; paused:boolean; next:string; last?:string; status?:string; completed?:string; history?: RoutineOccurrence[] }
+export interface Routine extends JobInput { id:string; request?:string; cadence:Cadence; time:string; timezone:string; date?:string; days?:number[]; paused:boolean; next:string; last?:string; status?:string; completed?:string; history?: RoutineOccurrence[] }
 export interface RoutineOccurrence { at:string; outcome:string; manual?:boolean; job?:string; inbox?:string; task?:string; execution?:string; approval?:string; delivery?:string }
 export interface RoutineHistory { id:string; source:"hearth"|"bot"; owner:string; bot:string; team?:string; title:string; timezone:string; schedule:string; nextRun?:string; paused:boolean; history:RoutineOccurrence[] }
 export interface SchedulePreview extends Routine { runs:string[] }
@@ -24,7 +24,7 @@ export interface Progress { task?:string; turn?:string; job?:string; bot:string;
 export type SearchKind = "artifact" | "delivery" | "job" | "schedule";
 export interface SearchResult { type:SearchKind; id:string; title:string; snippet:string; link:string; bot:string; date:string }
 export interface SearchResponse { query:string; results:SearchResult[]; truncated:boolean }
-export interface Monitor { id:string; name:string; bot:string; team:string; url:string; header:string; protocol?:string; readAction?:string; fixAction?:string; investigation?:string; field:string; match:string; fixUrl:string; fixBody:string; interval:number; paused:boolean; next:string; last:string; status:string; history?:{at:string;status:string}[] }
+export interface Monitor { id:string; request?:string; name:string; bot:string; team:string; url:string; header:string; protocol?:string; readAction?:string; fixAction?:string; investigation?:string; field:string; match:string; fixUrl:string; fixBody:string; interval:number; paused:boolean; next:string; last:string; status:string; history?:{at:string;status:string}[] }
 /** Why a daily agenda is empty or incomplete (calendar.AgendaReason in internal/google/calendar/daily_agenda.go). */
 export type AgendaReason = "not_configured" | "no_calendars" | "partial";
 export interface DailyEvent { title:string; start:string; allDay:boolean; calendar:string; link?:string }

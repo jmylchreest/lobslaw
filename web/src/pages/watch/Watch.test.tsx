@@ -2,13 +2,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import { Watch } from "./Watch";
-import { blankWatch, sectionFilled, watchRequest } from "./watchFields";
+import { blankWatch, sectionFilled, watchRequest, type WatchMemory } from "../../hearth/watchFields";
+
+const watchForm = { memory: { draft: blankWatch } as WatchMemory, sending: false, setSending: vi.fn(), round: 0, clear: vi.fn() };
 
 vi.mock("../../frame/DeskProvider", () => ({
   useDesk: () => ({
     state: { demo: false, hosts: ["status.example"] },
     bots: [{ id: "bracken", display_name: "Bracken", enabled: true }, { id: "fern", display_name: "Fern", enabled: true }],
-    mutate: vi.fn(), setMessage: vi.fn(),
+    mutate: vi.fn(), setMessage: vi.fn(), watchForm,
   }),
 }));
 
@@ -30,4 +32,13 @@ it("opens the closed section only when it holds something", () => {
 
 it("sends the minutes as a number, however they were typed", () => {
   expect(watchRequest({ ...blankWatch, interval: "30" }).interval).toBe(30);
+});
+
+it("brings back the draft and says the key has to be typed again", () => {
+  watchForm.memory = { draft: { ...blankWatch, name: "Status page", protocol: "form" }, secret: true };
+  const html = render("/schedules/monitor");
+  expect(html).toContain('value="Status page"');
+  expect(html).toContain("The key isn&#x27;t kept when you leave this page.");
+  watchForm.memory = { draft: blankWatch };
+  expect(render("/schedules/monitor")).not.toContain("kept when you leave");
 });

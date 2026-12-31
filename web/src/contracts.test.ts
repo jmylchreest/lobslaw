@@ -79,7 +79,7 @@ const instant = (value: string) => expect(new Date(value).toISOString().replace(
 
 const cadences: Record<Cadence, true> = { quick: true, daily: true, weekdays: true, weekly: true, once: true, custom: true };
 const routineShape: Shape<Routine> = {
- id: "required", title: "required", outcome: "required", bot: "required", team: "required", context: "required", formats: "required",
+ id: "required", request: "optional", title: "required", outcome: "required", bot: "required", team: "required", context: "required", formats: "required",
  cadence: "required", time: "required", timezone: "required", date: "optional", days: "optional", paused: "required",
  next: "required", last: "optional", status: "optional", completed: "optional", history: "optional",
 };

@@ -1,5 +1,5 @@
 import { ApiError } from "../api";
-import type { Job } from "./model";
+import { id, type Job } from "./model";
 
 /** A refusal is an answer; anything else leaves it unknown whether the server acted. */
 export const replyLost = (error: unknown) => !(error instanceof ApiError && error.status < 500);
@@ -7,42 +7,23 @@ export const replyLost = (error: unknown) => !(error instanceof ApiError && erro
 /** The job a pending request ID started, once the snapshot shows it. */
 export const startedAs = (jobs: Job[] | null | undefined, request: string | undefined) => request ? jobs?.find(job => job.request === request) : undefined;
 
-// The server never hands these back.
-const UNRETURNED = ["key", "identifier", "consent"];
-const plain = (value: unknown) => JSON.stringify(Array.isArray(value) && !value.length ? "" : value ?? "");
-
-/** Whether a saved record holds everything that was sent. */
-export const isRecordOf = (record: object, sent: object) =>
-  Object.entries(sent).every(([name, value]) => UNRETURNED.includes(name) || plain((record as Record<string, unknown>)[name]) === plain(value));
-
-/** Saves whose reply was lost: what was there before, and what was sent. */
-export type Lost = Map<string, { before: string[]; sent: object }>;
-
-/** "changed" means an earlier try saved other settings; nothing sent. */
-export async function saveOnce({ lost, key, body, held, read, send, where }: {
-  lost: Lost; key: string; body: object; held: { id: string }[]; read: () => Promise<{ id: string }[]>; send: () => Promise<unknown>; where: string;
-}): Promise<"saved" | "changed" | undefined> {
-  const arrived = async ({ before, sent }: { before: string[]; sent: object }) => {
-    const items = await read().catch(() => { throw new Error(`No reply, so it may have saved. Check ${where} before trying again.`); });
-    return items.some(item => !before.includes(item.id) && isRecordOf(item, sent));
-  };
-  const earlier = lost.get(key);
-  if (earlier && await arrived(earlier)) {
-    lost.delete(key);
-    return JSON.stringify(earlier.sent) === JSON.stringify(body) ? "saved" : "changed";
-  }
-  const attempt = { before: earlier?.before ?? held.map(item => item.id), sent: body };
-  lost.set(key, attempt);
+/** Saves under one request ID, kept until the answer is known, so nothing is saved twice. "changed" means an earlier try saved other settings. */
+export async function saveOnce(memory: { save?: string }, { send, read, press }: {
+  send: (request: string) => Promise<unknown>; read: () => Promise<{ request?: string }[]>; press: string;
+}): Promise<"saved" | "changed"> {
+  const again = !!memory.save, request = memory.save ??= id();
+  const held = () => read().then(items => items.some(item => item.request === request), () => false);
   try {
-    await send();
+    await send(request);
   } catch (error) {
-    if (!replyLost(error)) {
-      lost.delete(key);
-      throw error;
-    }
-    if (!await arrived(attempt)) throw new Error(`No reply, and it isn't in ${where} yet. You can try again.`);
-    lost.delete(key);
-    return "saved";
+    if (replyLost(error)) {
+      // After an earlier try, only the server can say which settings it holds.
+      if (again || !await held()) throw new Error(`No reply, so it may have saved. Pressing ${press} again is safe.`);
+    } else if ((error as ApiError).status === 409 && await held()) {
+      delete memory.save;
+      return "changed";
+    } else throw error;
   }
-  lost.delete(key);
+  delete memory.save;
+  return "saved";
 }
