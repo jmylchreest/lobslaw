@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { moveFocus } from "../../lib/focus";
-import { keepNote, noteView, useNoteDraft, useWriting } from "../../lib/hobChanges";
+import { keepNote, noteLanded, noteView, useNoteDraft, useWriting } from "../../lib/hobChanges";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Field } from "../../ui/field";
@@ -12,7 +12,7 @@ export function HobNotes({ name, draftKey, saved, onSave }: { name: string; draf
   const { text, from, newer } = noteView(draft, saved);
   const box = useRef<HTMLTextAreaElement>(null);
   // Once saved, a draft is finished with.
-  const landed = draft?.text === saved;
+  const landed = !saving && noteLanded(draft, saved);
   useEffect(() => { if (landed) keepNote(draftKey, undefined); }, [landed, draftKey]);
   const choose = (mine: boolean) => {
     const pressed = document.activeElement;
