@@ -2,6 +2,9 @@ import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef,
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toolDisplayName } from "../toolNames";
+import { oneLine, reveal, revealProse } from "../lib/hiddenText";
+import { HELD_WHY, useHeldWhileNew } from "../lib/holdNew";
+import { hasHiddenParts, HIDDEN_NOTICE } from "../lib/taskDecision";
 import { api, ApiError, type Bot, type InboxItem, type ReportReference, type TaskApproval, type TranscriptMessage } from "../api";
 import { InboxSummaryNotice } from "../components/InboxSummaryNotice";
 import { TaskEvidence } from "../components/TaskEvidence";
@@ -490,20 +493,16 @@ export function Approval({
   const [answered, setAnswered] = useState(false);
   const busy = pending || answered;
   const [error, setError] = useState<Error | null>(null);
-  const approve = useRef<HTMLButtonElement>(null);
+  const [notice, setNotice] = useState("");
+  const { fresh, guard, box } = useHeldWhileNew(JSON.stringify([ask.id, ask.reason, ask.resource]));
+  const reason = revealProse(ask.reason);
 
-  // Move focus here when the question appears.
-  //
-  // It interrupts the thread to demand a decision, which is the one
-  // case where taking focus is right rather than rude: a keyboard user
-  // would otherwise have to hunt for a control that arrived without
-  // warning, and a screen reader would not be told at all.
-  //
-  // Approve is focused rather than Deny because it is the affirmative
-  // action of the pair, and both are one Tab apart. Neither fires on
-  // Enter without the button being focused first.
+  // Arriving never takes focus from typing, or puts it on an answer.
   useEffect(() => {
-    if (!quiet || approve.current?.closest(".chat")?.contains(document.activeElement)) approve.current?.focus();
+    setNotice(`Needs your approval: ${reason}`);
+    const idle = !document.activeElement || document.activeElement === document.body;
+    const typing = group.current?.closest(".chat")?.querySelector<HTMLTextAreaElement>(".composer textarea")?.value;
+    if (!quiet && idle && !typing) group.current?.focus();
   }, [ask.id]);
 
   function answer(approve: boolean) {
@@ -534,37 +533,45 @@ export function Approval({
     // is not the same as answering it.
     <div ref={group} tabIndex={-1} className="ask" role="group" aria-labelledby={`ask-${ask.id}-title`} aria-describedby={`ask-${ask.id}-reason`}>
       {/* Announced the moment it arrives, for anyone not watching. */}
-      <div className="ask-hd" id={`ask-${ask.id}-title`} role="status">
+      <div className="ask-hd" id={`ask-${ask.id}-title`}>
         Needs your approval
       </div>
+      <span className="sr-only" role="status">{notice}</span>
       <div className="ask-reason" id={`ask-${ask.id}-reason`}>
-        {ask.reason}
+        {reason}
       </div>
       {ask.resource && (
         // The exact operation, verbatim and monospaced. An approval
         // dialog that paraphrases what it is asking about is how you
         // end up approving something else.
         <pre className="ask-what">
-          {ask.action ? `${ask.action}: ` : ""}
-          {ask.resource}
+          {ask.action ? `${oneLine(ask.action)}: ` : ""}
+          {reveal(ask.resource)}
         </pre>
       )}
+      {hasHiddenParts(ask) && <p className="ask-reason">{HIDDEN_NOTICE}</p>}
       {error && <Err error={error} />}
-      <div className="ask-btns">
+      <span id={`ask-${ask.id}-held`} className="sr-only">{fresh ? HELD_WHY : ""}</span>
+      <div ref={box} className="ask-btns">
         <button
-          ref={approve}
+          data-no-autofocus
+          aria-disabled={fresh || undefined}
+          aria-describedby={`ask-${ask.id}-held`}
           className="btn primary sm"
-          onClick={() => answer(true)}
+          onClick={guard(() => answer(true))}
           disabled={busy}
-          aria-label={`Approve: ${ask.reason}`}
+          aria-label={`Approve: ${oneLine(ask.reason, revealProse)}`}
         >
           {busy ? "…" : "Approve"}
         </button>
         <button
+          data-no-autofocus
+          aria-disabled={fresh || undefined}
+          aria-describedby={`ask-${ask.id}-held`}
           className="btn ghost sm"
-          onClick={() => answer(false)}
+          onClick={guard(() => answer(false))}
           disabled={busy}
-          aria-label={`Deny: ${ask.reason}`}
+          aria-label={`Deny: ${oneLine(ask.reason, revealProse)}`}
         >
           Deny
         </button>

@@ -7,17 +7,19 @@ import "./scene-page.css";
 const LONG_TITLE = 60;
 
 /** A heading on the sky, cards along the bottom and the house standing on them. */
-export function ScenePage({ note, more, close, high, children, ...layout }: PageLayoutProps & {
+export function ScenePage({ note, more, close, high, low, children, ...layout }: PageLayoutProps & {
   note?: string; more?: ReactNode;
   /** Brings the cards up over the house, to stay on screen. */
   close?: boolean;
   /** Starts the cards under the heading, over the house. */
   high?: boolean;
+  /** Less house on phones, so the card starts higher. */
+  low?: boolean;
 }) {
   const ground = useRef<HTMLDivElement>(null);
   const long = layout.title.length > LONG_TITLE;
   useHousePlace(ground, long);
-  return <div className={["hb-scene-page", close && "close", long && "long"].filter(Boolean).join(" ")}>
+  return <div className={["hb-scene-page", close && "close", low && "low", long && "long"].filter(Boolean).join(" ")}>
     {/* Always present, so a new note is announced. */}
     <div className="hb-scene-note" role="status">{note && <p>{note}</p>}</div>
     <PageLayout {...layout}>

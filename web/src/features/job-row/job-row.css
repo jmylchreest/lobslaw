@@ -9,6 +9,7 @@
 .hb-job-row a > :is(img, svg) { flex: none; border-radius: 50%; }
 .hb-job-words { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .hb-job-words > span { color: var(--hb-muted); }
+.hb-job-row.attention .hb-job-words > span { white-space: pre-line; }
 .hb-job-end { flex: none; max-width: 40%; color: var(--hb-muted); font-weight: 600; text-align: right; }
 .hb-job-row.attention .hb-job-end { color: var(--hb-ember); }
 .hb-job-row.running .hb-job-end { color: var(--hb-moss); }

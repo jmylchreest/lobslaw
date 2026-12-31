@@ -205,5 +205,5 @@ await workshop(async ({ browser, origin }) => {
   await stoppedJob.getByRole("button", { name: "Stop step: Verify the draft", exact: true }).click();
   assert.equal((await cancellation).postDataJSON().revision, "9");
   await stoppedJob.getByRole("status").getByText("Outcome uncertain", { exact: true }).waitFor();
-  await stoppedJob.getByRole("button", { name: "Review uncertain outcome · Fern" }).waitFor();
+  await stoppedJob.getByRole("link", { name: "Review uncertain outcome · Fern" }).waitFor();
 });

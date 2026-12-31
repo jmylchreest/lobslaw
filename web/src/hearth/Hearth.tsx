@@ -13,7 +13,7 @@ import { chatPath } from "./presentation";
 import "../ui/styles/tokens.css";
 import "./workshop.css";
 import "./styles/conversation.css";
-import "./styles/drawer.css";
+import "./styles/requests.css";
 import "./styles/command-bar.css";
 import "./styles/progress.css";
 import "./styles/phone.css";

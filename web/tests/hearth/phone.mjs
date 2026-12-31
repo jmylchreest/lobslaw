@@ -46,20 +46,19 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(touchPage.getByRole("button", { name: "New schedule", exact: true })).toBeHidden();
     await touchPage.goto(origin);
     const touchCard = touchPage.getByRole("main").getByRole("article", { name: "Pip needs your approval", exact: true });
-    const touchReview = touchCard.getByRole("button", { name: "Review", exact: true });
+    const touchReview = touchCard.getByRole("link", { name: "Review", exact: true });
     await assertTapArea("The card's Review", touchReview);
     await assertTapArea("The card's Ask why", touchCard.getByRole("button", { name: "Ask why", exact: true }));
     await touchReview.click();
-    const touchDrawer = touchPage.getByRole("dialog", { name: "Pip needs your approval", exact: true });
-    await touchDrawer.getByText("tool:web_fetch https://example.com/prices", { exact: true }).waitFor();
-    await touchDrawer.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
-    await assertTapArea("The drawer's Close", touchDrawer.getByRole("button", { name: "Close", exact: true }));
-    await assertTapArea("The drawer's Ask why", touchDrawer.getByRole("button", { name: "Ask Pip why", exact: true }));
+    const touchRequest = touchPage.getByRole("main");
+    await touchRequest.locator("pre").getByText("tool:web_fetch  https://example.com/prices").waitFor();
+    await assertTapArea("The request's way back", touchRequest.getByRole("link", { name: "All requests", exact: true }));
+    await assertTapArea("The request's Ask why", touchRequest.getByRole("button", { name: "Ask Pip why", exact: true }));
     assert.ok(await touchPage.evaluate(() => fetch("/v1/hearth/jobs", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ request: "touch-sample", title: "Touch notebook check", outcome: "Check the notebook [sample approval]", bot: "pip", team: "hollow", context: "", formats: [] }) }).then(r => r.ok)), "could not ask Pip for a sample request");
     await touchPage.goto(origin + "/bots/pip");
     const touchStrip = touchPage.getByRole("main").getByRole("region", { name: "Pip needs your approval", exact: true });
-    for (const name of ["Review", "Ask Pip why"]) await assertTapArea(`The strip's ${name}`, touchStrip.getByRole("button", { name, exact: true }));
+    for (const [role, name] of [["link", "Review"], ["button", "Ask Pip why"]]) await assertTapArea(`The strip's ${name}`, touchStrip.getByRole(role, { name, exact: true }));
     // On the sample's strip, neighbouring touch areas meet without overlapping, so a tap between Approve once and Deny can't land on both.
     const sampleStrip = touchPage.getByRole("main").getByRole("region", { name: "Pip wants to open Sample notebook", exact: true });
     const touchArea = target => target.evaluate(el => {
@@ -107,7 +106,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await phoneContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [phoneTask] } }));
     await phoneContext.route(url => url.pathname === "/v1/task-approvals/phone-task", route => route.fulfill({ json: { record: phoneTask } }));
     await phoneContext.route("**/v1/task-approvals/phone-task/decide", route => { decided.push(route.request().url()); return route.fulfill({ status: 409, json: { error: "not here" } }); });
-    // The sample's waiting job names the real task routed above, so its Review goes to the drawer rather than the one-click sample buttons.
+    // The sample's waiting job names the real task routed above, so its Review goes to that request rather than the one-click sample buttons.
     await phoneContext.route(url => url.pathname === "/v1/hearth", async route => {
       const response = await route.fetch();
       const body = await response.json();
@@ -135,7 +134,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       ...["Home", "Jobs", "Schedules", "Files"].map(tab => [`the ${tab} tab`, sections.getByRole("link", { name: tab, exact: true })]), ["More", sections.getByRole("button", { name: "More", exact: true })]]) {
       await assertTapArea(name, target);
     }
-    // One line says what waits on you; Review opens the review drawer for a real request, and decides nothing.
+    // One line says what waits on you; Review opens a real request's page, and decides nothing.
     const banner = phonePage.getByRole("main").locator(".hb-phone-banner");
     await expect(banner).toContainText(/^HOB-\d+ · Fern needs permission/);
     await expect(banner).toContainText(/Review$/);
@@ -144,12 +143,11 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(phonePage.locator(".hb-room .hb-decision-pill")).toBeHidden();
     const composer = phonePage.getByRole("textbox", { name: "Message", exact: true }), composerBox = await composer.boundingBox();
     await banner.click();
-    const phoneDrawer = phonePage.getByRole("dialog", { name: "Fern needs your approval", exact: true });
-    await phoneDrawer.getByText("tool:web_fetch https://example.com/rates", { exact: true }).waitFor();
-    await phonePage.keyboard.press("Escape");
-    await phoneDrawer.waitFor({ state: "detached" });
-    assert.ok(await banner.evaluate(el => el === document.activeElement), "closing the drawer did not return to the banner");
-    assert.deepEqual(await composer.boundingBox(), composerBox, "the drawer moved the composer");
+    await phonePage.waitForURL(origin + "/approvals/phone-task");
+    await phonePage.getByRole("main").locator("pre").getByText("tool:web_fetch  https://example.com/rates").waitFor();
+    await phonePage.goBack();
+    await banner.waitFor();
+    assert.deepEqual(await composer.boundingBox(), composerBox, "coming back moved the composer");
     assert.deepEqual(decided, [], "the banner decided a request");
     await assertHobAccessibility(phonePage);
     // A job chip opens the job, which keeps its number and section.

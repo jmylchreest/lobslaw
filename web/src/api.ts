@@ -255,7 +255,7 @@ export const api = {
       method: "POST", body: JSON.stringify({ revision: review.revision, digest: review.digest, approve }),
     }),
   taskApprovals: (after = "", signal?: AbortSignal, limit?: number) => request<{ records?: TaskApproval[]; nextAfterId?: string }>(`/v1/task-approvals?after=${encodeURIComponent(after)}${limit ? `&limit=${limit}` : ""}`, { signal }),
-  taskApproval: (id: string) => request<{ record: TaskApproval }>(`/v1/task-approvals/${encodeURIComponent(id)}`),
+  taskApproval: (id: string, signal?: AbortSignal) => request<{ record: TaskApproval }>(`/v1/task-approvals/${encodeURIComponent(id)}`, { signal }),
   decideTask: (task: TaskApproval, choice: TaskChoice, extra_budget?: ExtraTaskBudget) =>
     request<{ record: TaskApproval }>(`/v1/task-approvals/${encodeURIComponent(task.id)}/decide`, {
       method: "POST", body: JSON.stringify({ revision: task.revision, choice, extra_budget }),

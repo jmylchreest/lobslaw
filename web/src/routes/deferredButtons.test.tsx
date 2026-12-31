@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, type Bot, type InboxItem, type TaskApproval } from "../api";
+import { forgetAll } from "../lib/decisions";
+import { api, ApiError, type Bot, type InboxItem, type TaskApproval } from "../api";
 import { NewBot } from "./NewBot";
 import { Approval } from "./BotRoom";
 import { TaskCard } from "./TaskApprovals";
@@ -49,6 +50,8 @@ vi.mock("react-router-dom", () => ({
   useNavigate: () => state.navigate,
   useSearchParams: () => [new URLSearchParams()],
 }));
+// The pause on a new request is covered in the browser.
+vi.mock("../lib/holdNew", () => ({ HELD_WHY: "", useHeldWhileNew: () => ({ fresh: false, guard: (act: () => void) => act }) }));
 vi.mock("../App", () => ({ Page: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("../components/Mascot", () => ({ Mascot: () => null }));
 vi.mock("../components/ui", async (original) => ({
@@ -70,6 +73,7 @@ beforeEach(() => {
   state.tasks = [];
   state.navigate.mockReset();
   state.notify.mockReset();
+  forgetAll();
 });
 
 function click(label: string) {
@@ -154,6 +158,12 @@ describe("conversation approval buttons", () => {
     expect(onAnswered).toHaveBeenCalledOnce();
   });
 
+  it("warns when part of what it asks about is hidden", () => {
+    const shown = (resource: string) => renderToStaticMarkup(<Approval ask={{ ...ask, resource }} onAnswered={vi.fn()} />);
+    expect(shown("https://x.example/?t=[REDACTED]")).toContain("The hidden part will run too.");
+    expect(shown("https://x.example/")).not.toContain("hidden part");
+  });
+
   it("displays an answer failure and permits retry", async () => {
     const error = new Error("Prompt expired");
     const resolve = vi.spyOn(api, "resolvePrompt").mockRejectedValueOnce(error).mockResolvedValueOnce({});
@@ -183,29 +193,31 @@ describe("task decision buttons", () => {
     renderToStaticMarkup(<TaskCard task={task} reload={reload} compact />);
     click("Approve once");
     click("Deny");
-    await Promise.resolve();
     expect(decide).toHaveBeenCalledExactlyOnceWith(task, "once", undefined);
-    expect(reload).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
     expect(state.notify).not.toHaveBeenCalled();
     complete();
-    await Promise.all(state.tasks);
-    expect(state.notify).toHaveBeenCalledWith("Task decision saved");
+    await vi.waitFor(() => expect(state.notify).toHaveBeenCalledWith("Task decision saved"));
   });
 
-  it("does not reload or announce success for a rejected decision", async () => {
-    const error = new Error("Revision conflict");
-    vi.spyOn(api, "decideTask").mockRejectedValue(error);
+  it("keeps a refusal to say again, and does not announce success", async () => {
+    vi.spyOn(api, "decideTask").mockRejectedValue(new ApiError(409, "Revision conflict"));
     const reload = vi.fn();
     renderToStaticMarkup(<TaskCard task={task} reload={reload} />);
     click("Deny");
-    await Promise.all(state.tasks);
-    expect(state.setters[0]).toHaveBeenCalledWith(error);
+    // Let the refusal settle.
+    await new Promise(resolve => setTimeout(resolve));
+    state.buttons = [];
+    const html = renderToStaticMarkup(<TaskCard task={task} reload={reload} />);
+    expect(html).toContain("Revision conflict");
     expect(reload).not.toHaveBeenCalled();
     expect(state.notify).not.toHaveBeenCalled();
   });
 
   it("disables the decision fieldset while pending", () => {
-    state.pending = true;
+    vi.spyOn(api, "decideTask").mockReturnValue(new Promise(() => {}));
+    renderToStaticMarkup(<TaskCard task={task} reload={vi.fn()} />);
+    click("Deny");
     const html = renderToStaticMarkup(<TaskCard task={task} reload={vi.fn()} />);
     expect(html).toContain('<fieldset class="task-decision" disabled="">');
   });

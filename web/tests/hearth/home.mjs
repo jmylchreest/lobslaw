@@ -76,7 +76,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   }
   await expect(message).toHaveValue("Keep this draft");
 
-  // Two requests show. Answering one moves focus to the next.
+  // Two requests show. Answering one never puts focus on another answer.
   await ask("home-1", "Supplier price list", "fern");
   await ask("home-2", "Support summary", "pip");
   await expect(requests).toHaveCount(2);
@@ -89,7 +89,10 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect(main.getByRole("region", { name: "New for you", exact: true })).toHaveCount(0);
   // Two requests can share a heading, so compare their details.
   const first = requests.first().getByText(/^Read-only, for /);
-  const inRequest = () => page.evaluate(() => !!document.activeElement?.closest("main article"));
+  const focus = () => page.evaluate(() => {
+    const now = document.activeElement;
+    return !now?.closest("main") ? "lost" : /^(Approv|Den)/.test(now.textContent) && now.matches("button") ? "on an answer" : "on the page";
+  });
   for (const [left, action, receipt] of [[2, "Approve once", "Approved once."], [1, "Deny", "Denied."]]) {
     const answered = await first.textContent();
     await requests.first().getByRole("button", { name: action, exact: true }).click();
@@ -97,7 +100,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(requests.filter({ hasText: answered })).toHaveCount(0);
     await expect(requests).toHaveCount(left);
     await expect(all).toHaveCount(0);
-    await expect.poll(inRequest, `focus did not move to the next request after ${action}`).toBe(true);
+    await expect.poll(focus, `where focus went after ${action}`).toBe("on the page");
   }
   await requests.getByRole("button", { name: "Approve once", exact: true }).click();
   await expect(requests).toHaveCount(0);
@@ -145,20 +148,28 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       { id: "real-task", actor: "bot:pip", state: "TASK_APPROVAL_STATE_WAITING", revision: "3", createdAt: handedAt, operation: { action: "send", resource: "email", summary: "Send the price summary" } },
     ] } }));
   });
-  await expect(busy.getByRole("article", { name: "Fern wants to open Sample notebook", exact: true }).getByRole("button", { name: "Approve once", exact: true })).toBeVisible();
+  const sample = busy.getByRole("article", { name: "Fern wants to open Sample notebook", exact: true });
+  await expect(sample.getByRole("button", { name: "Approve once", exact: true })).toBeVisible();
   // Only the review page answers a real task.
   const real = busy.getByRole("article", { name: "Pip needs your approval", exact: true });
-  assert.deepEqual(await real.getByRole("button").allInnerTexts(), ["Review", "Ask why"]);
-  await expect(real.getByRole("button", { name: "Review", exact: true })).toHaveAttribute("aria-haspopup", "dialog");
+  assert.deepEqual(await real.getByRole("button").allInnerTexts(), ["Ask why"]);
+  await expect(real.getByRole("link", { name: "Review", exact: true })).toHaveAttribute("href", "/approvals/real-task");
   // Handed-out work counts its steps, without a progress bar.
   const running = busy.getByRole("region", { name: "Running", exact: true });
   await expect(running.getByRole("link", { name: "Write up the price changes Step 2 of 2", exact: true })).toHaveAttribute("href", "/bots/bracken");
   await expect(running.getByRole("progressbar")).toHaveCount(0);
+  // Answering the sample moves focus to the next request's Review.
+  let answered = false;
+  await busy.route(workspace, changed(body => answered ? { ...body, jobs: body.jobs.map(job => job.state === "waiting" ? { ...job, state: "working" } : job) } : body));
+  await busy.route(url => url.pathname.startsWith("/v1/hearth/jobs/"), route => { answered = true; return route.fulfill({ json: {} }); });
+  await sample.getByRole("button", { name: "Approve once", exact: true }).click();
+  await expect(sample).toHaveCount(0);
+  await expect(real.getByRole("link", { name: "Review", exact: true })).toBeFocused();
   await busy.context().close();
 
   // Outside the sample nothing is answered in one click.
   const live = await open(page => page.route(workspace, changed(body => ({ ...body, demo: false }))));
-  await live.getByRole("main").getByRole("button", { name: "Review", exact: true }).waitFor();
+  await live.getByRole("main").getByRole("link", { name: "Review", exact: true }).waitFor();
   await expect(live.getByRole("main").getByRole("button", { name: /Approve|Allow|Deny/ })).toHaveCount(0);
   await live.context().close();
 

@@ -5,4 +5,6 @@ import type { ReportReference } from "../api";
 export const Beside = createContext<{
   ask: (bot: string, report: ReportReference) => void;
   putBack: (from: string, bot: string) => void;
+  /** Shows this hob until released, without opening the panel or choosing it. */
+  lend: (bot: string) => () => void;
 } | undefined>(undefined);

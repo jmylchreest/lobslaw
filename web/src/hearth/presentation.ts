@@ -1,4 +1,5 @@
 import type { Bot, InboxItem, ReportReference, TaskApproval } from "../api";
+import { oneLine, revealProse } from "../lib/hiddenText";
 import { sourceSubject } from "../sourceBlocks";
 import { date, type Artifact, type Delivery, type Job, type Snapshot } from "./model";
 
@@ -68,10 +69,13 @@ export function requestCopy({ name, job, approval, demo }: {
   if (isSampleRequest(job, demo)) {
     return { heading: `${name} wants to open Sample notebook`, detail: `Read-only, for ${job!.title} only. The job is paused.` };
   }
-  const operation = sourceSubject(approval?.operation?.summary || "")
-    || [approval?.operation?.action, approval?.operation?.resource].filter(Boolean).join(" ");
+  const words = sourceSubject(approval?.operation?.summary || "");
+  const operation = [approval?.operation?.action, approval?.operation?.resource].filter(Boolean).map(part => oneLine(part!)).join(" ");
   const paused = job ? `${job.title} is paused until you decide.` : "The task is paused until you decide.";
-  return { heading: `${name} needs your approval`, detail: operation ? `${operation.replace(/[.\s]+$/, "")}. ${paused}` : paused };
+  // Nothing follows the request's words, so they can't pass as ours.
+  const detail = words ? `${paused}\nIn the request’s own words:\n${revealProse(words)}`
+    : operation ? `${operation.replace(/[.\s]+$/, "")}. ${paused}` : paused;
+  return { heading: `${name} needs your approval`, detail };
 }
 
 export function hobRole(bot: Pick<Bot, "description" | "is_coordinator">) {
