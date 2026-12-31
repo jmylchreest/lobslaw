@@ -135,8 +135,11 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   // A watch: check, pause, remove.
   const watched = row("Status page");
   await watched.getByRole("button", { expanded: false }).click();
-  await watched.getByRole("button", { name: "Check now" }).click();
-  await page.getByRole("status").filter({ hasText: "Check complete" }).waitFor();
+  // Refused while a scheduled check of it is running.
+  await expect(async () => {
+    await watched.getByRole("button", { name: "Check now" }).click();
+    await page.getByRole("status").filter({ hasText: "Check complete" }).waitFor({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
   await watched.getByText("Saved procedure").click();
   await watched.getByText(/observe/).waitFor();
   await watched.getByText("Check history").click();
