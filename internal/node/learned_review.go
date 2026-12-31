@@ -122,7 +122,7 @@ func (r learnedReviews) Decide(ctx context.Context, claims *types.Claims, id str
 }
 
 func learnedReviewView(rec *lobslawv1.SelfTaughtRecord) gateway.LearnedReview {
-	out := gateway.LearnedReview{ID: rec.Id, Author: rec.Owner, Name: rec.Name, Description: rec.Description, Body: rec.Body, Files: rec.Files, Revision: rec.Revision, Digest: memory.SelfTaughtReviewDigest(rec), TurnID: rec.TurnId, Active: rec.State == lobslawv1.SelfTaughtState_SELF_TAUGHT_STATE_ACTIVE,
+	out := gateway.LearnedReview{ID: rec.Id, Author: rec.Owner, Name: rec.Name, Description: rec.Description, Body: rec.Body, Files: rec.Files, Revision: rec.Revision, Digest: memory.SelfTaughtReviewDigest(rec), TurnID: rec.TurnId, Active: memory.SelfTaughtInUse(rec),
 		OutsideContent: memory.SelfTaughtReviewOutsideContent(rec), Origin: learnedOrigin(rec)}
 	if p := rec.Pending; p != nil {
 		out.Pending = &gateway.LearnedChange{Description: p.Description, Body: p.Body, Files: p.Files, Rationale: p.Rationale, TurnID: p.TurnId}

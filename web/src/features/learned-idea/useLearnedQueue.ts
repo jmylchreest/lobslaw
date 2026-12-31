@@ -1,27 +1,40 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, type LearnedReview } from "../../api";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { api, type LearnedReview } from "../../api";
 import { useLoad } from "../../components/ui";
-import { oneLine } from "../../lib/hiddenText";
-
-/** A proposal's name, quoted so it reads as a name. */
-const named = (name: string) => `“${oneLine(name)}”`;
+import type { Kept } from "../../lib/kept";
+import { answer, covers, named, see, type LearnedState } from "../../lib/learnedAnswers";
 
 /** The proposals waiting, the one on screen, and each choice made. */
-export function useLearnedQueue(say: (text: string) => void) {
+export function useLearnedQueue(kept: Kept<LearnedState>, say: (text: string) => void) {
+  const { answers, news, look } = useSyncExternalStore(kept.subscribe, kept.get, kept.get);
   const list = useLoad(api.learnedReviews);
   const [at, setAt] = useState("");
   const [seen, setSeen] = useState<Record<string, number>>({});
-  const [news, setNews] = useState<{ text: string; failed?: boolean }>();
-  const [deciding, setDeciding] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<{ reading: string; review: LearnedReview }>();
-  const sending = useRef(new Set<string>()), live = useRef(true);
-  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const rows = list.data ?? [];
-  const current = rows.find(row => row.id === at) ?? rows[0];
+  const looked = useRef(look);
+  const all = list.data ?? [];
+  // An accepted one stays gone, whatever an older list says.
+  const rows = all.filter(row => answers[row.id]?.phase !== "accepted" || !covers(answers[row.id], row));
+  const place = all.findIndex(row => row.id === at);
+  const current = rows.find(row => row.id === at) ?? rows.find(row => all.indexOf(row) > place) ?? rows.at(-1);
   const reading = current ? `${current.id} ${seen[current.id] ?? 0}` : "";
 
   // Keeps the same proposal on screen when the list is read again.
   if (current && current.id !== at) setAt(current.id);
+
+  const setNews = useCallback((change: (now: LearnedState["news"]) => LearnedState["news"]) => kept.set(state => ({ ...state, news: change(state.news) })), [kept]);
+  useEffect(() => {
+    const { pathname } = location;
+    // The address changes a moment before the page goes.
+    kept.set(state => ({ ...state, here: () => location.pathname === pathname }));
+    return () => kept.set(state => ({ ...state, here: undefined, news: undefined }));
+  }, [kept]);
+  useEffect(() => { if (list.data) see(kept, list.data, say); }, [list.data, kept, say]);
+  useEffect(() => {
+    if (look === looked.current) return;
+    looked.current = look;
+    if (look) void reread(look.id);
+  }, [look]);
 
   function reread(id: string) {
     setSeen(all => ({ ...all, [id]: (all[id] ?? 0) + 1 }));
@@ -29,7 +42,7 @@ export function useLearnedQueue(say: (text: string) => void) {
   }
   function step(by: number) {
     const index = rows.findIndex(row => row.id === current?.id);
-    setNews(undefined);
+    setNews(() => undefined);
     setAt(rows[(index + by + rows.length) % rows.length].id);
   }
   function leave(id: string) {
@@ -39,47 +52,14 @@ export function useLearnedQueue(say: (text: string) => void) {
   }
   function gone(id: string, name: string) {
     leave(id);
+    // An answer on its way has news of its own.
+    if (kept.get().answers[id]) return;
     // A failed choice has already said why.
     setNews(now => now?.failed ? now : { text: `${named(name)} is no longer waiting.` });
   }
 
-  async function decide(review: LearnedReview, approve: boolean) {
-    const { id } = review, name = named(review.name);
-    if (sending.current.has(id)) return;
-    sending.current.add(id);
-    setDeciding(new Set(sending.current));
-    setNews(undefined);
-    try {
-      const { message } = await api.decideLearnedReview(review, approve);
-      leave(id);
-      setNews({ text: `${name}: ${message}` });
-      await list.reload();
-    } catch (error) {
-      const waiting = () => api.learnedReviews().then(all => all.some(row => row.id === id), () => undefined);
-      const { message } = error as Error;
-      let text: string;
-      if (error instanceof ApiError && error.status > 0) {
-        text = error.status >= 500 && await waiting() === false
-          ? `${name} is no longer waiting. The server said: ${message}`
-          : `${name} was not decided. ${message}`;
-      } else {
-        // The reply was lost, so the choice may have landed.
-        const still = await waiting();
-        text = still === undefined ? `The reply was lost, and we cannot tell whether ${name} was decided. Check again before choosing.`
-          : still ? `The reply was lost and ${name} is still waiting. Read it again before choosing.`
-          : `The reply was lost, but ${name} is no longer waiting.`;
-      }
-      setNews({ text, failed: true });
-      if (!live.current) say(text);
-      await reread(id);
-    } finally {
-      sending.current.delete(id);
-      setDeciding(new Set(sending.current));
-    }
-  }
-
   async function reload() {
-    setNews(undefined);
+    setNews(() => undefined);
     if (!current) return list.reload();
     const { id, name } = current;
     const all = await api.learnedReviews().catch(() => undefined);
@@ -88,7 +68,7 @@ export function useLearnedQueue(say: (text: string) => void) {
   }
 
   return {
-    rows, current, news, deciding,
+    rows, current, news, answers,
     /** The open proposal once read, else its row in the list. */
     shown: opened?.reading === reading ? opened.review : current,
     loading: list.loading && !list.data, error: list.error,
@@ -97,8 +77,9 @@ export function useLearnedQueue(say: (text: string) => void) {
     open: useCallback((key: string, review: LearnedReview) => setOpened({ reading: key, review }), []),
     gone: (id: string, name: string) => { gone(id, name); void list.reload(); },
     refresh: () => list.reload(),
-    go: (id: string) => { setNews(undefined); setAt(id); },
-    reload, next: () => step(1), previous: () => step(-1), decide,
+    go: (id: string) => { setNews(() => undefined); setAt(id); },
+    reload, next: () => step(1), previous: () => step(-1),
+    decide: (review: LearnedReview, approve: boolean) => void answer(kept, review, approve, say),
   };
 }
 

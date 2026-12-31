@@ -1,0 +1,183 @@
+// Learned: what is sent, and what each reply says.
+import assert from "node:assert/strict";
+import { expect } from "playwright/test";
+import { proposal, workshopOf } from "./helpers/learned.mjs";
+import { assertHobAccessibility, shellFit, steps, workshop } from "./workshop.mjs";
+
+const UNSURE = "We could not confirm your answer on “first”. It may still go through.";
+const GONE = "“first” is no longer waiting. We cannot tell whether your answer settled it.";
+const conflict = route => route.fulfill({ status: 409, json: { error: "proposal changed or already decided; reload before reviewing again" } });
+
+await workshop(async ({ browser, origin }) => {
+  const opener = workshopOf(browser, origin);
+  const open = async (rows, options) => {
+    const opened = await opener(rows, options);
+    opened.page.setDefaultTimeout(5000);
+    await tick(opened.page).waitFor();
+    return opened;
+  };
+  const card = page => page.locator(".hb-learned-card");
+  const tick = page => page.getByRole("checkbox", { name: "I have read the instructions and every file above." });
+  const keep = page => page.getByRole("button", { name: "Good idea, keep it", exact: true });
+  const refuse = page => page.getByRole("button", { name: "No thanks", exact: true });
+  const again = page => page.getByRole("button", { name: "Send “Good idea, keep it” again" });
+  const alert = (page, hasText) => page.getByRole("alert").filter({ hasText });
+  const news = (page, hasText) => page.getByRole("status").filter({ hasText });
+  const approve = async page => { await tick(page).check(); await keep(page).click(); };
+  const leave = async page => {
+    await page.getByRole("banner").getByRole("link", { name: "Hobs", exact: true }).click();
+    await page.waitForURL(origin + "/hobs");
+  };
+  const back = async page => { await page.goBack(); await page.waitForURL(origin + "/learned"); };
+  const held = world => { let go; world.hold = new Promise(resolve => { go = resolve; }); return () => { world.hold = undefined; go(); }; };
+  const { step, done } = steps(browser);
+
+  await step("the version on screen is the one approved, not the list's", async () => {
+    const { page, world } = await open([proposal("first")]);
+    await approve(page);
+    await news(page, "“first”: Approval recorded.").waitFor();
+    assert.deepEqual(world.decisions, [{ id: "skill:first", revision: "9007199254740993", digest: "digest-first", approve: true }]);
+  });
+
+  await step("an idea that changes while waiting is read and ticked again", async () => {
+    const { page, world } = await open([proposal("first")]);
+    const now = (revision, body) => { world.rows = [proposal("first", { revision, body, digest: `digest-${revision}` })]; };
+    await tick(page).check();
+    now("9007199254740994", "Newer steps.");
+    await keep(page).click();
+    await alert(page, "“first” has changed or was already decided.").waitFor();
+    await card(page).getByText("Newer steps.").waitFor();
+    await expect(tick(page)).not.toBeChecked();
+    await tick(page).check();
+    now("9007199254740995", "Newest steps.");
+    await card(page).getByRole("button", { name: "Read it again" }).click();
+    await card(page).getByText("Newest steps.").waitFor();
+    await expect(tick(page)).not.toBeChecked();
+    await approve(page);
+    await news(page, "“first”: Approval recorded.").waitFor();
+    assert.deepEqual(world.decisions.map(({ digest }) => digest), ["digest-first", "digest-9007199254740995"]);
+  });
+
+  await step("an answer that landed behind a server error is looked for", async () => {
+    const { page, world } = await open([proposal("first")]);
+    world.reply = route => { world.rows = []; return route.fulfill({ status: 502, body: "bad gateway" }); };
+    await approve(page);
+    await alert(page, GONE).waitFor();
+    await card(page).getByText("No proposals are waiting for you.").waitFor();
+  });
+
+  await step("a server error with the list down claims nothing", async () => {
+    const { page, world } = await open([proposal("first")]);
+    world.reply = route => { world.rows = []; world.list = "down"; return route.fulfill({ status: 502, body: "bad gateway" }); };
+    await approve(page);
+    await alert(page, `${UNSURE} The server said: bad gateway.`).waitFor();
+    await card(page).getByRole("alert").filter({ hasText: "reviews offline" }).waitFor();
+    world.list = "ok";
+    await card(page).getByRole("button", { name: "Try again" }).click();
+    await alert(page, GONE).waitFor();
+  });
+
+  await step("a refused repeat never settles a first answer that was lost", async () => {
+    const { page, world } = await open([proposal("first"), proposal("second")]);
+    world.reply = (route, count) => {
+      if (count === 1) return route.abort();
+      world.rows = world.rows.filter(row => row.id !== "skill:first");
+      return conflict(route);
+    };
+    await approve(page);
+    await alert(page, UNSURE).waitFor();
+    await again(page).waitFor();
+    await expect(card(page)).toBeFocused();
+    await expect(refuse(page)).toHaveCount(0);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    assert.deepEqual((await shellFit(page)).problems, []);
+    await assertHobAccessibility(page);
+    await again(page).click();
+    await alert(page, GONE).waitFor();
+    assert.deepEqual(world.decisions.map(({ digest, approve }) => [digest, approve]), [["digest-first", true], ["digest-first", true]]);
+  });
+
+  await step("a lost answer can be checked, and is free once the idea changes", async () => {
+    const { page, world } = await open([proposal("first")]);
+    world.reply = "lost-unmade";
+    await approve(page);
+    await again(page).waitFor();
+    const read = page.waitForResponse("**/v1/learned-reviews/skill%3Afirst");
+    await card(page).getByRole("button", { name: "Check again" }).click();
+    await read;
+    await alert(page, UNSURE).waitFor({ state: "detached" });
+    await again(page).waitFor();
+    world.rows = [proposal("first", { revision: "9007199254740994", digest: "digest-new", body: "Newer steps." })];
+    await card(page).getByRole("button", { name: "Check again" }).click();
+    await alert(page, "“first” has changed since you answered. We cannot tell whether that answer counted. Read it again before choosing.").waitFor();
+    await card(page).getByText("Newer steps.").waitFor();
+    await expect(refuse(page)).toBeVisible();
+  });
+
+  await step("a result that comes while away is told there", async () => {
+    const { page, world } = await open([proposal("first")]);
+    const go = held(world);
+    world.reply = route => { world.rows = []; return route.fulfill({ json: { message: "Approval recorded, but local skill activation failed: disk full" } }); };
+    await approve(page);
+    await expect(keep(page)).toHaveAttribute("aria-disabled", "true");
+    await leave(page);
+    go();
+    await news(page, "“first”: Approval recorded, but local skill activation failed: disk full.").waitFor();
+  });
+
+  await step("no opposite answer after leaving and coming back", async () => {
+    const { page, world } = await open([proposal("first"), proposal("second")]);
+    const go = held(world);
+    await approve(page);
+    await expect(keep(page)).toHaveAttribute("aria-disabled", "true");
+    await leave(page);
+    await back(page);
+    await card(page).getByText("Sending “Good idea, keep it”…").waitFor();
+    await expect(tick(page)).toBeDisabled();
+    await expect(refuse(page)).toBeDisabled();
+    go();
+    await news(page, "“first”: Approval recorded.").waitFor();
+    await card(page).getByRole("heading", { level: 2, name: "second" }).waitFor();
+    assert.equal(world.decisions.length, 1);
+    // Lost while away, it is still held on return.
+    const gone = held(world);
+    world.reply = "lost-unmade";
+    await approve(page);
+    await expect(keep(page)).toHaveAttribute("aria-disabled", "true");
+    await leave(page);
+    gone();
+    await page.getByText("We could not confirm your answer on “second”. It may still go through. Open Learned to check.").waitFor();
+    await back(page);
+    await again(page).waitFor();
+    await expect(refuse(page)).toHaveCount(0);
+  });
+
+  await step("an old list never brings back an accepted idea", async () => {
+    const { page, world } = await open([proposal("first")]);
+    world.reply = route => route.fulfill({ json: { message: "Approval recorded." } });
+    await approve(page);
+    await news(page, "“first”: Approval recorded.").waitFor();
+    await card(page).getByText("No proposals are waiting for you.").waitFor();
+    await card(page).getByRole("button", { name: "Check again" }).click();
+    await card(page).getByText("No proposals are waiting for you.").waitFor();
+    await expect(tick(page)).toHaveCount(0);
+  });
+
+  await step("the warnings are counted beside the buttons and one press away", async () => {
+    const body = Array.from({ length: 300 }, (_, i) => `step ${i}`).join("\n");
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      const { page } = await open([proposal("first", { body, warnings: ["Some wording tries to override other instructions."], outsideContent: true })], { viewport });
+      const link = card(page).getByRole("link", { name: "Read the 2 warnings before you choose" });
+      await keep(page).scrollIntoViewIfNeeded();
+      await expect(link).toBeInViewport();
+      await link.click();
+      const box = card(page).getByRole("note", { name: "Before you choose" });
+      await expect(box).toBeFocused();
+      await expect(box).toBeInViewport({ ratio: 1 });
+      await page.close();
+    }
+  });
+
+  done();
+});
+console.log("Learned answers: versions, lost, late and refused replies, and leaving part way passed.");

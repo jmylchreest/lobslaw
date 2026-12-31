@@ -8,6 +8,7 @@ import { liveJobsForRoom } from "../hearth/liveJobs";
 import { hearthApi, inQuietHours, type Snapshot } from "../hearth/model";
 import { emptyDraft, type Attempts, type FormDraft, type JobDraft } from "../hearth/newJobDraft";
 import { kept, type Kept } from "../lib/kept";
+import { noAnswers, type LearnedState } from "../lib/learnedAnswers";
 import { emptyAdd, type AddState } from "../lib/newHob";
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import type { Saving } from "../hearth/sent";
@@ -32,6 +33,8 @@ interface JobMemory extends Saving {
 export interface Desk {
   /** What Add a hob holds for a workshop. */
   keptAdd: (team: string) => Kept<AddState>;
+  /** Answers on what hobs learned, until each is known. */
+  keptLearned: Kept<LearnedState>;
   state: Snapshot;
   user: string;
   team?: Group;
@@ -134,6 +137,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     addStores.set(team, store);
     return store;
   }, [addStores]);
+  const [keptLearned] = useState(() => kept(noAnswers));
 
   function setDebug(value: boolean) {
     localStorage.setItem("hob-chat-debug", String(value));
@@ -303,7 +307,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, showNote, mutate, setMessage, newJob, jobForm, watchForm,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
-    keptAdd,
+    keptAdd, keptLearned,
   };
   return <Context value={desk}>{children}</Context>;
 }

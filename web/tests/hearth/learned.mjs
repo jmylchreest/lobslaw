@@ -1,4 +1,4 @@
-// Something learned: hostile text, one proposal at a time, refusals, late and lost replies, and focus.
+// Learned: hostile text, one proposal at a time, replies and focus.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { proposal, workshopOf } from "./helpers/learned.mjs";
@@ -23,7 +23,7 @@ await workshop(async ({ browser, origin }) => {
     await page.getByRole("heading", { level: 1, name: "A change for Pip" }).waitFor();
     await named(page, "tidy").waitFor();
     assert.equal(await page.locator("h1").count(), 1);
-    await expect(card(page).locator("img, a:not(.hb-learned-first)")).toHaveCount(0);
+    await expect(card(page).locator("img, a:not(.hb-learned-jump)")).toHaveCount(0);
     const text = await card(page).innerText();
     for (const part of ["<img src=x onerror=alert(1)>", "[click me](https://evil.example)", "**bold**", "\\u{202e}gpj.exe\\u{200b}", "the very last line", "rm -rf ./build", "was here", "a\\u{202e}txt", "(removed by this change)"]) assert.ok(text.includes(part), part);
     assert.ok(!/[\u202e\u200b]/.test(await page.locator("body").innerText()), "a hidden character reached the page");
@@ -66,7 +66,7 @@ await workshop(async ({ browser, origin }) => {
     await page.close();
   }
 
-  // A late answer is named and never lands on the one now on screen.
+  // A late answer never lands on the one now on screen.
   {
     const { page, world } = await open([proposal("first"), proposal("second"), proposal("third")]);
     let release;
@@ -98,27 +98,26 @@ await workshop(async ({ browser, origin }) => {
     world.reply = "elsewhere";
     await tick(page).check();
     await keep(page).click();
-    await page.getByRole("alert").filter({ hasText: "“first” was not decided. proposal changed or already decided" }).waitFor();
+    await page.getByRole("alert").filter({ hasText: "“first” has changed or was already decided." }).waitFor();
     await named(page, "second").waitFor();
     await expect(card(page)).toBeFocused();
     await expect(tick(page)).not.toBeChecked();
     world.rows = [proposal("third")];
     await card(page).getByRole("button", { name: "Read it again" }).click();
     await named(page, "third").waitFor();
-    await page.getByRole("alert").filter({ hasText: "“first” was not decided" }).waitFor({ state: "detached" });
+    await page.getByRole("alert").filter({ hasText: "“first” has changed" }).waitFor({ state: "detached" });
     await page.getByRole("status").filter({ hasText: "“second” is no longer waiting." }).waitFor();
     await page.close();
   }
 
-  // A lost reply says what is known and never sends again.
-  for (const [reply, said] of [["lost-unmade", "“first” is still waiting"], ["lost-made", "“first” is no longer waiting"]]) {
+  // A lost reply says what is known, and sends nothing more.
+  for (const [reply, said] of [["lost-unmade", "We could not confirm your answer on “first”. It may still go through."], ["lost-made", "“first” is no longer waiting. We cannot tell whether your answer settled it."]]) {
     const { page, world } = await open([proposal("first"), proposal("second")]);
     await named(page, "first").waitFor();
     world.reply = reply;
     await tick(page).check();
     await keep(page).click();
     await page.getByRole("alert").filter({ hasText: said }).waitFor();
-    await expect(tick(page)).not.toBeChecked();
     assert.equal(world.decisions.length, 1);
     await page.close();
   }

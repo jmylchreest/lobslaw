@@ -118,7 +118,7 @@ await workshop(async ({ browser, origin }) => {
     await expect(card(page)).toBeFocused();
   });
 
-  await step("A6 a failed choice is told on whichever page you are", async () => {
+  await step("A6 an unconfirmed choice is told on whichever page you are", async () => {
     const { page, world } = await open([proposal("first")]);
     let release;
     world.hold = new Promise(resolve => { release = resolve; });
@@ -128,7 +128,7 @@ await workshop(async ({ browser, origin }) => {
     await page.getByRole("banner").getByRole("link", { name: "Hobs", exact: true }).click();
     await page.waitForURL(origin + "/hobs");
     release();
-    await page.getByText("“first” was not decided. disk full").waitFor();
+    await page.getByText("We could not confirm your answer on “first”. It may still go through. The server said: disk full.").waitFor();
   });
 
   await step("A9 the heading follows the version on the card", async () => {
@@ -155,7 +155,7 @@ await workshop(async ({ browser, origin }) => {
     world.reply = "broken";
     await tick(page).check();
     await keep(page).click();
-    await page.getByRole("alert").filter({ hasText: "“first” was not decided. disk full" }).waitFor();
+    await page.getByRole("alert").filter({ hasText: "We could not confirm your answer on “first”. It may still go through. The server said: disk full." }).waitFor();
   });
 
   await step("A13 the waiting proposals are listed by name, at any width", async () => {
