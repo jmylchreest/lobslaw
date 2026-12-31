@@ -7,19 +7,13 @@ import { Disclosure, StateText, StatusMark } from "../components/Motion";
 import { Markdown } from "../components/Markdown";
 import { Mascot } from "../components/Mascot";
 import { BotSource } from "../components/SourceContent";
-import { inboxBotId, sourceBlocks, sourceSubject } from "../sourceBlocks";
+import { oneLine, reveal, revealProse } from "../lib/hiddenText";
+import { HELD_WHY, useHeldWhileNew } from "../lib/holdNew";
+import { emptyTitle, requestSender, requestTitle, type RequestFilter } from "../lib/requestList";
 import { stateLabels, stateText, taskCategory } from "../lib/taskDecision";
 import { useTaskDecision } from "../lib/useTaskDecision";
 
 const refreshIntervalMS = 5000;
-// Filters only see the loaded page, so a paged list can't speak for every task.
-const emptyTitles: Record<string, { whole: string; page: string }> = {
-  all: { whole: "No tasks yet.", page: "No tasks on this page." },
-  needs: { whole: "Nothing is waiting on you.", page: "Nothing on this page is waiting on you." },
-  active: { whole: "Nothing is in progress.", page: "Nothing on this page is in progress." },
-  finished: { whole: "Nothing has finished yet.", page: "Nothing on this page has finished." },
-};
-
 export function TaskApprovals() {
   const { taskId } = useParams();
   const [after, setAfter] = useState("");
@@ -47,7 +41,7 @@ export function TaskApprovals() {
     </div>}
     {error && <Err error={error} />}
     {loading && !data && <Spinner />}
-    {!error && data && !visible.length && <Empty title={(emptyTitles[filter] ?? emptyTitles.all)[after || data.nextAfterId ? "page" : "whole"]} hint="Assigned work appears here with its progress, result, and any decisions it needs." />}
+    {!error && data && !visible.length && <Empty title={emptyTitle(filter as RequestFilter, !!(after || data.nextAfterId), "tasks")} hint="Assigned work appears here with its progress, result, and any decisions it needs." />}
     {!error && visible.map((task) => <TaskCard key={task.id} task={task} reload={reload} compact={!taskId} actorName={names.get(task.actor.replace(/^bot:/, ""))} />)}
     {data?.nextAfterId && <div className="task-pagination"><span className="meta">Showing tasks from this page</span><button className="btn" onClick={() => setAfter(data.nextAfterId!)}>Next page</button></div>}
     <p className="tasks-footnote">Approving lets this task carry on. You'll see the result when it finishes.</p>
@@ -65,14 +59,16 @@ export function TaskCard({
   compact?: boolean;
   actorName?: string;
 }) {
-  const { state, offers, busy, error, acknowledge, setAcknowledge, calls, setCalls, spend, setSpend, data: bytes, setData: setBytes, validExtra, decide, retry, cancel } = useTaskDecision(task, { reload });
+  const { state, offers, busy, decision, acknowledge, setAcknowledge, calls, setCalls, spend, setSpend, data: bytes, setData: setBytes, validExtra, decide, retry, cancel } = useTaskDecision(task, { reload });
   const operation = task.operation;
   const name = actorName || task.actor.replace(/^(bot|user):/, "");
-  const request = task.transcript?.find((message) => message.role === "user" && message.content)?.content || "";
-  const origin = sourceBlocks(request).find((block) => block.kind === "source" && inboxBotId(block.source));
-  const sender = origin?.kind === "source" ? inboxBotId(origin.source) : null;
-  const title =
-    sourceSubject(operation?.summary || request) || (task.coordinatorConversation ? "Conversation" : "Assigned work");
+  const sender = requestSender(task);
+  const title = revealProse(requestTitle(task));
+  const { fresh, guard: when } = useHeldWhileNew(JSON.stringify([task.id, task.revision, task.state, operation]));
+  // An error speaks only for the version that was answered.
+  const failure = (decision?.phase === "refused" || decision?.phase === "lost") && decision.asked.revision === task.revision ? decision : undefined;
+  // Held choices stay focusable and ignore presses.
+  const pause = { "aria-disabled": fresh || undefined, "aria-describedby": fresh ? `${task.id}-held` : undefined };
   return (
     <section className={`task-card ${state}${compact ? " compact" : ""}`} aria-label={`Task ${task.id}`}>
       <header className="task-card-head">
@@ -106,7 +102,7 @@ export function TaskCard({
       {task.untrustedExposure && (
         <section className="task-section">
           <h3 className="lbl">Exposed turn</h3>
-          <p className="task-help">{operation?.action === "tool:exposed_turn" && operation.summary ? operation.summary : "This turn read untrusted content."}</p>
+          <p className="task-help">{operation?.action === "tool:exposed_turn" && operation.summary ? revealProse(operation.summary) : "This turn read untrusted content."}</p>
         </section>
       )}
       {stateText(task) && <p className="task-help">{stateText(task)}</p>}
@@ -114,12 +110,12 @@ export function TaskCard({
         <section className="task-section">
           <h3 className="lbl">Requested operation</h3>
           <pre className="task-operation">
-            {operation.action} {operation.resource}
+            {oneLine(operation.action ?? "")} {oneLine(operation.resource ?? "")}
           </pre>
           {operation.parameters && Object.keys(operation.parameters).length > 0 && <>
             <h3 className="lbl">Effective parameters</h3>
-            <pre className="task-operation">{JSON.stringify(operation.parameters, null, 2)}</pre>
-            <p className="meta">Credentials and secrets are redacted.</p>
+            <pre className="task-operation">{reveal(JSON.stringify(operation.parameters, null, 2))}</pre>
+            <p className="meta">Some passwords and keys may be hidden.</p>
           </>}
         </section>
       )}
@@ -161,14 +157,15 @@ export function TaskCard({
           <TaskEvidence receipts={attempt.receipts} />
         </Disclosure>
       ))}
-      {error && (
+      {failure && (
         <>
-          <Err error={error} />
+          <Err error={new Error(failure.message ?? "No reply came back, so it isn’t known whether your answer was taken.")} />
           <button className="btn" onClick={reload}>
             Reload current task state
           </button>
         </>
       )}
+      <span id={`${task.id}-held`} className="sr-only">{fresh ? HELD_WHY : ""}</span>
       {state === "waiting" && (
         <fieldset className="task-decision" disabled={busy}>
           <legend>Your decision</legend>
@@ -210,28 +207,28 @@ export function TaskCard({
                   />
                 </label>
               </div>
-              <button className="btn primary" disabled={!validExtra} onClick={() => decide("budget_extension")}>
+              <button className="btn primary" {...pause} disabled={!validExtra} onClick={when(() => decide("budget_extension"))}>
                 Extend budget and queue resume
               </button>
             </>
           ) : (
             <>
-              <button className="btn primary" onClick={() => decide("once")}>
+              <button className="btn primary" {...pause} onClick={when(() => decide("once"))}>
                 Approve once
               </button>
               {offers.includes("operation") && (
-                <button className="btn" onClick={() => decide("operation")}>
+                <button className="btn" {...pause} onClick={when(() => decide("operation"))}>
                   Allow this operation for this task
                 </button>
               )}
               {offers.includes("risk_labels") && (
-                <button className="btn" onClick={() => decide("risk_labels")}>
+                <button className="btn" {...pause} onClick={when(() => decide("risk_labels"))}>
                   Allow {operation?.labels?.join(", ")} for this task
                 </button>
               )}
             </>
           )}
-          <button className="btn danger" onClick={() => decide("deny")}>
+          <button className="btn danger" {...pause} onClick={when(() => decide("deny"))}>
             Deny
           </button>
         </fieldset>
@@ -253,14 +250,15 @@ export function TaskCard({
               </label>
               <button
                 className="btn"
+                {...pause}
                 disabled={!acknowledge}
-                onClick={retry}
+                onClick={when(retry)}
               >
                 {task.recoverable ? "Recover for fresh approval" : "Retry"}
               </button>
             </>
           )}
-          <button className="btn danger" onClick={() => cancel("close")}>
+          <button className="btn danger" {...pause} onClick={when(() => cancel("close"))}>
             Close without replay
           </button>
         </fieldset>
@@ -270,7 +268,7 @@ export function TaskCard({
           {["running", "resuming"].includes(state) && (
             <p>Cancellation stops further authorisation; it cannot undo an action already started.</p>
           )}
-          <button className="btn" disabled={busy} onClick={() => cancel("cancel")}>
+          <button className="btn" {...pause} disabled={busy} onClick={when(() => cancel("cancel"))}>
             Cancel task
           </button>
         </>

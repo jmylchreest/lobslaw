@@ -46,6 +46,8 @@ export interface Desk {
   user: string;
   team?: Group;
   bots: Bot[];
+  /** Every team's hobs. */
+  roster: Bot[];
   coordinator?: Bot;
   inbox: InboxSummary;
   approvals: TaskApproval[];
@@ -272,7 +274,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [topActions, setTopActions] = useState<HTMLDivElement | null>(null);
 
   const desk = {
-    state, user, team, bots, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
+    state, user, team, bots, roster, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob, jobForm,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,

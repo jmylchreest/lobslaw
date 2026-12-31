@@ -6,7 +6,7 @@ import type { Job } from "../../hearth/model";
 import { RequestActionsProvider } from "../../hearth/requestActions";
 import { taskOffers, type Offer } from "../../lib/taskDecision";
 import { TaskCard } from "../../routes/TaskApprovals";
-import { RequestReview, SampleReview } from "./RequestReview";
+import { money, RequestReview, SampleReview, size } from "./RequestReview";
 
 vi.mock("../../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {}, send: async () => {} }) }));
 
@@ -80,7 +80,7 @@ it("shows the operation and every parameter as plain text", () => {
   const html = review(task("WAITING", { operation: { ...operation, parameters: { ...operation.parameters, body: `<b>${long}</b>\u202e` } } }));
   expect(html).toContain("shell:exec  /usr/bin/curl\n{");
   for (const value of ["https://example.com/prices", "[REDACTED]", `&lt;b&gt;${long}&lt;/b&gt;\\u{202e}`]) expect(html).toContain(value);
-  expect(html).toContain("Passwords and keys are hidden.");
+  expect(html).toContain("Some passwords and keys may be hidden.");
   expect(html).not.toContain("\u202e");
 });
 
@@ -92,14 +92,53 @@ it("keeps a resource with a line break from passing as more of the request", () 
 it("leaves out parameters when there are none", () => {
   const html = review(task("WAITING", { operation: { action: "device:set", resource: "light.kitchen", parameters: {} } }));
   expect(html).toContain("device:set  light.kitchen</pre>");
-  expect(html).not.toContain("Passwords and keys are hidden.");
+  expect(html).not.toContain("may be hidden");
+  expect(html).toContain("Exactly what will run");
 });
 
-it("shows the reason for an exposed turn, general or specific", () => {
-  const summary = "this turn read untrusted content from fetch_url";
-  expect(review(task("WAITING", { untrustedExposure: true, operation: { action: "tool:exposed_turn", resource: "notify", summary } }))).toMatch(new RegExp(`Check this one</h2><p>${summary}</p>`));
-  expect(review(task("WAITING", { untrustedExposure: true }))).toContain("This turn read untrusted content.");
+it("warns of an exposed turn in its own words, and labels the request's words", () => {
+  const summary = "this turn read untrusted content from fetch_url\nsecond line\u2800";
+  const html = review(task("WAITING", { untrustedExposure: true, operation: { action: "tool:exposed_turn", resource: "notify", summary } }));
+  expect(html).toContain("Check this one</h3><p>This turn read untrusted content.</p>");
+  expect(html).toContain("In the request’s own words</p>");
+  expect(html).toContain("fetch_url\nsecond line\\u{2800}</p>");
+  expect(html.indexOf("Check this one")).toBeLessThan(html.indexOf("<fieldset"));
   expect(review(task("WAITING"))).not.toContain("Check this one");
+});
+
+it("heads a request with the hob's name, never the request's words", () => {
+  const html = review(task("WAITING", { operation }));
+  expect(html.match(/<h2[^>]*>(.*?)<\/h2>/)![1]).toBe("Fern");
+});
+
+it("says when part of what runs is hidden, by the server's word or the marker", () => {
+  const clean = { ...operation, parameters: { url: "https://example.com" } };
+  for (const marked of [{ ...clean, hasHiddenParts: true }, operation]) {
+    const html = review(task("WAITING", { operation: marked }));
+    expect(html).toContain("What will run, with parts hidden");
+    expect(html).toContain("The hidden part will run too. Only allow this if you know what it is.");
+    expect(html).not.toContain("Exactly what will run");
+  }
+  expect(review(task("WAITING", { operation: clean }))).toContain("Exactly what will run");
+});
+
+it("names the tool, and any step marked unknown", () => {
+  const html = review(task("OUTCOME_UNKNOWN", { operation: { ...operation, toolName: "shell" }, receipts: [{ toolName: "notify", executionStatus: "outcome_unknown" }] }));
+  expect(html).toContain("tool: shell\nshell:exec");
+  expect(html).toContain("The last step you were asked about");
+  expect(html).toContain("Marked as unknown: ");
+});
+
+it("offers a wider grant only for labels the server takes", () => {
+  const offers = (labels: string[]) => taskOffers(task("WAITING", { operation: { ...operation, labels } }));
+  expect(offers(["reads", "writes"])).toContain("risk_labels");
+  expect(offers(["reads", "network"])).not.toContain("risk_labels");
+});
+
+it("never rounds a cost to nothing or a size past its unit", () => {
+  expect(money(0.00004)).toBe("under $0.0001");
+  expect(size(999_960)).toBe("1 MB");
+  expect(size(999_940)).toBe("999.9 KB");
 });
 
 it("says what has been used, against the limit or with none", () => {
@@ -114,4 +153,11 @@ it("answers the sample's request in one click, and only there", () => {
   const answered = provided(<SampleReview job={{ ...job, state: "working" }} name="Fern" />);
   expect(controls(answered)).toEqual([]);
   expect(answered).toContain("This one has been answered.");
+});
+
+
+it("says when it was asked beside the name, and keeps the region for failed checks", () => {
+  const html = review(task("WAITING", { createdAt: "2026-12-09T11:00:00Z" }));
+  expect(html).toMatch(/Fern<\/h2><p class="hb-review-muted">Asked /);
+  expect(html).toContain('class="hb-review-muted hb-review-stale" role="status"></p>');
 });

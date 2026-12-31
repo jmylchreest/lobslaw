@@ -26,7 +26,8 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
   const [pick, setPick] = useState<{ owner?: string; bot?: string; returning?: boolean }>({});
   // A choice by hand lasts until a page with its own hob opens.
   if (chat && (pick.returning || pick.owner !== owner)) setPick({ owner, bot: pick.returning || !owner ? pick.bot : undefined });
-  const hob = chat && (bots.find(bot => bot.id === pick.bot) ?? bots.find(bot => bot.id === owner) ?? coordinator);
+  const [lent, setLent] = useState<string>();
+  const hob = chat && (bots.find(bot => bot.id === lent) ?? bots.find(bot => bot.id === pick.bot) ?? bots.find(bot => bot.id === owner) ?? coordinator);
   const shown = !!hob && fits && open;
   const { reports, attach } = useChatReports();
   const panel = useRef<ChatPanelHandle>(null);
@@ -65,14 +66,16 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
   const calls: NonNullable<ContextType<typeof Beside>> = {
     ask(bot, about) {
       flushSync(() => {
+        setLent(undefined);
         setPick({ owner, bot });
         attach(bot, about);
         setPanelOpen(true);
       });
       panel.current?.composer();
     },
-    pick(bot) {
-      setPick({ owner, bot });
+    lend(bot) {
+      setLent(bot);
+      return () => setLent(undefined);
     },
     putBack(to, bot) {
       after.current = "widen";
@@ -88,7 +91,7 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
   const beside = useMemo<ContextType<typeof Beside>>(() => fits ? {
     ask: (...args) => latest.current.ask(...args),
     putBack: (...args) => latest.current.putBack(...args),
-    pick: (...args) => latest.current.pick(...args),
+    lend: (...args) => latest.current.lend(...args),
   } : undefined, [fits]);
 
   // Focus moves in the same draw as the new page.
@@ -133,7 +136,7 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
       : undefined,
     panel: shown && identity ? <ChatPanel ref={panel} hob={{ ...identity, role: hob.enabled ? hobRole(hob) : "Disabled", note: state?.demo ? "Scripted preview · no model connected" : undefined }}
       others={bots.filter(bot => bot.id !== hob.id && bot.enabled).map(bot => ({ id: bot.id, name: botName(bots, bot.id) }))}
-      onPick={bot => setPick({ owner, bot })} onClose={hide}
+      onPick={bot => { setLent(undefined); setPick({ owner, bot }); }} onClose={hide}
       onWiden={() => {
         after.current = "composer";
         navigate(chatPath(hob.id), { state: { ...from, panelScroll: window.scrollY } });

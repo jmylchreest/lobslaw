@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DecisionNotices } from "../features/decision-notices";
 import { Link, Route, Routes, useLocation, useMatch } from "react-router-dom";
 import { MascotPortrait } from "../components/Mascot";
 import { RequestActionsProvider } from "../hearth/requestActions";
@@ -93,6 +94,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
             {error && <div className="hb-notice" role="alert"><strong>Can’t reach Hob just now.</strong> This is how things were at {clock(state.now || Date.now())}. {error} <Button onClick={retry}>Try now</Button></div>}
             {/* Only phones show this. Elsewhere it is under the hob list. */}
             {state.prefs.checksPaused && !onSchedules && <p className="hb-notice hb-paused-note">Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
+            <DecisionNotices />
             {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
             {phone && chat && <NeedsYouBanner />}
             {routes}

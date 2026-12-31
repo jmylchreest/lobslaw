@@ -78,7 +78,7 @@ it("keeps the sample workshop's one-click answer, under the same words as every 
 });
 
 it("words a request the same way wherever it shows", () => {
-  expect(requestCopy({ name: "Fern", job: job(), approval: task() })).toEqual({ heading: "Fern needs your approval", detail: "Open the pricing page. Pricing scan is paused until you decide." });
+  expect(requestCopy({ name: "Fern", job: job(), approval: task() })).toEqual({ heading: "Fern needs your approval", detail: "Pricing scan is paused until you decide.\nIn the request’s own words:\nOpen the pricing page" });
   expect(requestCopy({ name: "Fern", approval: task({ operation: { action: "tool:web_fetch", resource: "https://example.com" } }) }))
     .toEqual({ heading: "Fern needs your approval", detail: "tool:web_fetch https://example.com. The task is paused until you decide." });
   expect(requestCopy({ name: "Fern", job: job({ state: "uncertain" }) }).heading).toBe("Fern’s last step may have run");

@@ -1,12 +1,11 @@
 import type { TaskApproval } from "../api";
+import { HIDDEN } from "../lib/hiddenText";
 import { sourceSubject } from "../sourceBlocks";
 import type { Job } from "./model";
 import { isSampleRequest } from "./presentation";
 
 /** Longest quoted field, in characters, so a hob cannot fill the reader's message with its own text. */
 export const QUOTE_LIMIT = 120;
-// Control, format (bidi, zero-width), separator and blank-looking letters (Hangul fillers, Braille blank) could reorder, hide or break a quote.
-const unsafe = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115f\u1160\u3164\uffa0\u2800]/gu;
 // Every mark that reads as a double quote, so hob text can't seem to close the quote around it.
 const quoteMarks = /["“”„‟«»＂〝〞〟″ʺ˝]/g;
 // A gated call's summary can name the policy rule that stopped it; the hob doesn't need that quoted back.
@@ -14,7 +13,7 @@ const policyRule = /\brule\s+"[^"]*"\s+matched(\s*\([^)]*\))?[\s:;,.]*/gi;
 
 /** Hob-supplied text as one short quoted line, with no control or bidi characters and no quote marks of its own. */
 export function quoted(text: string) {
-  const plain = [...text.replace(unsafe, " ").replace(quoteMarks, "'").replace(/\s+/g, " ").trim()];
+  const plain = [...text.replace(HIDDEN, " ").replace(/\p{M}{4,}/gu, " ").replace(quoteMarks, "'").replace(/\s+/g, " ").trim()];
   return `"${plain.length > QUOTE_LIMIT ? `${plain.slice(0, QUOTE_LIMIT - 1).join("").trimEnd()}…` : plain.join("")}"`;
 }
 

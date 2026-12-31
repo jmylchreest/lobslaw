@@ -41,7 +41,8 @@ export function taskOffers(task: TaskApproval): Offer[] {
     else {
       offers.push("once");
       if (operation?.grantable) offers.push("operation");
-      if (operation?.grantable && operation.labels?.length) offers.push("risk_labels");
+      // The server only takes these two as a wider grant.
+      if (operation?.grantable && operation.labels?.length && operation.labels.every(label => label === "reads" || label === "writes")) offers.push("risk_labels");
     }
     offers.push("deny");
   }

@@ -1,0 +1,4 @@
+.hb-decision-notices { display: grid; gap: 8px; overflow-wrap: anywhere; }
+/* Above the haze behind the heading that follows. */
+.hb-decision-notices:not(:empty) { position: relative; z-index: 1; margin-bottom: var(--hb-gap); }
+.hb-decision-notices:empty { position: absolute; }

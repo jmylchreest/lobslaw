@@ -2,7 +2,7 @@
 .hb-request-card-head { display: flex; align-items: center; gap: 12px; }
 .hb-request-card-head > .hb-portrait { flex: none; }
 .hb .hb-request-card h2 { min-width: 0; margin: 0; font: 600 var(--hb-text-title)/1.2 var(--hb-sans); letter-spacing: normal; }
-.hb-request-card p { margin: 0; color: var(--hb-body); }
+.hb-request-card p { margin: 0; max-height: 12lh; overflow-y: auto; color: var(--hb-body); white-space: pre-wrap; }
 .hb-request-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 .hb-request-card-actions .hb-request-actions { display: contents; }
 .hb-request-card-actions .hb-inline-error { flex-basis: 100%; }

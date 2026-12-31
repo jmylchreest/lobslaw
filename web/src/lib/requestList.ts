@@ -1,25 +1,54 @@
 import type { TaskApproval } from "../api";
-import { sourceSubject } from "../sourceBlocks";
+import { inboxBotId, sourceBlocks, sourceSubject } from "../sourceBlocks";
+import { revealProse } from "./hiddenText";
 import { stateLabels, taskCategory, taskState, type TaskCategory } from "./taskDecision";
 
 export { taskCategory };
 export type RequestFilter = "all" | TaskCategory;
 export const requestFilters: readonly [RequestFilter, string][] = [["all", "All"], ["needs", "Needs you"], ["active", "In progress"], ["finished", "Finished"]];
+export const ROWS = 50;
 
-// Filters only see the loaded page, so a paged list can't speak for every request.
-const empty: Record<RequestFilter, [string, string]> = {
-  all: ["No requests yet.", "No requests on this page."],
-  needs: ["Nothing is waiting on you.", "Nothing on this page is waiting on you."],
-  active: ["Nothing is in progress.", "Nothing on this page is in progress."],
-  finished: ["Nothing has finished yet.", "Nothing on this page has finished."],
-};
-export const emptyTitle = (filter: RequestFilter, paged: boolean) => empty[filter][paged ? 1 : 0];
+// A list that only holds one page can't speak for every request.
+export function emptyTitle(filter: RequestFilter, paged = false, noun = "requests") {
+  return {
+    all: paged ? `No ${noun} on this page.` : `No ${noun} yet.`,
+    needs: paged ? "Nothing on this page is waiting on you." : "Nothing is waiting on you.",
+    active: paged ? "Nothing on this page is in progress." : "Nothing is in progress.",
+    finished: paged ? "Nothing on this page has finished." : "Nothing has finished yet.",
+  }[filter];
+}
+
+const firstAsked = (task: TaskApproval) => task.transcript?.find(message => message.role === "user" && message.content)?.content || "";
+
+/** What a request is about, in the words it came with. */
+export const requestTitle = (task: TaskApproval) =>
+  sourceSubject(task.operation?.summary || firstAsked(task)) || (task.coordinatorConversation ? "Conversation" : "Assigned work");
+
+/** The hob whose inbox assignment started it, if one did. */
+export function requestSender(task: TaskApproval) {
+  const origin = sourceBlocks(firstAsked(task)).find(block => block.kind === "source" && inboxBotId(block.source));
+  return origin?.kind === "source" ? inboxBotId(origin.source) : null;
+}
 
 export function requestRow(task: TaskApproval, names: ReadonlyMap<string, string>) {
   const bot = task.actor.startsWith("bot:") ? task.actor.slice(4) : undefined;
-  const request = task.transcript?.find(message => message.role === "user" && message.content)?.content || "";
-  const title = sourceSubject(task.operation?.summary || request) || (task.coordinatorConversation ? "Conversation" : "Assigned work");
   const state = taskState(task);
   const name = (bot && names.get(bot)) || task.actor.replace(/^(bot|user):/, "");
-  return { bot, title, detail: `${name} · ${stateLabels[state] || state.replaceAll("_", " ")}`, needs: taskCategory(task) === "needs" };
+  return { bot, title: revealProse(requestTitle(task)).replace(/\s+/g, " "), detail: `${name} · ${stateLabels[state] || state.replaceAll("_", " ")}`, needs: taskCategory(task) === "needs" };
+}
+
+/** One page of a filter, starting after the given request. Records are in id order. */
+export function requestPage(records: TaskApproval[], filter: RequestFilter, after: string) {
+  const at = records.findIndex(task => task.id === after);
+  // The cursor's own request may have gone.
+  const start = !after ? 0 : at >= 0 ? at + 1 : Math.max(0, records.findIndex(task => task.id > after));
+  const wanted = (task: TaskApproval) => filter === "all" || taskCategory(task) === filter;
+  const later = records.slice(start).filter(wanted), earlier = records.slice(0, start).filter(wanted);
+  const rows = later.slice(0, ROWS);
+  const before = earlier.length > ROWS ? records[records.indexOf(earlier[earlier.length - ROWS]) - 1]?.id ?? "" : "";
+  return {
+    rows,
+    next: later.length > ROWS ? rows[rows.length - 1].id : undefined,
+    previous: earlier.length ? before : undefined,
+  };
 }

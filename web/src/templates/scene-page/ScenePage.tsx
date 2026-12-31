@@ -4,10 +4,10 @@ import { PageLayout, type PageLayoutProps } from "../page-layout";
 import "./scene-page.css";
 
 /** A heading on the sky, cards along the bottom and the house standing on them. */
-export function ScenePage({ note, more, children, ...layout }: PageLayoutProps & { note?: string; more?: ReactNode }) {
+export function ScenePage({ note, more, low, children, ...layout }: PageLayoutProps & { note?: string; more?: ReactNode; /** Less house on phones, so the card starts higher. */ low?: boolean }) {
   const ground = useRef<HTMLDivElement>(null);
   useHousePlace(ground);
-  return <div className="hb-scene-page">
+  return <div className={`hb-scene-page${low ? " low" : ""}`}>
     {/* Always present, so a new note is announced. */}
     <div className="hb-scene-note" role="status">{note && <p>{note}</p>}</div>
     <PageLayout {...layout}>

@@ -34,7 +34,7 @@
 .hb-team-meta a { color: var(--hb-moss); font-weight: 600; }
 .hb-team-permission { display: grid; gap: 8px; padding: 12px 14px; border-radius: var(--hb-radius); background: var(--hb-amber); }
 .hb-team-question { color: var(--hb-ink); font-weight: 600; }
-.hb-team-scope { color: var(--hb-body); font-size: var(--hb-text-small); line-height: 1.45; }
+.hb-team-scope { color: var(--hb-body); font-size: var(--hb-text-small); line-height: 1.45; white-space: pre-wrap; }
 .hb-team-permission .hb-request-actions { margin-top: 2px; }
 .hb-team-permission .hb-btn { min-height: 36px; padding: 0 14px; }
 .hb-team-permission .hb-btn.primary { flex: 1; }
@@ -80,7 +80,7 @@
   .hb-team-activity { padding: var(--hb-margin); }
   .hb-team-intro .hb-btn { flex: 1; }
 }
-/* Touch phones get 44px targets by overhang, as on Today and in the drawer; bordered buttons reach one pixel further. */
+/* Touch phones get 44px targets by overhang, as on Today; bordered buttons reach one pixel further. */
 @media (max-width: 660px) and (pointer: coarse) {
   .hb-team-intro .hb-btn, .hb-team-permission .hb-btn, .hb-team-give, .hb-team-link { position: relative; }
   .hb-team-intro .hb-btn::before { content: ""; position: absolute; inset: -5px; }

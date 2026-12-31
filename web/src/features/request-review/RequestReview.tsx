@@ -10,42 +10,81 @@ import type { Job } from "../../hearth/model";
 import { date } from "../../hearth/model";
 import { requestCopy } from "../../hearth/presentation";
 import { AskWhy, RequestActions } from "../../hearth/requestActions";
+import { forget, type Decision } from "../../lib/decisions";
 import { moveFocus } from "../../lib/focus";
-import { changedUnder, stateLabels, stateText, undecided, type Offer } from "../../lib/taskDecision";
+import { HELD_WHY, useHeldWhileNew } from "../../lib/holdNew";
+import { oneLine, reveal, revealProse } from "../../lib/hiddenText";
+import { requestSender } from "../../lib/requestList";
+import { changedUnder, stateLabels, stateText, taskState, undecided, type Offer } from "../../lib/taskDecision";
 import { useTaskDecision } from "../../lib/useTaskDecision";
-import { inboxBotId, sourceBlocks, sourceSubject } from "../../sourceBlocks";
+import { sourceBlocks, sourceSubject } from "../../sourceBlocks";
+import { toolDisplayName } from "../../toolNames";
 import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";
-import { CodeBlock, oneLine, reveal } from "../../ui/code-block";
+import { CodeBlock } from "../../ui/code-block";
 import { Field } from "../../ui/field";
 import { Meter } from "../../ui/meter";
 import "./request-review.css";
 
 export const CHANGED_NOTICE = "This request changed while it was open. Check it again before deciding.";
-/** Long enough that a press aimed at the old version isn't taken. */
-const SETTLE_MS = 1000;
+export const HIDDEN_NOTICE = "The hidden part will run too. Only allow this if you know what it is.";
 const MEGABYTE = 1_000_000;
+const REDACTED = /\[REDACTED\]|%5BREDACTED%5D/i;
 
-const money = (value: number) => `$${value.toFixed(Math.abs(value * 100 - Math.round(value * 100)) > 1e-9 ? 4 : 2)}`;
-function size(bytes: number) {
+export function money(value: number) {
+  if (value > 0 && value < 0.0001) return "under $0.0001";
+  return `$${value.toFixed(Math.abs(value * 100 - Math.round(value * 100)) > 1e-9 ? 4 : 2)}`;
+}
+export function size(bytes: number) {
   if (bytes < 1000) return `${bytes} bytes`;
-  const [unit, name] = bytes < MEGABYTE ? [1000, "KB"] : bytes < 1000 * MEGABYTE ? [MEGABYTE, "MB"] : [1000 * MEGABYTE, "GB"];
-  return `${Number((bytes / (unit as number)).toFixed(1))} ${name}`;
+  const units = ["KB", "MB", "GB"];
+  let value = bytes / 1000, unit = 0;
+  // Rounding can reach the next unit.
+  while (unit < units.length - 1 && Number(value.toFixed(1)) >= 1000) { value /= 1000; unit++; }
+  return `${Number(value.toFixed(1))} ${units[unit]}`;
 }
 
-function accepted(offer: Offer, task: TaskApproval) {
-  const operation = task.operation;
+/** Whether part of what runs has been blanked out. */
+export function hasHiddenParts(operation: TaskApproval["operation"]) {
+  if (!operation) return false;
+  if (operation.hasHiddenParts) return true;
+  return REDACTED.test(JSON.stringify([operation.action, operation.resource, operation.parameters]));
+}
+
+/** How a request stands, for a sentence. */
+function standing(task: TaskApproval) {
+  const state = taskState(task);
+  if (state === "waiting") return "It is waiting for you.";
+  if (state === "expired") return "It has expired. Nothing more can be decided.";
+  if (state === "outcome_unknown") return "Its last step may have run.";
+  return `It has been answered and shows as ${stateLabels[state] || state.replaceAll("_", " ")}.`;
+}
+
+function accepted(offer: Offer, asked: TaskApproval, now: TaskApproval) {
+  const operation = asked.operation, queued = taskState(now) === "ready";
   return {
     once: "Allowed once.",
     operation: "Allowed for the whole job.",
     risk_labels: `Allowed any ${operation?.action} marked ${operation?.labels?.join(", ")} for this job.`,
-    budget_extension: "Added. The job is queued to carry on.",
+    budget_extension: queued ? "Added. The job is queued to carry on." : "Added to the limit.",
     deny: "Refused.",
     cancel: "Stopped. Nothing more will be allowed.",
     close: "Closed. It won’t be tried again.",
     recover: "Recovered. It needs a fresh approval before carrying on.",
-    restart: "Queued to start again from the beginning.",
+    restart: queued ? "Queued to start again from the beginning." : "You asked for it to start again.",
   }[offer];
+}
+
+/** What is known after an answer that wasn't confirmed. */
+export function unconfirmed(decision: Decision, task: TaskApproval, read: boolean, stale?: boolean) {
+  const why = decision.message ? ` ${revealProse(decision.message.replace(/[.\s]+$/, ""))}.` : "";
+  const first = decision.phase === "refused" ? `Your answer wasn’t taken.${why}`
+    : why ? `The server couldn’t confirm your answer.${why}` : "Your answer was sent, but no reply came back.";
+  if (!read) return `${first} Checking how it stands…`;
+  if (stale) return `${first} It couldn’t be read since, so check again.`;
+  const moved = task.revision !== decision.asked.revision;
+  if (undecided(task)) return `${first} ${moved ? "It has changed since. Check it again." : "It is unchanged and still waiting."}`;
+  return `${first} ${standing(task)}`;
 }
 
 export interface RequestReviewProps {
@@ -67,116 +106,133 @@ export function RequestReview({ task, name, bot, job, stale, reload, onAccepted,
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const said = useRef<HTMLParagraphElement>(null);
-  const [done, setDone] = useState<{ offer: Offer; revision: string; asked: TaskApproval }>();
   const [changed, setChanged] = useState(false);
-  const [settling, setSettling] = useState(false);
+  const [checked, setChecked] = useState<string>();
   const seen = useRef(task);
-  const own = useRef<string>(undefined);
-  const decision = useTaskDecision(task, {
-    reload, unheld: true, dataUnit: MEGABYTE,
-    onStart: () => { setChanged(false); setDone(undefined); },
-    onRefused: reload,
-    onAccepted: (record, offer) => {
-      own.current = record.revision;
-      // The worker may move it on before the next read.
-      seen.current = record;
-      setDone({ offer, revision: record.revision, asked: task });
-      onAccepted(record);
-    },
-  });
-  const { offers, state, busy, error } = decision;
+  const form = useTaskDecision(task, { reload, dataUnit: MEGABYTE, onStart: () => { setChanged(false); setChecked(undefined); } });
+  const { offers, state, busy, decision } = form;
+  const { fresh, guard } = useHeldWhileNew(JSON.stringify([task.id, task.revision, task.state, task.operation]));
+  const held = busy || fresh;
 
+  // The answer may have landed while the reader was elsewhere.
+  const latest = decision?.record;
+  useEffect(() => { if (latest) onAccepted(latest); }, [latest]); // eslint-disable-line react-hooks/exhaustive-deps
+  const failure = decision?.phase === "refused" || decision?.phase === "lost" ? decision : undefined;
+  // Read it again, as it may have changed under the answer.
+  const [reread, setReread] = useState<Decision>();
+  useEffect(() => { if (failure) void Promise.resolve(reload()).then(() => setReread(failure)); }, [failure]); // eslint-disable-line react-hooks/exhaustive-deps
+  const read = !!failure && reread === failure;
+  // A later question, so the old answer no longer speaks for it.
+  useEffect(() => {
+    if (decision?.phase !== "accepted" || Number(task.revision) <= Number((decision.record ?? decision.asked).revision)) return;
+    if (taskState(task) === "waiting" || (taskState(task) === "denied" && decision.offer !== "deny")) forget(task.id);
+  }, [task, decision]);
+  // Seen here, so leaving the page is the end of it.
+  const failed = useRef(false);
+  failed.current = read;
+  useEffect(() => () => { if (failed.current) forget(task.id); }, [task.id]);
+
+  const own = decision?.phase === "accepted" ? decision.record?.revision : undefined;
   useLayoutEffect(() => {
     // Our own answer is still on its way.
     if (busy || task.revision === seen.current.revision) return;
     const was = seen.current;
     seen.current = task;
-    if (!changedUnder(was, task, own.current)) return;
-    setDone(undefined);
-    setChanged(true);
-    setSettling(true);
-  }, [task, busy]);
-  useEffect(() => {
-    if (!settling) return;
-    const timer = setTimeout(() => setSettling(false), SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [settling, task.revision]);
+    if (changedUnder(was, task, own)) setChanged(true);
+  }, [task, busy, own]);
   // Opening a request starts the reader at its name.
   useLayoutEffect(() => moveFocus(null, heading.current), []);
   // The control that was pressed may have gone with the old version.
-  const answered = done && (done.revision === task.revision || !undecided(task));
-  useLayoutEffect(() => { if (answered) moveFocus(null, said.current); }, [answered]);
+  const done = decision?.phase === "accepted" && (!decision.record || decision.record.revision === task.revision || !undecided(task)) ? decision : undefined;
+  useLayoutEffect(() => { if (done || failure) moveFocus(null, said.current); }, [!!done, !!failure]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { if (changed) moveFocus(null, heading.current); }, [changed, task.revision]);
+
+  async function checkAgain() {
+    setChecked(undefined);
+    await reload();
+    setChecked(task.revision);
+  }
 
   const operation = task.operation;
   const request = task.transcript?.find(message => message.role === "user" && message.content)?.content || "";
-  const origin = sourceBlocks(request).find(block => block.kind === "source" && inboxBotId(block.source));
-  const sender = origin?.kind === "source" ? inboxBotId(origin.source) : null;
+  const sender = requestSender(task);
   const summary = operation?.summary ?? "";
-  const title = sourceSubject(summary || request) || (task.coordinatorConversation ? "Conversation" : "Assigned work");
+  // With no summary, the assignment's own subject says what it is about.
+  const words = summary || (sourceBlocks(request).some(block => block.kind === "source") ? sourceSubject(request) : "");
   const parameters = operation?.parameters && Object.keys(operation.parameters).length > 0 ? operation.parameters : undefined;
   const exact = [
+    operation?.toolName && `tool: ${oneLine(operation.toolName)}`,
     [operation?.action, operation?.resource].filter(Boolean).map(part => oneLine(part!)).join("  "),
     parameters && reveal(JSON.stringify(parameters, null, 2)),
   ].filter(Boolean).join("\n");
-  const exposure = task.untrustedExposure
-    ? operation?.action === "tool:exposed_turn" && summary ? summary : "This turn read untrusted content."
-    : undefined;
+  const hidden = hasHiddenParts(operation);
+  const warnHidden = hidden && undecided(task);
+  const exposed = !!task.untrustedExposure;
+  const unsure = task.receipts?.filter(receipt => receipt.executionStatus === "outcome_unknown") ?? [];
+  const title = state === "waiting" ? hidden ? "What will run, with parts hidden" : "Exactly what will run"
+    : `${state === "outcome_unknown" ? "The last step you were asked about" : "The requested operation"}${hidden ? ", with parts hidden" : ""}`;
   const spent = task.budgetSpent, limits = task.budgetLimits;
   const calls = [spent?.toolCalls ?? 0, limits?.toolCalls ?? 0] as const;
   const usd = [Number(spent?.spendUsd ?? 0), Number(limits?.spendUsd ?? 0)] as const;
   const egress = [Number(spent?.egressBytes ?? 0), Number(limits?.egressBytes ?? 0)] as const;
   const of = (used: string, limit: number, text: string) => limit > 0 ? `${used} of ${text}` : `${used}, no limit`;
-  const held = busy || settling;
   const extension = offers.includes("budget_extension");
+  const describedBy = [words && `${id}-words`, (exposed || warnHidden) && `${id}-warn`, `${id}-held`].filter(Boolean).join(" ");
   const choice = (offer: "once" | "operation" | "risk_labels" | "deny" | "budget_extension", label: string, tone = "") =>
-    <Button tone={tone} busy={held} disabled={offer === "budget_extension" && !decision.validExtra} describedBy={`${id}-title`} onClick={() => decision.decide(offer)}>{label}</Button>;
+    <Button tone={tone} busy={held} disabled={offer === "budget_extension" && !form.validExtra} describedBy={describedBy} onClick={guard(() => form.decide(offer))}>{label}</Button>;
   const number = (label: string, value: string, set: (value: string) => void, step: string) =>
     <Field label={label}>{field => <input {...field} type="number" min="0" step={step} inputMode={step === "1" ? "numeric" : "decimal"} value={value} onChange={event => set(event.target.value)} />}</Field>;
+  const announced = done ? accepted(done.offer, done.asked, task)
+    : failure ? unconfirmed(failure, task, read, stale)
+    : busy ? "Sending…"
+    : changed ? undecided(task) ? CHANGED_NOTICE : `This changed while it was open. ${standing(task)}`
+    : "";
 
   return <div className="hb-request-review">
-    {exposure && <section className="hb-review-warning" aria-labelledby={`${id}-check`}>
-      <h2 id={`${id}-check`}>Check this one</h2>
-      <p>{exposure}</p>
-    </section>}
     <section className="hb-review-card" aria-labelledby={`${id}-title`} aria-busy={busy || undefined}>
       <div className="hb-review-title">
         {bot && <HobPortrait bot={bot} size={40} />}
         <div>
           {state !== "waiting" && <p className="hb-review-state">{stateLabels[state] || state.replaceAll("_", " ")}</p>}
-          <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{title}</h2>
+          <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{name}</h2>
+          {task.createdAt && <p className="hb-review-muted">Asked {date(task.createdAt)}</p>}
         </div>
       </div>
       {sender && <p className="hb-review-from"><span>From</span><BotSource id={sender} /><span>Inbox assignment</span></p>}
       {state !== "waiting" && state !== "outcome_unknown" && stateText(task) && <p>{stateText(task)}</p>}
       {state === "outcome_unknown" && <p>The previous action may have run. Closing this won’t undo anything it did.</p>}
-      {summary && summary !== title && summary !== exposure && <p className="hb-review-summary">{reveal(summary)}</p>}
+      {words && <div className="hb-review-words">
+        <p className="hb-review-muted">{summary ? "In the request’s own words" : "The assignment’s subject"}</p>
+        <p id={`${id}-words`} className="hb-review-summary">{revealProse(words)}</p>
+      </div>}
       {exact && <div className="hb-review-exact">
-        <h3>{state === "waiting" ? "Exactly what will run" : state === "outcome_unknown" ? "What may have run" : "The requested operation"}</h3>
+        <h3>{title}</h3>
         <CodeBlock>{exact}</CodeBlock>
-        {parameters && <p className="hb-review-muted">Passwords and keys are hidden.</p>}
+        {unsure.map((receipt, index) => <p key={index}>Marked as unknown: {toolDisplayName(receipt.toolName ?? "")}{receipt.toolName && ` (${oneLine(receipt.toolName)})`}</p>)}
+        {hidden && <p className="hb-review-muted">Some passwords and keys may be hidden.</p>}
       </div>}
-      {stale && <p className="hb-review-muted" role="status">Couldn’t check for changes just now.</p>}
-      {/* Always present, so what happens is announced. */}
-      <p ref={said} tabIndex={-1} className="hb-review-said" role="status">
-        {answered ? accepted(done.offer, done.asked) : changed ? CHANGED_NOTICE : busy ? "Sending…" : ""}
-      </p>
-      {error && <div className="hb-review-error" role="alert">
-        <p>{error.message}</p>
-        <Button onClick={() => void reload()}>Check again</Button>
+      <p ref={said} tabIndex={-1} className="hb-review-said" role="status">{announced}</p>
+      {read && <div className="hb-review-row">
+        <Button onClick={() => void checkAgain()}>Check again</Button>
+        <p className="hb-review-muted" role="status">{checked === undefined ? "" : stale ? "Couldn’t check just now." : checked === task.revision ? "Checked just now. It is unchanged." : "Checked just now. It has changed."}</p>
       </div>}
-      {answered && !undecided(task) && <div className="hb-review-row">
+      {(done || failure) && !undecided(task) && <div className="hb-review-row">
         {nextTo ? <ButtonLink tone="primary" to={nextTo}>Next request</ButtonLink> : <ButtonLink tone="primary" to="/">Back to Home</ButtonLink>}
         <ButtonLink to="/approvals">All requests</ButtonLink>
       </div>}
-      {state === "waiting" && <fieldset className="hb-review-decision">
+      {(exposed || warnHidden) && <div id={`${id}-warn`} className="hb-review-warning">
+        {exposed && <><h3>Check this one</h3><p>This turn read untrusted content.</p></>}
+        {warnHidden && <p>{HIDDEN_NOTICE}</p>}
+      </div>}
+      <span id={`${id}-held`} className="sr-only">{fresh && !busy ? HELD_WHY : ""}</span>
+      {state === "waiting" && <fieldset key={extension ? "extension" : "choice"} className="hb-review-decision">
         <legend className="sr-only">Your decision</legend>
         {extension ? <>
           <p>This only adds to the limit. What’s been used still counts.</p>
           <div className="hb-review-extra">
-            {number("Extra tool calls", decision.calls, decision.setCalls, "1")}
-            {number("Extra spend, $", decision.spend, decision.setSpend, "any")}
-            {number("Extra data, MB", decision.data, decision.setData, "any")}
+            {number("Extra tool calls", form.calls, form.setCalls, "1")}
+            {number("Extra spend, $", form.spend, form.setSpend, "any")}
+            {number("Extra data, MB", form.data, form.setData, "any")}
           </div>
           <div className="hb-review-row">
             {choice("budget_extension", "Add it and carry on", "primary")}
@@ -203,20 +259,22 @@ export function RequestReview({ task, name, bot, job, stale, reload, onAccepted,
             ? "Trying again starts from the beginning, using the original inbox assignment."
             : "No recoverable checkpoint is available, so it can’t be tried again."}</p>
         {(offers.includes("recover") || offers.includes("restart")) && <label className="hb-review-ack">
-          <input type="checkbox" checked={decision.acknowledge} onChange={event => decision.setAcknowledge(event.target.checked)} />
+          <input type="checkbox" checked={form.acknowledge} onChange={event => form.setAcknowledge(event.target.checked)} />
           <span>I understand trying again could do it twice.</span>
         </label>}
         <div className="hb-review-row">
-          {(offers.includes("recover") || offers.includes("restart")) && <Button tone="primary" busy={held} disabled={!decision.acknowledge} describedBy={`${id}-title`} onClick={decision.retry}>Try again</Button>}
-          <Button busy={held} describedBy={`${id}-title`} onClick={() => decision.cancel("close")}>Close it, don’t try again</Button>
+          {(offers.includes("recover") || offers.includes("restart")) && <Button tone="primary" busy={held} disabled={!form.acknowledge} describedBy={describedBy} onClick={guard(form.retry)}>Try again</Button>}
+          <Button busy={held} describedBy={describedBy} onClick={guard(() => form.cancel("close"))}>Close it, don’t try again</Button>
         </div>
       </fieldset>}
       {offers.includes("cancel") && <div className="hb-review-stop">
         {state === "running" || state === "resuming"
           ? <><p>Stopping allows nothing further. It can’t undo an action already started.</p>
-            <Button busy={held} onClick={() => decision.cancel("cancel")}>Stop the whole job</Button></>
-          : <p>Or <Button tone="link" busy={held} onClick={() => decision.cancel("cancel")}>stop the whole job</Button>. Work already done stays done.</p>}
+            <Button busy={held} describedBy={`${id}-held`} onClick={guard(() => form.cancel("cancel"))}>Stop the whole job</Button></>
+          : <p>Or <Button tone="link" busy={held} describedBy={`${id}-held`} onClick={guard(() => form.cancel("cancel"))}>stop the whole job</Button>. Work already done stays done.</p>}
       </div>}
+      {/* Always present, and below the choices so it never moves them. */}
+      <p className="hb-review-muted hb-review-stale" role="status">{stale ? "Couldn’t check for changes just now." : ""}</p>
       {bot && <div className="hb-review-row"><AskWhy request={job ? { bot, name, job: job.id } : askWhyRequest({ bot, name, approval: task })} label={`Ask ${name} why`} /></div>}
       {task.result && <div className="hb-review-result"><h3>Result</h3><Markdown>{task.result}</Markdown></div>}
       <div className="hb-review-records">
@@ -232,7 +290,6 @@ export function RequestReview({ task, name, bot, job, stale, reload, onAccepted,
             <Reference term="Task ID">{task.id}</Reference>
             {task.parentId && <Reference term="Parent task">{task.parentId}</Reference>}
             {task.sessionId && <Reference term="Conversation">{task.sessionId}</Reference>}
-            {task.createdAt && <Reference term="Asked">{date(task.createdAt)}</Reference>}
             {task.expiresAt && <Reference term="Authority expires">{date(task.expiresAt)}</Reference>}
           </dl>
         </details>
@@ -255,12 +312,13 @@ function Reference({ term, children }: { term: string; children: ReactNode }) {
 export function SampleReview({ job, name }: { job: Job; name: string }) {
   const id = useId();
   const copy = requestCopy({ name, job, demo: true });
+  const hold = useHeldWhileNew(job.id);
   return <div className="hb-request-review">
     <section className="hb-review-card" aria-labelledby={id}>
       <div className="hb-review-title"><HobPortrait bot={job.bot} size={40} /><h2 id={id}>{copy.heading}</h2></div>
       {job.state === "waiting" ? <>
         <p>{copy.detail}</p>
-        <div className="hb-review-row"><RequestActions bot={job.bot} name={name} job={job} demo describedBy={id} fallback={`/jobs/${encodeURIComponent(job.id)}`} /></div>
+        <div className="hb-review-row"><RequestActions bot={job.bot} name={name} job={job} demo hold={hold} describedBy={id} fallback={`/jobs/${encodeURIComponent(job.id)}`} /></div>
       </> : <>
         <p>This one has been answered.</p>
         <div className="hb-review-row"><ButtonLink tone="primary" to={`/jobs/${encodeURIComponent(job.id)}`}>See the job</ButtonLink><ButtonLink to="/">Back to Home</ButtonLink></div>
