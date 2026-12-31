@@ -1136,7 +1136,7 @@ describe("a job's unsent message", () => {
     chat.aside("bracken", "job:scan", "About the scan");
     vi.spyOn(api, "createChatTurn").mockRejectedValue(new ApiError(400, "That is too long."));
     await sendAside(chat, "About the scan");
-    expect(held().asides).toEqual({ "job:scan": { text: "About the scan", refused: "That is too long." } });
+    expect(held().asides).toEqual({ "job:scan": { text: "About the scan", refused: "That is too long.", about: expect.any(String) } });
     expect(held().error).toBeNull();
     expect(hooks.accept).not.toHaveBeenCalled();
   });
@@ -1184,6 +1184,80 @@ describe("a send whose answer is lost", () => {
     const ids = create.mock.calls.map(call => call[0]);
     expect(new Set(ids.slice(0, 4)).size).toBe(1);
     expect(ids[4]).not.toBe(ids[0]);
+    unmount();
+  });
+
+  type Held = { error: Error | null; messages: ChatMessage[]; asides?: Record<string, { unsure?: boolean }> };
+  const held = () => hooks.sessions.bracken as unknown as Held;
+  const lost = () => new TypeError("Failed to fetch");
+  const fake = () => { vi.useFakeTimers(); window.setTimeout = setTimeout as typeof window.setTimeout; };
+
+  it("looks up a message a proxy answered with 503", async () => {
+    const { chat, unmount } = conversation("fern");
+    vi.spyOn(api, "createChatTurn").mockRejectedValue(new ApiError(503, "upstream reset"));
+    const read = vi.spyOn(api, "chatTurn").mockImplementation(async id => ({ ...completed, id }));
+    await chat.send("bracken", "Hello", "Bracken");
+    expect(held().error).toBeNull();
+    expect(held().messages.map(m => m.from)).toEqual(["me", "bot"]);
+    read.mockRejectedValue(new ApiError(404, "turn not found"));
+    await chat.send("bracken", "Again", "Bracken");
+    expect(held().error?.message).toBe("upstream reset");
+    unmount();
+  });
+
+  it("keeps an earlier message's ID and note when other words are sent", async () => {
+    fake();
+    const { chat, unmount } = conversation("fern");
+    const create = vi.spyOn(api, "createChatTurn").mockRejectedValue(lost());
+    const read = vi.spyOn(api, "chatTurn").mockRejectedValue(lost());
+    const say = (words: string) => { chat.aside("bracken", "job:1", words); return chat.send("bracken", words, "Bracken", [], [], undefined, "job", "job:1"); };
+    for (const words of ["First", "Second", "First"]) await say(words);
+    const ids = create.mock.calls.map(call => call[0]);
+    expect(ids[4]).toBe(ids[0]);
+    await say("Second");
+    read.mockImplementation(async id => { if (id !== ids[0]) throw lost(); return { ...completed, id, message: "First" }; });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(held().asides?.["job:1"]?.unsure).toBe(true);
+    unmount();
+  });
+
+  it("adds a found message and its reply under a newer turn", async () => {
+    fake();
+    const { chat, unmount } = conversation("fern");
+    const create = vi.spyOn(api, "createChatTurn").mockRejectedValue(lost());
+    const read = vi.spyOn(api, "chatTurn").mockRejectedValue(lost());
+    await chat.send("bracken", "First", "Bracken");
+    const first = create.mock.calls[0][0];
+    create.mockResolvedValue({ ...completed, id: "later", message: "Second", order: 2 });
+    await chat.send("bracken", "Second", "Bracken");
+    read.mockResolvedValue({ ...completed, id: first, message: "First", order: 1 });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(held().messages.map(m => m.id)).toEqual(["message-later", "reply-later", `message-${first}`, `reply-${first}`]);
+    unmount();
+  });
+
+  it("says so when the server never answers", async () => {
+    const limit = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    const { chat, unmount } = conversation("fern");
+    vi.spyOn(api, "createChatTurn").mockImplementation((...args) => new Promise((_, reject) => args[7]?.addEventListener("abort", () => reject(args[7]!.reason))));
+    const sending = chat.send("bracken", "Hello", "Bracken");
+    limit.abort(new DOMException("late", "TimeoutError"));
+    await sending;
+    expect(held().error?.message).toBe("Couldn't confirm this was sent.");
+    unmount();
+  });
+
+  it("stops the reply when Stop was pressed before the answer was lost", async () => {
+    fake();
+    const { chat, unmount } = conversation("fern");
+    vi.spyOn(api, "createChatTurn").mockImplementation(async () => { chat.stop("bracken"); throw lost(); });
+    const read = vi.spyOn(api, "chatTurn").mockRejectedValue(lost());
+    const stop = vi.spyOn(api, "stopChatTurn").mockImplementation(async id => ({ ...completed, id, state: "cancelled", event: "error" }));
+    await chat.send("bracken", "Hello", "Bracken");
+    read.mockImplementation(async id => ({ ...completed, id, state: "running", event: "start" }));
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(stop).toHaveBeenCalledOnce();
     unmount();
   });
 });

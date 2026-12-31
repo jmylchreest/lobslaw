@@ -238,7 +238,7 @@ export const api = {
   githubStatus: (signal?: AbortSignal) => request<GitHubStatus>("/v1/github", { signal }),
   connectGitHub: (signal?: AbortSignal) => request<GitHubConnectInfo>("/v1/github", { method: "POST", signal }),
   disconnectGitHub: (signal?: AbortSignal) => request<void>("/v1/github", { method: "DELETE", signal }),
-  createChatTurn: (id: string, bot: string, message: string, session_id?: string, upload_ids: string[] = [], report?: ReportReference, job?: string) => request<ChatTurn>("/v1/chat-turns", { method: "POST", body: JSON.stringify({ id, bot, message, session_id, upload_ids, report, job }) }),
+  createChatTurn: (id: string, bot: string, message: string, session_id?: string, upload_ids: string[] = [], report?: ReportReference, job?: string, signal?: AbortSignal) => request<ChatTurn>("/v1/chat-turns", { method: "POST", signal, body: JSON.stringify({ id, bot, message, session_id, upload_ids, report, job }) }),
   chatTurn: (id: string, signal?: AbortSignal) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`, { signal }),
   latestChatTurn: (bot: string, session_id = bot ? "" : "console", signal?: AbortSignal) => request<{ turn: ChatTurn | null; reply_context_usage?: ContextUsage; reply_turn_id?: string; reply_durable_turn_id?: string }>(`/v1/chat-turns?bot=${encodeURIComponent(bot)}&session_id=${encodeURIComponent(session_id)}`, { signal }),
   stopChatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`, { method: "DELETE" }),

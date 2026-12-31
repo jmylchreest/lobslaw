@@ -66,7 +66,8 @@ export function JobConversation({ ref, thread, name, you, lead, botName, started
   };
   const busy = elsewhere ? `${name} is busy. You can reply when it finishes.` : undefined;
   // The composer's hint is hidden here, so this line says who is busy.
-  const failed = !answering && session.turnId && ours.has(session.turnId) ? session.error : null;
+  // A main chat send in doubt isn't something the hob said.
+  const failed = !answering && session.turnId && ours.has(session.turnId) && session.error?.message !== UNCONFIRMED_SEND ? session.error : null;
   const context = <p className={`hb-thread-context${busy ? " busy" : ""}`}>
     {refused && <span className="hb-thread-refused" role="alert">Not sent. {refused}</span>}
     {unsure && <span className="hb-thread-refused" role="alert">{UNCONFIRMED_SEND}</span>}
