@@ -19,7 +19,8 @@ await workshop(async ({ browser, origin }) => {
     const opened = await open(options);
     opened.page.setDefaultTimeout(4000);
     await opened.page.goto(origin + "/bots/new");
-    await welcome(opened.page).waitFor();
+    // Off until the tools are listed, and an off button takes no focus.
+    await expect(welcome(opened.page)).toBeEnabled();
     return opened;
   };
   const held = world => { let release; world.hold = new Promise(resolve => { release = resolve; }); return release; };
