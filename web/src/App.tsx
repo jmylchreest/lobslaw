@@ -16,7 +16,7 @@ import { NewBot } from "./routes/NewBot";
 import { Opening, Unreachable } from "./frame/gates";
 import { Stage } from "./frame/Stage";
 import { pages } from "./pages";
-import { Hearth } from "./hearth/Hearth";
+import { Hearth } from "./frame/Hearth";
 import { Bubble, Message, MessageBody } from "./ui/message";
 import { TaskApprovals } from "./routes/TaskApprovals";
 import { LearnedReviews, LearnedReviewNotice } from "./routes/LearnedReviews";

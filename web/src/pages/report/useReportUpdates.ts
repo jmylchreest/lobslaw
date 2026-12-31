@@ -1,9 +1,9 @@
 import { useActionState, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useAsyncAction } from "../../components/ui";
 import { useDesk } from "../../frame/DeskProvider";
-import { attemptFor, sendFollowUp, settleStarted } from "../../hearth/followUp";
-import { hearthApi, type Artifact, type Job, type Snapshot, type Version } from "../../hearth/model";
-import { replyLost } from "../../hearth/sent";
+import { attemptFor, sendFollowUp, settleStarted } from "../../lib/followUp";
+import { hearthApi, type Artifact, type Job, type Snapshot, type Version } from "../../lib/model";
+import { replyLost } from "../../lib/sent";
 import { inTime } from "../../lib/inTime";
 import { useOpenPage } from "../../lib/openPage";
 

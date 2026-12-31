@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it } from "vitest";
-import { labels, type Job } from "../../hearth/model";
+import { labels, type Job } from "../../lib/model";
 import { WorkHistory } from "./WorkHistory";
 
 const history = (jobs: Job[]) => renderToStaticMarkup(<MemoryRouter><WorkHistory jobs={jobs} /></MemoryRouter>);

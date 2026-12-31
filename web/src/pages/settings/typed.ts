@@ -1,4 +1,4 @@
-import type { PrefPatch } from "../../hearth/prefQueue";
+import type { PrefPatch } from "../../lib/prefQueue";
 
 export type Typed = Pick<PrefPatch, "quietStart" | "quietEnd" | "timezone">;
 

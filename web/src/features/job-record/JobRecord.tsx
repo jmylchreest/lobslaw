@@ -1,4 +1,4 @@
-import { Icon, type IconName } from "../../hearth/Icon";
+import { Icon, type IconName } from "../../ui/icon";
 import type { Mark, RecordRow } from "../../lib/jobView";
 import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";

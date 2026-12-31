@@ -1,10 +1,10 @@
 import type { TaskApproval } from "../api";
 import type { ChatMessage } from "../components/ChatSessions";
-import { chatWorkEntries, chatRequests, hearthJobEntries, safeTitle, type JobThread, type ThreadEntry } from "../hearth/jobThreads";
-import { jobStepTitle, type LiveJob, type LiveJobStatus } from "../hearth/liveJobs";
-import { date, type Artifact, type Delivery, type Job, type Progress } from "../hearth/model";
-import { deliveryKind, deliveryTag, fileKilobytes, isSampleRequest, listTime, plainText } from "../hearth/presentation";
-import { progressAge, progressForWork, progressView } from "../hearth/progress";
+import { chatWorkEntries, chatRequests, hearthJobEntries, safeTitle, type JobThread, type ThreadEntry } from "./jobThreads";
+import { jobStepTitle, type LiveJob, type LiveJobStatus } from "./liveJobs";
+import { date, type Artifact, type Delivery, type Job, type Progress } from "./model";
+import { deliveryKind, deliveryTag, fileKilobytes, isSampleRequest, listTime, plainText } from "./presentation";
+import { progressAge, progressForWork, progressView } from "./progress";
 
 export interface JobSources {
   deliveries: readonly Delivery[];

@@ -3,7 +3,7 @@ import { useParams } from "react-router-dom";
 import { DownloadButton } from "../../features/download-button";
 import { ReportDocument } from "../../features/report-document";
 import { useDesk } from "../../frame/DeskProvider";
-import { hearthApi, type SharedArtifact } from "../../hearth/model";
+import { hearthApi, type SharedArtifact } from "../../lib/model";
 import { ReaderPage } from "../../templates/reader-page";
 
 /** What someone given access may see: one version and its files. */

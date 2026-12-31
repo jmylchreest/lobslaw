@@ -1,7 +1,7 @@
 import type { Bot } from "../api";
 import type { Desk } from "../frame/DeskProvider";
-import { hobStatus, isActiveJob, type HobStatus } from "../hearth/presentation";
-import { progressForHob, progressForWork, progressView, serverNow } from "../hearth/progress";
+import { hobStatus, isActiveJob, type HobStatus } from "./presentation";
+import { progressForHob, progressForWork, progressView, serverNow } from "./progress";
 import { known } from "./standing";
 
 const ORDER: HobStatus[] = ["Needs you", "Working", "Available", "Off duty"];

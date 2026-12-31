@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { Bot } from "../../api";
-import { HobPortrait, PortraitSlots, workshopCapacity, workshopPortraits } from "../../hearth/HobPortrait";
+import { HobPortrait, PortraitSlots, workshopCapacity, workshopPortraits } from "../hob-portrait";
 import { HobArt } from "./HobArt";
 import { painting } from "./paintings";
 

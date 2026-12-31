@@ -1,6 +1,6 @@
 import { use, useId, type ReactNode } from "react";
-import { HobPortrait, PortraitSlots } from "../../hearth/HobPortrait";
-import type { SentencePart } from "../../hearth/schedule";
+import { HobPortrait, PortraitSlots } from "../hob-portrait";
+import type { SentencePart } from "../../lib/schedule";
 import "./job-summary.css";
 
 // In the order of the drawn hobs: Bracken, Fern, Pip.

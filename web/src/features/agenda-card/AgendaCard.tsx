@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { Icon } from "../../hearth/Icon";
-import type { DailyAgenda } from "../../hearth/model";
+import { Icon } from "../../ui/icon";
+import type { DailyAgenda } from "../../lib/model";
 import { CALENDAR_GUIDE, type DayRow } from "../../lib/today";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";

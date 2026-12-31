@@ -1,10 +1,10 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import type { TaskApproval } from "../../api";
-import { RequestActions } from "../../hearth/requestActions";
-import { HobPortrait } from "../../hearth/HobPortrait";
-import type { Job } from "../../hearth/model";
-import { requestCopy } from "../../hearth/presentation";
+import { RequestActions } from "../request-actions";
+import { HobPortrait } from "../hob-portrait";
+import type { Job } from "../../lib/model";
+import { requestCopy } from "../../lib/presentation";
 import { moveFocus } from "../../lib/focus";
 import { Button } from "../../ui/button";
 import "./request-card.css";

@@ -6,7 +6,7 @@ import { NewBot } from "./NewBot";
 import { Approval } from "./BotRoom";
 import { TaskCard } from "./TaskApprovals";
 import { GitHubPanel } from "../features/github-connection";
-import { LiveJobCard } from "../hearth/LiveJobCard";
+import { LiveJobCard } from "../features/live-job-card";
 
 const state = vi.hoisted(() => ({
   index: 0,

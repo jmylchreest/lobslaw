@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
-import { RequestActionsProvider } from "../../hearth/requestActions";
-import type { Job } from "../../hearth/model";
+import { RequestActionsProvider } from "../request-actions";
+import type { Job } from "../../lib/model";
 import { RequestCard, type RequestCardProps } from "./RequestCard";
 
 vi.mock("../../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {}, send: async () => {} }) }));

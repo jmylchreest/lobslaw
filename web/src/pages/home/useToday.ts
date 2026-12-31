@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useLoad } from "../../components/ui";
 import { useDesk } from "../../frame/DeskProvider";
-import { hearthApi, type DailyAgenda } from "../../hearth/model";
-import { clock } from "../../hearth/presentation";
-import { FALLBACK_TIMEZONE } from "../../hearth/timezone";
+import { hearthApi, type DailyAgenda } from "../../lib/model";
+import { clock } from "../../lib/presentation";
+import { FALLBACK_TIMEZONE } from "../../lib/timezone";
 import { agendaDay } from "../../lib/today";
 
 const TICK = 15_000;

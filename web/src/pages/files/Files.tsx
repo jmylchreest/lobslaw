@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FileCard } from "../../features/file-card";
 import { useDesk } from "../../frame/DeskProvider";
-import { botName, fileGroups, type FileQuery, type FileShow } from "../../hearth/presentation";
+import { botName, fileGroups, type FileQuery, type FileShow } from "../../lib/presentation";
 import { PanelPage } from "../../templates/panel-page";
 import { CardGrid } from "../../ui/card-grid";
 import { KeepFocus } from "../../ui/keep-focus";

@@ -1,5 +1,5 @@
 import { use } from "react";
-import { HobPortrait, PortraitSlots } from "../../hearth/HobPortrait";
+import { HobPortrait, PortraitSlots } from "../hob-portrait";
 import { painting } from "./paintings";
 import "./hob-art.css";
 

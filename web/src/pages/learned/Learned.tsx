@@ -1,6 +1,6 @@
 import { LearnedIdeas, provenance, useLearnedQueue } from "../../features/learned-idea";
 import { useDesk } from "../../frame/DeskProvider";
-import { botName } from "../../hearth/presentation";
+import { botName } from "../../lib/presentation";
 import { oneLine } from "../../lib/hiddenText";
 import { ScenePage } from "../../templates/scene-page";
 

@@ -1,5 +1,5 @@
-import { fileHref, type FileInfo } from "../../hearth/model";
-import { fileKilobytes } from "../../hearth/presentation";
+import { fileHref, type FileInfo } from "../../lib/model";
+import { fileKilobytes } from "../../lib/presentation";
 import { ButtonLink } from "../../ui/button-link";
 import { Menu } from "../../ui/menu";
 

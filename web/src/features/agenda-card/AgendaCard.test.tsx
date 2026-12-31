@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it } from "vitest";
-import type { DailyAgenda } from "../../hearth/model";
+import type { DailyAgenda } from "../../lib/model";
 import { CALENDAR_GUIDE } from "../../lib/today";
 import { AgendaCard, type AgendaCardProps } from "./AgendaCard";
 

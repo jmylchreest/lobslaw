@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { labels, type Job } from "../../hearth/model";
+import { labels, type Job } from "../../lib/model";
 import { Card } from "../../ui/card";
 import "./work-history.css";
 

@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useDesk } from "../../frame/DeskProvider";
-import { botName } from "../../hearth/presentation";
+import { botName } from "../../lib/presentation";
 import { ButtonLink } from "../../ui/button-link";
 import { KeepFocus } from "../../ui/keep-focus";
 import { Section } from "../../ui/section";

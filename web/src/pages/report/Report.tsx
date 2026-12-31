@@ -6,9 +6,9 @@ import { ClearedEntry, ReportCompare, ReportDocument, ReportVersion, WorkRecord 
 import { SharePanel } from "../../features/share-panel";
 import { Beside } from "../../frame/beside";
 import { useDesk } from "../../frame/DeskProvider";
-import { reportChatPath } from "../../hearth/model";
-import { botName } from "../../hearth/presentation";
-import { readReportSections } from "../../hearth/ReportReading";
+import { reportChatPath } from "../../lib/model";
+import { botName } from "../../lib/presentation";
+import { readReportSections } from "../../features/report-reading";
 import { moveFocus } from "../../lib/focus";
 import { arrivedSince, reportVisit, type ReportVisit } from "../../lib/reportVisit";
 import { ReaderPage } from "../../templates/reader-page";

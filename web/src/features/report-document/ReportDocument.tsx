@@ -1,8 +1,8 @@
 import { useId, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Icon } from "../../hearth/Icon";
-import { date, fileHref, labels, type Job, type Version } from "../../hearth/model";
-import { ReportReading } from "../../hearth/ReportReading";
+import { Icon } from "../../ui/icon";
+import { date, fileHref, labels, type Job, type Version } from "../../lib/model";
+import { ReportReading } from "../report-reading";
 import "./report-document.css";
 
 export function ReportDocument({ text, demo }: { text: string; demo: boolean }) {

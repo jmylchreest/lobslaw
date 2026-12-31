@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
 import type { Bot, InboxItem, TaskApproval } from "../api";
-import { boardColumns } from "../hearth/boardCards";
-import { jobThreads } from "../hearth/jobThreads";
-import type { LiveJob, LiveJobStatus } from "../hearth/liveJobs";
-import type { Job, RoutineHistory, Snapshot } from "../hearth/model";
+import { boardColumns } from "./boardCards";
+import { jobThreads } from "./jobThreads";
+import type { LiveJob, LiveJobStatus } from "./liveJobs";
+import type { Job, RoutineHistory, Snapshot } from "./model";
 import { jobList, jobRow, runList } from "./jobRows";
 
 const now = Date.parse("2026-12-30T12:00:00Z");

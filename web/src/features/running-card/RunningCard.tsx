@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { ALL_JOBS_PATH } from "../../hearth/jobThreads";
-import { ProgressBar } from "../../hearth/HobProgress";
+import { ALL_JOBS_PATH } from "../../lib/jobThreads";
+import { ProgressBar } from "../hob-progress";
 import type { UnderwayJob } from "../../lib/today";
 import { Card } from "../../ui/card";
 import "./running-card.css";

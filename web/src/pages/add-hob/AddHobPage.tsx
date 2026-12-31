@@ -1,7 +1,7 @@
 import { useSearchParams } from "react-router-dom";
 import { AddHob } from "../../features/add-hob";
 import { useDesk } from "../../frame/DeskProvider";
-import { workshopCapacity } from "../../hearth/HobPortrait";
+import { workshopCapacity } from "../../features/hob-portrait";
 import { NumberWord, numberWord } from "../../lib/words";
 import { ScenePage } from "../../templates/scene-page";
 import { Button } from "../../ui/button";

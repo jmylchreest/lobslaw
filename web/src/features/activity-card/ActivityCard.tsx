@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import type { Bot } from "../../api";
-import { HobPortrait } from "../../hearth/HobPortrait";
-import { botName, listTime, type ActivityKind, type ActivityRow } from "../../hearth/presentation";
+import { HobPortrait } from "../hob-portrait";
+import { botName, listTime, type ActivityKind, type ActivityRow } from "../../lib/presentation";
 import { Card } from "../../ui/card";
 import { EmptyNote } from "../../ui/empty-note";
 import "./activity-card.css";

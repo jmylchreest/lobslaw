@@ -1,8 +1,8 @@
 import type { Bot, Group } from "../../api";
-import { jobTaker } from "../../hearth/jobTaker";
-import type { Snapshot } from "../../hearth/model";
-import { JOB_CONTEXT_MAX_BYTES, jobTitle, type FormDraft } from "../../hearth/newJobDraft";
-import { scheduleRequest, scheduleZone, timingProblem, zoneDate, type ScheduleTimingForm } from "../../hearth/schedule";
+import { jobTaker } from "../../lib/jobTaker";
+import type { Snapshot } from "../../lib/model";
+import { JOB_CONTEXT_MAX_BYTES, jobTitle, type FormDraft } from "../../lib/newJobDraft";
+import { scheduleRequest, scheduleZone, timingProblem, zoneDate, type ScheduleTimingForm } from "../../lib/schedule";
 
 type When = NonNullable<FormDraft["when"]>;
 

@@ -1,6 +1,6 @@
 import { Fragment, useId, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { HobPortrait } from "../../hearth/HobPortrait";
+import { HobPortrait } from "../hob-portrait";
 import type { JobRow } from "../../lib/jobRows";
 import "./job-row.css";
 

@@ -1,5 +1,5 @@
 import { useScenerySettings } from "../../features/scenery";
-import { themePreferences, useHearthTheme, type ThemePreference } from "../../hearth/hearthTheme";
+import { themePreferences, useHearthTheme, type ThemePreference } from "../../lib/hearthTheme";
 import { PillChoice } from "../../ui/pills";
 import { Section } from "../../ui/section";
 import { Toggle } from "../../ui/toggle";

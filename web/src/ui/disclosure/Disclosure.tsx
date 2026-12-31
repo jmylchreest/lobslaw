@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { Icon } from "../../hearth/Icon";
+import { Icon } from "../icon";
 import "./disclosure.css";
 
 /** A section that opens below, by itself when something inside is refused. */

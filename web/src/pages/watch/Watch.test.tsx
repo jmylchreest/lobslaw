@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import { Watch } from "./Watch";
-import { blankWatch, sectionFilled, watchRequest, type WatchMemory } from "../../hearth/watchFields";
+import { blankWatch, sectionFilled, watchRequest, type WatchMemory } from "../../lib/watchFields";
 
 const watchForm = { memory: { draft: blankWatch } as WatchMemory, sending: false, setSending: vi.fn(), round: 0, clear: vi.fn() };
 

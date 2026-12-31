@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { matchRoutes, type Location, type Params, type RouteObject } from "react-router-dom";
-import type { IconName } from "../hearth/Icon";
+import type { IconName } from "../ui/icon";
 import type { Desk } from "./DeskProvider";
 
 export interface Page {

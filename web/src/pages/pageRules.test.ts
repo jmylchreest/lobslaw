@@ -157,7 +157,7 @@ it("imports only downwards: pages, then features and templates, then ui", () => 
 });
 
 it("draws templates from pages and the sign-in and loading screens only", () => {
-  const gates = ["components/LoginGate", "frame/gates", "hearth/Hearth"];
+  const gates = ["components/LoginGate", "frame/gates", "frame/Hearth"];
   const uses = (file: string, wanted: (to: string) => boolean) => imports(code[file]).filter(path => path.startsWith(".")).map(path => target(file, path)).some(wanted);
   const drawing = Object.keys(code).filter(file => !/^(pages|templates)\//.test(file) && uses(file, to => to.startsWith("templates/")));
   expect(drawing.map(file => file.replace(/\.tsx?$/, "")).filter(file => !gates.includes(file))).toEqual([]);

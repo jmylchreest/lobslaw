@@ -1,5 +1,5 @@
 import type { ReactNode, Ref } from "react";
-import { Icon, type IconName } from "../../hearth/Icon";
+import { Icon, type IconName } from "../icon";
 import "./button.css";
 
 type Props = {

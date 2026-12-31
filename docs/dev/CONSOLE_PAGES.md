@@ -10,7 +10,7 @@ How the Hob console in `web/src` is put together, and how to add a page. For wha
 | `templates/` | The page layouts: heading, actions, empty state, phone layout | `ui/` |
 | `features/` | Parts that know about jobs, hobs, requests and files | `ui/` |
 | `ui/` | Buttons, cards, fields, notices: parts that know nothing of Hob | nothing above |
-| `lib/`, `hearth/` | Rules and data shapes | each other |
+| `lib/` | Rules and data shapes | each other |
 | `frame/` | The header, menu, chat panel and shared data around every page | all of it |
 
 Change a template and every page that uses it changes with it.

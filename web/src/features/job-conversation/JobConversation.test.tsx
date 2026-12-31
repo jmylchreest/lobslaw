@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
-import { jobThreads } from "../../hearth/jobThreads";
-import type { Job } from "../../hearth/model";
+import { jobThreads } from "../../lib/jobThreads";
+import type { Job } from "../../lib/model";
 import { JobConversation } from ".";
 
 const session = vi.hoisted(() => ({ value: { messages: [], busy: false } as { messages: object[]; busy: boolean; turnId?: string; ask?: object; asides?: object; error?: Error } }));

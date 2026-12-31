@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Bot, Group, ToolInfo } from "../../api";
-import { hobStarters } from "../../hearth/hobStarters";
+import { hobStarters } from "../../lib/hobStarters";
 import { kept } from "../../lib/kept";
 import { emptyAdd, type AddState } from "../../lib/newHob";
 import { AddHob } from "./AddHob";

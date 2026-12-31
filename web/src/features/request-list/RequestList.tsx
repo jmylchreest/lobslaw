@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import type { TaskApproval } from "../../api";
-import { HobPortrait } from "../../hearth/HobPortrait";
+import { HobPortrait } from "../hob-portrait";
 import { requestRow } from "../../lib/requestList";
 import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";

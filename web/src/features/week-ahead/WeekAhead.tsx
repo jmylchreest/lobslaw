@@ -1,5 +1,5 @@
 import { use, useState } from "react";
-import { HobPortrait, PortraitSlots } from "../../hearth/HobPortrait";
+import { HobPortrait, PortraitSlots } from "../hob-portrait";
 import "./week-ahead.css";
 
 export interface WeekEntry { key: string; time: string; title: string; often: string; bot: string; paused: boolean }

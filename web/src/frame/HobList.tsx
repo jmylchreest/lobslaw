@@ -1,13 +1,13 @@
 import { useId } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { useChatSessions } from "../components/ChatSessions";
-import { HobPortrait as Portrait } from "../hearth/HobPortrait";
-import { Icon } from "../hearth/Icon";
+import { HobPortrait as Portrait } from "../features/hob-portrait";
+import { Icon } from "../ui/icon";
 import { JobThreadRows } from "../features/job-thread-rows";
-import { channelThreads } from "../hearth/jobThreads";
-import { hobRequests } from "../hearth/phone";
-import { hobStatus } from "../hearth/presentation";
-import { progressForHob, progressView, serverNow } from "../hearth/progress";
+import { channelThreads } from "../lib/jobThreads";
+import { hobRequests } from "./phone";
+import { hobStatus } from "../lib/presentation";
+import { progressForHob, progressView, serverNow } from "../lib/progress";
 import { useFrameDesk } from "./DeskProvider";
 import { pulseStatus } from "./pulseStatus";
 

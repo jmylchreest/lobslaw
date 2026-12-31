@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it } from "vitest";
-import type { FileItem } from "../../hearth/presentation";
+import type { FileItem } from "../../lib/presentation";
 import { FileCard } from "./FileCard";
 
 const file: FileItem = { key: "a", to: "/artifacts/a", title: "Brief", bot: "pip", date: "2026-12-30T10:00:00Z", format: "PDF", version: 2, approved: true, archived: false, unread: [] };

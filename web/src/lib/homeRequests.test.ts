@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Bot, TaskApproval } from "../api";
-import type { Job } from "../hearth/model";
+import type { Job } from "./model";
 import { homeRequests } from "./homeRequests";
 
 const job = (id: string, task?: string) => ({ id, bot: "fern", task, state: "waiting" }) as Job;

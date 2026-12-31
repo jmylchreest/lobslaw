@@ -1,6 +1,6 @@
 import type { MouseEvent, Ref } from "react";
 import { Link } from "react-router-dom";
-import { HobPortrait } from "../../hearth/HobPortrait";
+import { HobPortrait } from "../hob-portrait";
 import { Button } from "../../ui/button";
 import "./chat-panel.css";
 

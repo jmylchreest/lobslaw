@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { date, type Monitor, type RoutineOccurrence } from "../../hearth/model";
+import { date, type Monitor, type RoutineOccurrence } from "../../lib/model";
 import "./run-history.css";
 
 /** Runs as the server lists them, newest first. */

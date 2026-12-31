@@ -1,7 +1,7 @@
 import type { Bot, InboxItem, TaskApproval } from "../api";
-import { date, type Snapshot } from "../hearth/model";
-import { inboxSummary } from "../hearth/presentation";
-import { scheduleZone } from "../hearth/schedule";
+import { date, type Snapshot } from "./model";
+import { inboxSummary } from "./presentation";
+import { scheduleZone } from "./schedule";
 import { homeRequests } from "./homeRequests";
 import { underway } from "./today";
 

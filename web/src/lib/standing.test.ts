@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { InboxItem, TaskApproval } from "../api";
-import type { Job, Snapshot } from "../hearth/model";
-import { inboxSummary } from "../hearth/presentation";
+import type { Job, Snapshot } from "./model";
+import { inboxSummary } from "./presentation";
 import { ACTIVITY_LIMIT, cutShort, reachesBack, standing, type StandingFacts } from "./standing";
 
 const job = (id: string, fields: Partial<Job> = {}): Job => ({ id, title: id, outcome: "", bot: "fern", team: "ours", context: "", formats: [], created: "2026-12-09T11:50:00Z", state: "waiting", ...fields });

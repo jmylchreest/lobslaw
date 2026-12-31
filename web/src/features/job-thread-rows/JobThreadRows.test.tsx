@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it } from "vitest";
 import { JobThreadRows } from ".";
-import type { JobThread } from "../../hearth/jobThreads";
+import type { JobThread } from "../../lib/jobThreads";
 
 const thread = (fields: Partial<JobThread>): JobThread => ({ id: "scan", kind: "job", number: 142, title: "Competitor pricing scan", bot: "fern", tone: "attention", state: "needs you", needs: 1, at: 0, open: true, ...fields });
 const render = (threads: JobThread[]) => renderToStaticMarkup(<MemoryRouter><JobThreadRows threads={threads} labelId="threads" /></MemoryRouter>).replaceAll(" data-discover=\"true\"", "");
