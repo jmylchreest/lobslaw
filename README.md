@@ -4,7 +4,7 @@
 
 # Hob — your self-hosted AI workshop
 
-Give a job to your chief of staff, follow the handoffs to specialists, and read the result right in chat. Requests that need your approval land in **Inbox**. Finished reports stay in **Files** so you can find them again.
+Give a job to your chief of staff, follow the handoffs to specialists, and read the result right in chat. Requests that need your approval wait on **Home**. Finished reports stay in **Files** so you can find them again.
 
 **Hob** is the browser workspace. **Lobslaw** is the engine that runs it and the name you’ll see in the CLI and configuration.
 
@@ -24,7 +24,7 @@ npm --prefix web run build
 go run ./cmd/hob-preview -data "$(mktemp -d)"
 ```
 
-Open [http://127.0.0.1:4185](http://127.0.0.1:4185). In Bracken’s chat, click **Try an example**, then **Send**. Open a handoff to read a specialist’s reply, or switch to **Inbox** to review Fern’s request.
+Open [http://127.0.0.1:4185](http://127.0.0.1:4185). In Bracken’s chat, beside Home, click **Try an example**, then **Send**. Open a handoff to read a specialist’s reply, or answer Fern’s request on **Home**.
 
 The local preview uses sample data and scripted replies. It needs no model, API key, or account setup. See the [workshop guide](web/HEARTH.md) to try report revisions, restricted sharing, and a sample schedule.
 
@@ -40,9 +40,10 @@ These are the roles in the sample workshop. On your own node, you can add agents
 ## How work moves through Hob
 
 1. **Start in chat.** Ask your coordinator or message a specialist directly. Handoffs and replies appear inline, so you can see who did what and follow up in the right conversation.
-2. **Decide in Inbox.** When work needs your permission, open the request and review the proposed action before you approve or deny it. Inbox also collects deliveries, updates, and reminders.
-3. **Keep the result in Files.** Read the report in the browser, download available PDF, CSV, or Markdown files, or ask the author a follow-up about a specific version. Request a revision, compare versions, or share an approved version with a named account.
-4. **Set work for later.** Ask for a one-time reminder, schedule a recurring brief, or have a monitor check a configured source. Scheduled work runs on the node without an open browser tab.
+2. **Decide on Home.** When work needs your permission, open the request and review the proposed action before you approve or deny it. Home also shows what has just arrived and what is under way.
+3. **Follow it in Jobs.** Each job has a page with what was asked, what has been done, and every delivery.
+4. **Keep the result in Files.** Read the report in the browser, download available PDF, CSV, or Markdown files, or ask the author a follow-up about a specific version. Request a revision, compare versions, or share an approved version with a named account.
+5. **Set work for later.** Ask for a one-time reminder, schedule a recurring brief, or have a monitor check a configured source. Scheduled work runs on the node without an open browser tab.
 
 ![Hob’s Inbox shows Fern’s pending approval request beside a readable report from Pip with PDF and CSV downloads.](docs/images/hob/inbox.png)
 
