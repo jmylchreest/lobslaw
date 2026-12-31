@@ -1189,7 +1189,7 @@ describe("a send whose answer is lost", () => {
     unmount();
   });
 
-  type Held = { error: Error | null; messages: ChatMessage[]; asides?: Record<string, { unsure?: boolean }> };
+  type Held = { error: Error | null; messages: ChatMessage[]; asides?: Record<string, { unsure?: string; refused?: string }> };
   const held = () => hooks.sessions.bracken as unknown as Held;
   const lost = () => new TypeError("Failed to fetch");
   const fake = () => { vi.useFakeTimers(); window.setTimeout = setTimeout as typeof window.setTimeout; };
@@ -1210,22 +1210,72 @@ describe("a send whose answer is lost", () => {
     vi.spyOn(api, "createChatTurn").mockRejectedValue(new ApiError(503, "upstream reset"));
     const read = vi.spyOn(api, "chatTurn").mockRejectedValue(new ApiError(404, "turn not found"));
     await sendAside(chat, "Hello");
-    expect(held().asides?.["job:scan"]).toMatchObject({ text: "Hello", unsure: true });
+    expect(held().asides?.["job:scan"]).toMatchObject({ text: "Hello", unsure: "Couldn't confirm this was sent." });
     read.mockImplementation(async id => ({ ...completed, id }));
     await vi.advanceTimersByTimeAsync(1300);
     expect(held().asides).toEqual({});
     unmount();
   });
 
-  it("gives a refused repeat's reason only once no look finds the first try", async () => {
+  const doubted = "Couldn't confirm this was sent. Trying again was refused: Too many messages";
+  const busy = () => new ApiError(429, "Too many messages");
+
+  it("never calls a message refused because its repeat was, and still finds it later", async () => {
     fake();
     const { chat, unmount } = conversation("fern");
-    vi.spyOn(api, "createChatTurn").mockRejectedValueOnce(lost()).mockRejectedValue(new ApiError(429, "Too many messages"));
-    vi.spyOn(api, "chatTurn").mockRejectedValue(new ApiError(404, "turn not found"));
+    vi.spyOn(api, "createChatTurn").mockRejectedValueOnce(lost()).mockRejectedValue(busy());
+    const read = vi.spyOn(api, "chatTurn").mockRejectedValue(new ApiError(404, "turn not found"));
     await sendAside(chat, "Hello");
-    expect(held().asides?.["job:scan"]).toMatchObject({ unsure: true });
-    await vi.advanceTimersByTimeAsync(9000);
+    for (const wait of [0, 9000, 60_000]) {
+      await vi.advanceTimersByTimeAsync(wait);
+      expect(held().asides?.["job:scan"]).toMatchObject({ text: "Hello", unsure: doubted });
+      expect(held().asides?.["job:scan"]?.refused).toBeUndefined();
+    }
+    read.mockImplementation(async id => ({ ...completed, id }));
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(held().asides).toEqual({});
+    unmount();
+  });
+
+  it("keeps a message in doubt when sending it again by hand is refused", async () => {
+    fake();
+    const { chat, unmount } = conversation("fern");
+    const create = vi.spyOn(api, "createChatTurn").mockRejectedValueOnce(lost()).mockRejectedValueOnce(lost()).mockRejectedValue(busy());
+    const read = vi.spyOn(api, "chatTurn").mockRejectedValue(new ApiError(404, "turn not found"));
+    await chat.send("bracken", "Hello", "Bracken");
+    await chat.send("bracken", "Hello", "Bracken");
+    expect(new Set(create.mock.calls.map(call => call[0])).size).toBe(1);
+    expect(held().error?.message).toBe(doubted);
+    read.mockImplementation(async id => ({ ...completed, id }));
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(held().error).toBeNull();
+    unmount();
+  });
+
+  it("keeps a message in doubt, and its ID, while another reply runs", async () => {
+    fake();
+    const { chat, unmount } = conversation("fern");
+    const create = vi.spyOn(api, "createChatTurn").mockRejectedValueOnce(lost()).mockRejectedValueOnce(lost()).mockRejectedValue(new ApiError(409, "a reply is already running"));
+    const read = vi.spyOn(api, "chatTurn").mockRejectedValue(new ApiError(404, "turn not found"));
+    await chat.send("bracken", "Hello", "Bracken");
+    const [first] = create.mock.calls[0];
+    vi.spyOn(api, "latestChatTurn").mockResolvedValue({ turn: { ...completed, id: "elsewhere", state: "running", order: 3 } });
+    read.mockImplementation(async id => { if (id === first) throw new ApiError(404, "turn not found"); return { ...completed, id, order: 3 }; });
+    const again = chat.send("bracken", "Hello", "Bracken");
+    await vi.advanceTimersByTimeAsync(3000);
+    await again;
+    expect(held().error?.message).toContain("Couldn't confirm this was sent. Trying again was refused:");
+    await chat.send("bracken", "Hello", "Bracken");
+    expect(new Set(create.mock.calls.map(call => call[0]))).toEqual(new Set([first]));
+    unmount();
+  });
+
+  it("calls a message refused when its only try was", async () => {
+    const { chat, unmount } = conversation("fern");
+    vi.spyOn(api, "createChatTurn").mockRejectedValue(busy());
+    await sendAside(chat, "Hello");
     expect(held().asides?.["job:scan"]).toMatchObject({ text: "Hello", refused: "Too many messages" });
+    expect(held().asides?.["job:scan"]?.unsure).toBeUndefined();
     unmount();
   });
 
@@ -1241,7 +1291,7 @@ describe("a send whose answer is lost", () => {
     await say("Second");
     read.mockImplementation(async id => { if (id !== ids[0]) throw lost(); return { ...completed, id, message: "First" }; });
     await vi.advanceTimersByTimeAsync(5000);
-    expect(held().asides?.["job:1"]?.unsure).toBe(true);
+    expect(held().asides?.["job:1"]?.unsure).toBeTruthy();
     unmount();
   });
 
