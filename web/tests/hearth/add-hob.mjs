@@ -18,6 +18,8 @@ await workshop(async ({ browser, origin }) => {
     await page.getByRole("heading", { level: 1, name: "Who would you like?" }).waitFor();
     assert.equal(await page.locator("h1").count(), 1);
     await page.getByText("Three live here now, with room for seven more.").waitFor();
+    const pictures = page.locator(".hb-add-hob-band img");
+    await expect.poll(() => pictures.evaluateAll(all => all.filter(img => img.naturalWidth > 0).length), "a starter has no picture").toBe(STARTERS.length);
     for (const [name, count] of STARTERS) {
       await card(page, name).focus();
       await page.keyboard.press("Enter");
