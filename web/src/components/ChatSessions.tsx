@@ -45,9 +45,9 @@ export interface Aside { text: string; refused?: string; unsure?: boolean; about
 
 export const UNCONFIRMED_SEND = "Couldn't confirm this was sent.";
 /** A server or proxy failure may follow the message being taken. */
-export const sendRefused = (error: unknown) => error instanceof ApiError && error.status !== 408 && (error.status < 500 || error.status === 503);
+export const sendRefused = (error: unknown) => error instanceof ApiError && error.status !== 408 && error.status < 500;
 /** A send not yet accepted, whose ID a repeat reuses. */
-interface Unaccepted { id: string; box: string; botId: string; text: string; uploadIDs: string[]; from?: string; stop?: boolean; failure: Error; looking: AbortController }
+interface Unaccepted { id: string; box: string; botId: string; text: string; uploadIDs: string[]; from?: string; stop?: boolean; failure: Error; refusal?: Error; looking: AbortController }
 
 /** Clears an accepted aside, unless newer words have replaced it. */
 export function takenAside(asides: ChatSession["asides"], key: string, sent: string, id?: string): ChatSession["asides"] {
@@ -411,11 +411,17 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         await watch(botId, turn, name, controller, false);
         return;
       } catch (error) {
+        if (!(error instanceof ApiError)) continue;
+        if (error.status === 401 || error.status === 403) return;
         // It may still be on its way, so one miss proves nothing.
-        if (error instanceof ApiError && (error.status === 404 && ++missing === 3 || error.status === 401 || error.status === 403)) return;
+        if (error.status !== 404 || ++missing < 3) continue;
+        const { refusal, from, failure } = sent;
+        if (refusal) update(botId, (s) => ({ ...s, error: s.error === failure ? refusal : s.error,
+          asides: from && s.asides?.[from]?.about === sent.id ? { ...s.asides, [from]: { text: s.asides[from].text, about: sent.id, refused: refusal.message } } : s.asides }));
+        return;
       }
     }
-  }, [settle, recall, watch]);
+  }, [settle, recall, update, watch]);
 
   const restoreReply = useCallback((botId: string, latest: Awaited<ReturnType<typeof api.latestChatTurn>>) => {
     if (!latest.reply_turn_id) return;
@@ -508,7 +514,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     unaccepted.current.delete(content);
     const id = before?.id ?? requestID();
     const create = () => api.createChatTurn(id, botId, text, undefined, uploadIDs, report, job, inTime());
-    let accepted = false, retried = false;
+    let accepted = false, refusal: Error | undefined;
     try {
       // Retrying the same id recovers a lost creation response, never a second turn.
       let turn: ChatTurn;
@@ -524,13 +530,12 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
           }
           throw error;
         }
-        // A proxy can answer 503 after passing the message on.
-        if (sendRefused(error) && (error as ApiError).status !== 503 || (error as Error).name === "TimeoutError") throw error;
-        retried = true;
+        if (sendRefused(error) || (error as Error).name === "TimeoutError") throw error;
         try { turn = await create(); }
         catch (again) {
-          // Only a server without the turn can have refused it.
-          turn = await api.chatTurn(id, inTime()).catch((missing) => { throw sendRefused(again) && missing instanceof ApiError && missing.status === 404 ? again : new Error(UNCONFIRMED_SEND); });
+          // The first try may still land, so a refused repeat settles nothing yet.
+          if (sendRefused(again)) refusal = again as Error;
+          turn = await api.chatTurn(id, inTime()).catch(() => { throw new Error(UNCONFIRMED_SEND); });
         }
       }
       if (!mounted.current) return;
@@ -550,10 +555,9 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       const refused = sendRefused(error);
       const failure = !unsent || refused ? error as Error : new Error(UNCONFIRMED_SEND);
       if (unsent) {
-        const sent: Unaccepted = { id, box, botId, text, uploadIDs, from, stop: creating.current.get(botId), failure, looking: new AbortController() };
+        const sent: Unaccepted = { id, box, botId, text, uploadIDs, from, stop: creating.current.get(botId), failure, refusal, looking: new AbortController() };
         unaccepted.current.set(content, sent);
-        // The first try may still land after a refused repeat.
-        if (!refused || retried) void confirm(botId, name, sent);
+        if (!refused) void confirm(botId, name, sent);
       }
       // An unsent aside says so where it was written.
       const aside = unsent ? from : undefined;
