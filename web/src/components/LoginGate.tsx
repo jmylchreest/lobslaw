@@ -1,4 +1,4 @@
-import { useActionState, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useActionState, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError, api } from "../api";
 import { Opening, Unreachable } from "../frame/gates";
 import { Stage } from "../frame/Stage";
@@ -51,7 +51,8 @@ export function LoginGate({ children }: { children: ReactNode }) {
 
   if (needLogin) return <SignIn onIn={refresh} error={error} onClearError={() => setError(null)} />;
   if (!userId) return <Stage>{error ? <Unreachable onRetry={refresh} /> : <Opening />}</Stage>;
-  return <>{children}</>;
+  // Keyed, so a change of account keeps nothing unsent.
+  return <Fragment key={userId}>{children}</Fragment>;
 }
 
 export function SignIn({ onIn, error, onClearError }: {

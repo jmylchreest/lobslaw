@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api, type ChatTurn } from "../api";
-import { CONTINUE_INTERRUPTED, ChatSessionsProvider, acknowledgePrompt, retryableDiscoveryError, contextForMessages, mergeHistory, queuePosition, supersededTurn, classifyResume, useBotChat, type ChatMessage } from "./ChatSessions";
+import { CONTINUE_INTERRUPTED, ChatSessionsProvider, acknowledgePrompt, retryableDiscoveryError, sendRefused, contextForMessages, mergeHistory, queuePosition, supersededTurn, classifyResume, useBotChat, type ChatMessage } from "./ChatSessions";
 
 // Static rendering discards state updates, so the provider's single useState is
 // captured here: every setSessions updater lands on hooks.sessions for the tests
@@ -1163,5 +1163,27 @@ describe("a job's unsent message", () => {
     admit(completed);
     await sending;
     expect(held().asides).toEqual({ "job:scan": { text: "Second" } });
+  });
+});
+
+describe("a send whose answer is lost", () => {
+  it("counts only a clear answer from the server as a refusal", () => {
+    for (const status of [400, 401, 409, 429, 503]) expect(sendRefused(new ApiError(status, "no"))).toBe(true);
+    for (const status of [408, 500, 502, 504]) expect(sendRefused(new ApiError(status, "no"))).toBe(false);
+    expect(sendRefused(new TypeError("Failed to fetch"))).toBe(false);
+  });
+
+  it("reuses the ID for the same words, and takes a new one for new words", async () => {
+    const { chat, unmount } = conversation("fern");
+    const create = vi.spyOn(api, "createChatTurn").mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.spyOn(api, "chatTurn").mockRejectedValue(new TypeError("Failed to fetch"));
+    await chat.send("bracken", "Once", "Bracken");
+    expect((hooks.sessions.bracken as unknown as { error: Error }).error.message).toBe("Couldn't confirm this was sent.");
+    await chat.send("bracken", "Once", "Bracken");
+    await chat.send("bracken", "Twice", "Bracken");
+    const ids = create.mock.calls.map(call => call[0]);
+    expect(new Set(ids.slice(0, 4)).size).toBe(1);
+    expect(ids[4]).not.toBe(ids[0]);
+    unmount();
   });
 });

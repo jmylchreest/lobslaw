@@ -30,6 +30,9 @@ export interface Desk {
   /** Every hob, in any workshop. */
   roster: Bot[];
   jobStops: Set<string>;
+  /** Jobs whose Start again is still on its way. */
+  restarting: ReadonlySet<string>;
+  setRestarting: (id: string, on: boolean) => void;
   groups: Group[];
   setGroup: (id: string) => void;
   coordinator?: Bot;
@@ -104,6 +107,14 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [jobAttempts] = useState<Attempts>(() => new Map());
   // Jobs asked to stop, which the server still shows as working.
   const jobStops = useRef(new Set<string>()).current;
+  const [restarting, setRestartingJobs] = useState<ReadonlySet<string>>(new Set<string>());
+  const setRestarting = useCallback((id: string, on: boolean) => setRestartingJobs(ids => {
+    const next = new Set(ids);
+    if (on) next.add(id); else next.delete(id);
+    return next;
+  }), []);
+  // A job seen not working has nothing left to stop.
+  useEffect(() => { for (const job of state?.jobs ?? []) if (job.state !== "working") jobStops.delete(job.id); }, [state, jobStops]);
   const newJob = useCallback((job?: Partial<JobDraft>) => setJobDraft(keptJob.current = { ...(keptJob.current.text.trim() ? keptJob.current : emptyDraft), ...job }), []);
 
   function setDebug(value: boolean) {
@@ -252,7 +263,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [topActions, setTopActions] = useState<HTMLDivElement | null>(null);
 
   const desk = {
-    state, user, team, bots, roster, jobStops, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
+    state, user, team, bots, roster, jobStops, restarting, setRestarting, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,

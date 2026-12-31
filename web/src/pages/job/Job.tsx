@@ -13,6 +13,7 @@ import { serverNow } from "../../hearth/progress";
 import { TeachOnce } from "../../hearth/TeachOnce";
 import { usePhoneLayout } from "../../hearth/WorkspaceHeader";
 import { personName } from "../../hearth/WorkspaceIdentity";
+import { moveFocus } from "../../lib/focus";
 import { jobIntro, jobSource, recordRows, threadEntries } from "../../lib/jobView";
 import { ScenePage } from "../../templates/scene-page";
 import { Button } from "../../ui/button";
@@ -47,7 +48,7 @@ export function NoJob({ chat }: { chat: boolean }) {
 }
 
 export function JobView({ thread }: { thread: JobThread }) {
-  const { state, bots, roster, team, groups, setGroup, user, coordinator, taskRecords, jobStops, mutate, reload, setMessage } = useDesk();
+  const { state, bots, roster, team, groups, setGroup, user, coordinator, taskRecords, jobStops, restarting, setRestarting, mutate, reload, setMessage } = useDesk();
   const { sessions } = useChatSessions();
   const phone = usePhoneLayout();
   const talk = useRef<JobConversationHandle>(null);
@@ -78,6 +79,11 @@ export function JobView({ thread }: { thread: JobThread }) {
 
   // Looks before and after, so a lost reply can't start it twice.
   async function startAgain() {
+    setRestarting(job!.id, true);
+    try { await restart(); } finally { setRestarting(job!.id, false); }
+  }
+
+  async function restart() {
     const started = async () => (await hearthApi.get<Snapshot>()).jobs?.some(other => other.origin === `retry:${job!.id}`);
     if (await started()) return reload();
     try {
@@ -93,15 +99,22 @@ export function JobView({ thread }: { thread: JobThread }) {
     if (acting.current) return;
     acting.current = true;
     setBusy(true);
+    setMessage("");
     void action()
       .catch((error: Error) => setMessage(error.message))
       .finally(() => { acting.current = false; setBusy(false); });
   }
   const stop = () => { if (window.confirm("Stop this job? Work already performed cannot be undone.")) act(cancel); };
   const over = !!job && ["failed", "cancelled", "denied"].includes(job.state);
+  const startingAgain = !!job && restarting.has(job.id);
+  const open = (workshop: string) => {
+    // The button goes with the move, so the heading takes the keyboard.
+    moveFocus(document.activeElement, document.querySelector<HTMLElement>("#hearth-main h1"));
+    setGroup(workshop);
+  };
 
   return <ScenePage close title={thread.title} intro={jobIntro(thread, name, state.progress, { now, stopping })}
-    actions={elsewhere && <Button onClick={() => setGroup(elsewhere.id)}>{`Open ${elsewhere.name}`}</Button>}>
+    actions={elsewhere && <Button onClick={() => open(elsewhere.id)}>{`Open ${elsewhere.name}`}</Button>}>
     <JobBoard stacked={phone}
       talk={<JobConversation ref={talk} thread={thread} name={name} you={personName(user) || "You"} lead={coordinator?.id} botName={hob} reachable={here}
         startedBy={source.asked ? undefined : source.by} {...sources} />}
@@ -110,9 +123,9 @@ export function JobView({ thread }: { thread: JobThread }) {
       brief={<JobBrief title={source.asked ? "You asked" : "The request"} request={request} error={job?.error}
           facts={[...(label ? [{ words: label }] : []), { words: source.words, to: source.to }, ...(elsewhere ? [{ words: elsewhere.name }] : []), { words: date(job?.created ?? new Date(thread.at).toISOString()) }]}
           links={here ? [{ to: `/bots/${encodeURIComponent(thread.bot)}`, label: `Chat with ${name}` }, { to: `/hobs/${encodeURIComponent(thread.bot)}`, label: `About ${name}` }] : []}
-          message={`Message ${name} about this job`} onMessage={() => talk.current?.message()} busy={busy}
+          message={`Message ${name} about this job`} onMessage={() => talk.current?.message()} busy={busy || startingAgain}
           onStop={job && !stopping && (isActiveJob(job) || job.state === "waiting") ? stop : undefined}
-          onRetry={over && !restarted ? () => act(startAgain) : undefined}
+          onRetry={over && !restarted ? () => { if (!startingAgain) act(startAgain); } : undefined}
           again={over && restarted ? { to: `/jobs/${encodeURIComponent(restarted.id)}`, words: restarted.number ? `Open HOB-${restarted.number}` : "Open the new job" } : undefined} />}
       more={<>
         {job?.state === "delivered" && <TeachOnce key={job.id} job={job} skillAvailable={!!state.canSaveSkill} />}
