@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { request } from "../api";
 import { pollSerially } from "../components/ui";
+import { inTime } from "../lib/inTime";
 import type { RoutineHistory } from "./model";
 
 const POLL_MS = 30_000;
@@ -13,7 +14,7 @@ export function useRoutineHistories() {
     const controller = new AbortController();
     const stop = pollSerially(async () => {
       try {
-        setHistories(await request<RoutineHistory[]>("/v1/hearth/routine-history", { signal: controller.signal }));
+        setHistories(await request<RoutineHistory[]>("/v1/hearth/routine-history", { signal: AbortSignal.any([controller.signal, inTime()]) }));
         setHistory("read");
       } catch {
         if (!controller.signal.aborted) {

@@ -55,6 +55,36 @@ await workshop(async ({ browser, origin }) => {
     await expect(section(page, "Coming up")).not.toContainText("Nothing is scheduled.");
   });
 
+  await step("a routine history that never answers is given up on", async () => {
+    const page = await open("/jobs", { state: data => ({ ...data, schedules: [schedule("Known run", soon(DAY), { bot: "bracken" })] }) });
+    await page.addInitScript(() => {
+      const real = AbortSignal.timeout.bind(AbortSignal);
+      AbortSignal.timeout = ms => real(Math.min(ms, 2500));
+    });
+    await page.route(url => url.pathname === "/v1/hearth/routine-history", () => {});
+    await page.reload();
+    const coming = section(page, "Coming up");
+    await expect(coming.getByRole("link", { name: "Known run" })).toBeVisible();
+    await expect(coming).toContainText("Checking bot routines.");
+    await expect(coming).toContainText("Bot routines could not be read.");
+    await page.getByRole("combobox", { name: "Hob" }).selectOption("pip");
+    await expect(coming).toContainText("No known schedule is due for Pip, but bot routines could not be read.");
+  });
+
+  await step("a filter in the address holds while hobs load, and an unread group has no number", async () => {
+    const page = await open("/jobs", { state: data => ({ ...data, jobs: [job("ferns"), job("pips", { bot: "pip" })] }) });
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route(url => url.pathname === "/v1/bots", async route => { await held; await route.continue(); });
+    await page.goto(origin + "/jobs?hob=pip&time=all");
+    await expect(page.locator('a[href="/threads/pips"]')).toBeVisible();
+    await expect(page.locator('a[href="/threads/ferns"]')).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Waiting for you", exact: true })).toContainText("Checking");
+    release();
+    await expect(page.getByRole("combobox", { name: "Hob" })).toHaveValue("pip");
+    await expect(page.getByRole("region", { name: "Waiting for you, 0" })).toBeVisible();
+  });
+
   await step("8 and 10: one 24-hour clock in the workspace's zone, and a Note is a Note", async () => {
     const ended = ago(1000);
     const page = await open("/jobs", { state: data => ({ ...data, jobs: [job("noted", { state: "delivered", ended, delivery: "n" })],

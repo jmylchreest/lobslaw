@@ -130,8 +130,8 @@ await workshop(async ({ browser, origin }) => {
     assert.deepEqual(decided, [], "the job thread decided a request");
     // All jobs lists this job among the open ones.
     await threadPage.getByRole("group", { name: "Job threads", exact: true }).getByRole("link", { name: "All jobs", exact: true }).click();
-    await threadPage.getByRole("heading", { name: "All jobs", level: 1, exact: true }).waitFor();
-    await expect(main.getByRole("region", { name: "Open", exact: true }).locator(`a[href="/threads/${job.id}"]`)).toBeVisible();
+    await threadPage.getByRole("heading", { name: "Jobs", level: 1, exact: true }).waitFor();
+    await expect(main.getByRole("region", { name: /^Waiting for you/ }).locator(`a[href$="/${job.id}"]`)).toBeVisible();
     await threadContext.close();
     // On a touch screen wide enough for the channel list, each job thread row takes a 44px tap.
     const tabletContext = await browser.newContext({ viewport: { width: 900, height: 900 }, hasTouch: true, isMobile: true, serviceWorkers: "block", timezoneId: "UTC" });
@@ -174,8 +174,8 @@ await workshop(async ({ browser, origin }) => {
     await expect.poll(() => exampleTurn, { message: "the example was not sent" }).toBeTruthy();
     // The thread is reached through All jobs, without reloading the chat.
     await workPage.getByRole("group", { name: "Job threads", exact: true }).getByRole("link", { name: "All jobs", exact: true }).click();
-    await workPage.getByRole("heading", { name: "All jobs", level: 1, exact: true }).waitFor();
-    const workRow = workPage.getByRole("main").getByRole("region", { name: "Open", exact: true }).locator(`a[href="/threads/${exampleTurn}"]`);
+    await workPage.getByRole("heading", { name: "Jobs", level: 1, exact: true }).waitFor();
+    const workRow = workPage.getByRole("main").getByRole("region", { name: /^Running/ }).locator(`a[href$="/${exampleTurn}"]`);
     await workRow.waitFor({ timeout: 30_000 });
     // Work started in chat isn't a Hearth job, so it has no number: the row and header carry the title alone.
     await expect(workRow.locator(".hb-thread-number")).toHaveCount(0);
