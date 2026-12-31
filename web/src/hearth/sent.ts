@@ -1,5 +1,6 @@
 import { ApiError } from "../api";
-import type { Job } from "./model";
+import { id, type Job, type Snapshot } from "./model";
+import { OTHER_VERSION } from "./prefQueue";
 
 /** A refusal is an answer; anything else leaves it unknown whether the server acted. */
 export const replyLost = (error: unknown) => !(error instanceof ApiError && error.status < 500);
@@ -7,42 +8,31 @@ export const replyLost = (error: unknown) => !(error instanceof ApiError && erro
 /** The job a pending request ID started, once the snapshot shows it. */
 export const startedAs = (jobs: Job[] | null | undefined, request: string | undefined) => request ? jobs?.find(job => job.request === request) : undefined;
 
-// The server never hands these back.
-const UNRETURNED = ["key", "identifier", "consent"];
-const plain = (value: unknown) => JSON.stringify(Array.isArray(value) && !value.length ? "" : value ?? "");
+/** A save's request ID, and whether a reply to it was ever lost. */
+export interface Saving { save?: string; unsure?: boolean }
 
-/** Whether a saved record holds everything that was sent. */
-export const isRecordOf = (record: object, sent: object) =>
-  Object.entries(sent).every(([name, value]) => UNRETURNED.includes(name) || plain((record as Record<string, unknown>)[name]) === plain(value));
-
-/** Saves whose reply was lost: what was there before, and what was sent. */
-export type Lost = Map<string, { before: string[]; sent: object }>;
-
-/** "changed" means an earlier try saved other settings; nothing sent. */
-export async function saveOnce({ lost, key, body, held, read, send, where }: {
-  lost: Lost; key: string; body: object; held: { id: string }[]; read: () => Promise<{ id: string }[]>; send: () => Promise<unknown>; where: string;
-}): Promise<"saved" | "changed" | undefined> {
-  const arrived = async ({ before, sent }: { before: string[]; sent: object }) => {
-    const items = await read().catch(() => { throw new Error(`No reply, so it may have saved. Check ${where} before trying again.`); });
-    return items.some(item => !before.includes(item.id) && isRecordOf(item, sent));
-  };
-  const earlier = lost.get(key);
-  if (earlier && await arrived(earlier)) {
-    lost.delete(key);
-    return JSON.stringify(earlier.sent) === JSON.stringify(body) ? "saved" : "changed";
-  }
-  const attempt = { before: earlier?.before ?? held.map(item => item.id), sent: body };
-  lost.set(key, attempt);
+/** Saves under one request ID, kept until the answer is known, so nothing is saved twice. "changed" means an earlier try saved other settings. */
+export async function saveOnce(memory: Saving, { list, send, read, press }: {
+  list: "schedules" | "monitors"; send: (request: string) => Promise<unknown>; read: () => Promise<Snapshot>; press: string;
+}): Promise<"saved" | "changed"> {
+  const again = !!memory.save, request = memory.save ??= id();
+  const settled = <T,>(answer: T) => { delete memory.save; delete memory.unsure; return answer; };
   try {
-    await send();
+    await send(request);
   } catch (error) {
-    if (!replyLost(error)) {
-      lost.delete(key);
-      throw error;
+    const now = await read().catch(() => undefined), held = now?.[list]?.some(item => item.request === request);
+    if (replyLost(error)) {
+      // After an earlier try, only the server can say which settings it holds.
+      if (!again && held) return settled("saved");
+      memory.unsure = true;
+      throw new Error(`No reply, so it may have saved. Pressing ${press} again is safe.`);
     }
-    if (!await arrived(attempt)) throw new Error(`No reply, and it isn't in ${where} yet. You can try again.`);
-    lost.delete(key);
-    return "saved";
+    if (held && (error as ApiError).status === 409) return settled("changed");
+    // A node put back to an older version refuses the request ID itself.
+    const older = !!now && !now.savesOnce;
+    // Refusing this try says nothing about one whose reply was lost.
+    if (memory.unsure) throw new Error(`Your earlier try may have saved, so check Schedules first. This one was refused: ${older ? "this page and this node are on different versions, so reload the page" : (error as Error).message}.`);
+    throw older ? new Error(OTHER_VERSION) : error;
   }
-  lost.delete(key);
+  return settled("saved");
 }

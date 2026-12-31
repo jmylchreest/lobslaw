@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
-import { api, type LearnedChange } from "../api";
+import { api, type LearnedChange, type LearnedReview } from "../api";
 import { Err, Spinner, useAsyncAction, useLoad } from "../components/ui";
 
 const reviewPollMS = 15000;
@@ -46,6 +46,12 @@ export function LearnedReviews() {
   </div>;
 }
 
+/** What the server's checks found, said before the text itself. */
+export function ReviewWarnings({ review }: { review: Pick<LearnedReview, "warnings" | "outsideContent"> }) {
+  const found = [...review.warnings ?? [], ...review.outsideContent ? ["This drew on outside content, such as a web page."] : []];
+  return found.length > 0 && <div role="note"><h3>Before you choose</h3><ul>{found.map(text => <li key={text}>{text}</li>)}</ul></div>;
+}
+
 function ReviewInspector({ id, onDecided }: { id: string; onDecided: (message: string) => void }) {
   const { data, loading, error, reload } = useLoad(() => api.learnedReview(id), [id]);
   const [inspected, setInspected] = useState(false);
@@ -88,6 +94,7 @@ function ReviewInspector({ id, onDecided }: { id: string; onDecided: (message: s
         Revision {data.revision} · <code>{data.digest}</code>
       </p>
       <p>Source turn: {data.turnId || "not recorded"}</p>
+      <ReviewWarnings review={data} />
       <h3>
         {data.pending
           ? data.active

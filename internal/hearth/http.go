@@ -3,6 +3,7 @@ package hearth
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -15,6 +16,8 @@ import (
 
 type Snapshot struct {
 	CanSaveSkill bool              `json:"canSaveSkill,omitempty"`
+	SavesOnce    bool              `json:"savesOnce"`   // schedules and monitors accept a request ID
+	ChecksNotes  bool              `json:"checksNotes"` // notes accept the text they replace
 	ChatExample  string            `json:"chatExample,omitempty"`
 	ChatStarted  bool              `json:"chatStarted,omitempty"` // sample only: the visitor has sent a message
 	Jobs         []Job             `json:"jobs"`
@@ -42,6 +45,7 @@ func (s *Service) snapshot(owner string) Snapshot {
 	defer s.mu.Unlock()
 	out := Snapshot{Last: s.last, Demo: s.opts.Sample, Hosts: s.opts.AllowedHosts}
 	out.CanSaveSkill = s.opts.ProposeSkill != nil
+	out.SavesOnce, out.ChecksNotes = true, true
 	if s.opts.Sample {
 		out.ChatExample = sampleChatExample
 	}
@@ -106,6 +110,9 @@ func result(w http.ResponseWriter, value any, err error) {
 	}
 	if errors.Is(err, errBusy) {
 		code = http.StatusTooManyRequests
+	}
+	if errors.Is(err, ErrUnconfirmed) {
+		code = http.StatusServiceUnavailable
 	}
 	respond(w, code, map[string]string{"error": err.Error()})
 }
@@ -309,42 +316,8 @@ func (s *Service) postCollection(w http.ResponseWriter, r *http.Request, owner, 
 			return
 		}
 	case "schedules", "preview-schedule":
-		var in struct {
-			JobInput
-			Cadence        Cadence
-			Time, Timezone string
-			Date           string
-			Days           []time.Weekday
-		}
-		if err = decode(w, r, &in); err == nil {
-			err = s.validateJob(ctx, owner, in.JobInput)
-			if in.Cadence == CadenceQuick && !s.opts.Sample {
-				err = errors.New("quick runs are only available in the test workspace")
-			}
-			if err == nil {
-				now := time.Now()
-				a := Schedule{ID: newID(), JobInput: in.JobInput, Cadence: in.Cadence, Time: in.Time, Timezone: in.Timezone, Date: in.Date, Days: in.Days}
-				if err = normaliseSchedule(&a, now); err == nil {
-					a.Next, err = nextTime(a, now)
-				}
-				if err == nil && path == "preview-schedule" {
-					runs, e := previewRuns(a, now)
-					result(w, SchedulePreview{Schedule: a, Runs: runs}, e)
-					return
-				}
-				if err == nil && path == "schedules" {
-					err = s.edit(owner, func(w *workspace) error {
-						if len(w.Schedules) >= 20 {
-							return errors.New("schedule limit reached")
-						}
-						w.Schedules[a.ID] = &a
-						return nil
-					})
-				}
-				result(w, a, err)
-				return
-			}
-		}
+		s.createSchedule(w, r, owner, path == "preview-schedule")
+		return
 	case "monitors", "test-monitor":
 		s.createMonitor(w, r, owner, path == "test-monitor")
 		return
@@ -352,6 +325,67 @@ func (s *Service) postCollection(w http.ResponseWriter, r *http.Request, owner, 
 		err = s.updateSettings(w, r, owner, path)
 	}
 	result(w, map[string]bool{"saved": err == nil}, err)
+}
+
+func (s *Service) createSchedule(w http.ResponseWriter, r *http.Request, owner string, preview bool) {
+	var in struct {
+		JobInput
+		Cadence        Cadence
+		Time, Timezone string
+		Date           string
+		Days           []time.Weekday
+		Request        string
+	}
+	if err := decode(w, r, &in); err != nil {
+		result(w, nil, err)
+		return
+	}
+	a := Schedule{ID: newID(), Request: in.Request, JobInput: in.JobInput, Cadence: in.Cadence, Time: in.Time, Timezone: in.Timezone, Date: in.Date, Days: in.Days}
+	if !preview {
+		// A retry gets its schedule back before validation, even if its time has passed since.
+		if prior, err := s.savedSchedule(owner, a); prior != nil || err != nil {
+			result(w, prior, err)
+			return
+		}
+	}
+	if err := s.validateJob(r.Context(), owner, in.JobInput); err != nil {
+		result(w, nil, err)
+		return
+	}
+	if in.Cadence == CadenceQuick && !s.opts.Sample {
+		result(w, nil, errors.New("quick runs are only available in the test workspace"))
+		return
+	}
+	now := time.Now()
+	err := normaliseSchedule(&a, now)
+	if err == nil {
+		a.Next, err = nextTime(a, now)
+	}
+	if err != nil {
+		result(w, nil, err)
+		return
+	}
+	if preview {
+		runs, err := previewRuns(a, now)
+		result(w, SchedulePreview{Schedule: a, Runs: runs}, err)
+		return
+	}
+	err = s.edit(owner, func(w *workspace) error {
+		prior, err := savedAs(w.Schedules, a)
+		if prior != nil {
+			a = *prior
+			return errNoChange
+		}
+		if err != nil {
+			return err
+		}
+		if len(w.Schedules) >= 20 {
+			return errors.New("schedule limit reached")
+		}
+		w.Schedules[a.ID] = &a
+		return nil
+	})
+	result(w, a, err)
 }
 
 func (s *Service) createMonitor(w http.ResponseWriter, r *http.Request, owner string, test bool) {
@@ -368,8 +402,14 @@ func (s *Service) createMonitor(w http.ResponseWriter, r *http.Request, owner st
 		Name: strings.TrimSpace(in.Name), Bot: in.Bot, Team: in.Team, URL: in.URL,
 		Header: in.Header, Protocol: in.Protocol, ReadAction: in.ReadAction, FixAction: in.FixAction,
 		Investigation: strings.TrimSpace(in.Investigation), Field: strings.TrimSpace(in.Field), Match: in.Match,
-		FixURL: in.FixURL, FixBody: in.FixBody, Interval: in.Interval, ID: newID(), Next: time.Now().UTC(),
+		FixURL: in.FixURL, FixBody: in.FixBody, Interval: in.Interval, ID: newID(), Request: in.Request, Next: time.Now().UTC(),
 		Key: in.Key, Identifier: in.Identifier,
+	}
+	if !test {
+		if prior, err := s.savedMonitor(owner, m); prior != nil || err != nil {
+			result(w, prior, err)
+			return
+		}
 	}
 	if err := s.validateMonitor(&m, in.Consent || test); err != nil {
 		result(w, nil, err)
@@ -386,6 +426,14 @@ func (s *Service) createMonitor(w http.ResponseWriter, r *http.Request, owner st
 		return
 	}
 	err := s.edit(owner, func(w *workspace) error {
+		prior, err := savedAs(w.Monitors, m)
+		if prior != nil {
+			m = *prior
+			return errNoChange
+		}
+		if err != nil {
+			return err
+		}
 		if len(w.Monitors) >= 12 {
 			return errors.New("monitor limit reached")
 		}
@@ -453,14 +501,23 @@ func (s *Service) updateSettings(w http.ResponseWriter, r *http.Request, owner, 
 			err = s.edit(owner, func(w *workspace) error { return in.apply(&w.Prefs) })
 		}
 	case "notes":
-		var in struct{ Bot, Team, Text string }
+		var in struct {
+			Bot, Team, Text string
+			From            *string // the note this one was written over
+		}
 		if err = decode(w, r, &in); err == nil {
 			err = s.validateJob(r.Context(), owner, JobInput{Title: "Hob notes", Outcome: "Save notes", Bot: in.Bot, Team: in.Team})
 			if len(in.Text) > 4000 {
 				err = errors.New("note is too long")
 			}
 			if err == nil {
-				err = s.edit(owner, func(w *workspace) error { w.Notes[in.Bot] = in.Text; return nil })
+				err = s.edit(owner, func(w *workspace) error {
+					if now := w.Notes[in.Bot]; in.From != nil && now != *in.From && now != in.Text {
+						return fmt.Errorf("%w: the saved note changed elsewhere", errConflict)
+					}
+					w.Notes[in.Bot] = in.Text
+					return nil
+				})
 			}
 		}
 	case "heartbeat":

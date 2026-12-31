@@ -1717,6 +1717,8 @@ message SelfTaughtRecord {
   // future index render. Distinct from body, which is the whole
   // instruction.
   string description = 22;
+  // True when known to draw on outside content; false means unknown.
+  bool outside_content = 23;
 }
 
 // PendingRevision is a refinement that has been proposed against an
@@ -1732,6 +1734,8 @@ message PendingRevision {
   // with any confidence.
   string rationale = 5;
   google.protobuf.Timestamp proposed_at = 6;
+  // True when known to draw on outside content; false means unknown.
+  bool outside_content = 7;
 }
 
 // SelfTaughtUsage is the telemetry that R17's staleness transitions
@@ -3370,6 +3374,12 @@ message ConsoleLearnedReview {
   bool active = 9;
   ConsoleLearnedChange pending = 10;
   string author = 11;
+  // Fixed sentences about text not yet in use; lists leave this empty.
+  repeated string warnings = 12;
+  // True when that text drew on outside content; false means unknown.
+  bool outside_content = 13;
+  // "review", "job" or "unknown"; always "unknown" for an amendment.
+  string origin = 14;
 }
 message ConsoleLearnedReviews {
   repeated ConsoleLearnedReview reviews = 1;

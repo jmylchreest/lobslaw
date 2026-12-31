@@ -8,7 +8,8 @@ import { liveJobsForRoom } from "../hearth/liveJobs";
 import { hearthApi, inQuietHours, type Snapshot } from "../hearth/model";
 import { emptyDraft, type Attempts, type FormDraft, type JobDraft } from "../hearth/newJobDraft";
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
-import type { Lost } from "../hearth/sent";
+import type { Saving } from "../hearth/sent";
+import { blankWatch, type WatchFields, type WatchMemory } from "../hearth/watchFields";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
 import { keepChanging, stillHere } from "../lib/hobChanges";
@@ -17,24 +18,13 @@ import { inTime, whyNot } from "../lib/inTime";
 import { ACTIVITY_LIMIT, reachesBack, type Reads } from "../lib/standing";
 import { takingTurns } from "../lib/takingTurns";
 import type { PrefPatch } from "../hearth/prefQueue";
+import { useKeptForm, type KeptForm } from "./useKeptForm";
 import { usePrefSaving } from "./usePrefSaving";
 
-/** What outlives the New job page. */
-export interface JobForm {
-  /** Held in a ref, so typing redraws nothing else. */
-  memory: {
-    draft: FormDraft; attempts: Attempts;
-    /** What a button brought, until New job reads it. Never kept in history. */
-    handover?: Partial<JobDraft>;
-    /** Schedules whose reply was lost. */
-    lost: Lost;
-  };
-  sending: boolean;
-  setSending: (sending: boolean) => void;
-  /** Goes up when the draft is cleared, to redraw the page. */
-  round: number;
-  /** Clears the draft, unless it has changed since these words were sent. */
-  clear: (text: string) => void;
+interface JobMemory extends Saving {
+  draft: FormDraft; attempts: Attempts;
+  /** What a button brought, until New job reads it. Never kept in history. */
+  handover?: Partial<JobDraft>;
 }
 
 export interface Desk {
@@ -63,10 +53,11 @@ export interface Desk {
   reload: () => Promise<void>;
   reloadTeam: () => Promise<void>;
   setRoster: (update: (bots: Bot[]) => Bot[]) => void;
-  mutate: <T = unknown>(path: string, value: unknown) => Promise<T>;
+  mutate: <T = unknown>(path: string, value: unknown, signal?: AbortSignal) => Promise<T>;
   setMessage: (value: string) => void;
   newJob: (job?: Partial<JobDraft>) => void;
-  jobForm: JobForm;
+  jobForm: KeptForm<JobMemory, string>;
+  watchForm: KeptForm<WatchMemory, WatchFields>;
   debug: boolean;
   setDebug: (value: boolean) => void;
   /** Where a chat puts its buttons on phones. */
@@ -115,22 +106,14 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   // Jobs asked to stop, which the server still shows as working.
   const jobStops = useRef(new Set<string>()).current;
   // Attempts stop a job starting twice if its reply is lost.
-  const [memory] = useState<JobForm["memory"]>(() => ({ draft: emptyDraft, attempts: new Map(), lost: new Map() }));
-  const [sending, setSending] = useState(false);
-  const [round, setRound] = useState(0);
+  const jobForm = useKeptForm<FormDraft, JobMemory, string>(() => ({ draft: emptyDraft, attempts: new Map() }), emptyDraft, (draft, text) => draft.text === text);
+  const watchForm = useKeptForm<WatchFields, WatchMemory, WatchFields>(() => ({ draft: blankWatch }), blankWatch, Object.is);
+  const { memory } = jobForm;
   const navigate = useNavigate();
   const newJob = useCallback((job: Partial<JobDraft> = {}) => {
     memory.handover = job;
     navigate("/jobs/new");
   }, [memory, navigate]);
-  const jobForm: JobForm = {
-    memory, sending, setSending, round,
-    clear: text => {
-      if (memory.draft.text !== text) return;
-      memory.draft = emptyDraft;
-      setRound(r => r + 1);
-    },
-  };
   const [restarting, setRestartingJobs] = useState<ReadonlySet<string>>(new Set<string>());
   const setRestarting = useCallback((id: string, on: boolean) => setRestartingJobs(ids => {
     const next = new Set(ids);
@@ -278,8 +261,8 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const check = useCallback(async () => { await Promise.all([load(), loadContext(), refresh(true)]); }, [load, loadContext, refresh]);
 
-  async function mutate<T,>(path: string, value: unknown) {
-    const result = await hearthApi.post<T>(path, value);
+  async function mutate<T,>(path: string, value: unknown, signal?: AbortSignal) {
+    const result = await hearthApi.post<T>(path, value, signal);
     await load();
     return result;
   }
@@ -302,7 +285,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const desk = {
     state, user, team, bots, roster, jobStops, restarting, setRestarting, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
-    reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob, jobForm,
+    reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob, jobForm, watchForm,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
   };
