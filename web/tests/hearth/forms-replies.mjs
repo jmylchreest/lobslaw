@@ -1,6 +1,7 @@
 // New job and Watch: what a lost reply may claim, and what the form keeps.
 import assert from "node:assert/strict";
 import { expect as base } from "playwright/test";
+import { answeredOnLeaving } from "./helpers/leaving.mjs";
 import { workshop } from "./workshop.mjs";
 
 const expect = base.configure({ timeout: 4000 });
@@ -517,6 +518,25 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(button("Clear")).toHaveCount(0);
     await page.getByText("Name, files and links").click();
     await expect(title).toHaveValue("");
+  });
+
+  for (const [where, leave] of [
+    ["another page", ({ nav }) => nav("Home").click()],
+    ["a new form", async ({ page }) => {
+      await page.keyboard.press("Control+k");
+      await page.keyboard.type("New job");
+      await page.getByRole("option", { name: "New job", exact: true }).click();
+    }],
+  ]) await check(`a job answered as you leave for ${where} does not take you to it`, async found => {
+    const { page, text, button } = found;
+    await answeredOnLeaving(page, "/v1/hearth/jobs", "/v1/hearth");
+    await page.goto(`${origin}/jobs/new`);
+    await text.fill(`Left for ${where}`);
+    await button("Start now").click();
+    await page.waitForFunction(() => window.answered);
+    await leave(found);
+    await page.getByRole("status").filter({ hasText: "Job started." }).waitFor();
+    assert.equal(new URL(page.url()).pathname, where === "a new form" ? "/jobs/new" : "/");
   });
 
   assert.deepEqual(failed, []);
