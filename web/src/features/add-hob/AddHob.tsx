@@ -196,8 +196,8 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
 
   return <div className="hb-add-hob"><div className="hb-add-hob-layout">
     <div className="hb-add-hob-list"><div className="hb-add-hob-cards" role="group" aria-label="Who to add" ref={cards}>
-      {hobStarters.map((option, index) => {
-        const art = starterPaintings[index];
+      {hobStarters.map(option => {
+        const art = starterPaintings[option.name];
         return <button key={option.name} type="button" className="hb-add-hob-card" aria-pressed={choice === option.name} onClick={e => pick(option.name, e)}>
           <span className="hb-add-hob-band" data-tint={art.tint}><img src={art.src} alt="" /></span>
           <span className="hb-add-hob-words"><strong>{option.name}</strong><span>{option.description}</span></span>
