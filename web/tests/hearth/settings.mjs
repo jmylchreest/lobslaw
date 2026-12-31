@@ -196,7 +196,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   node.race = true;
   await tailBox.fill("5000");
   await tail.getByRole("button", { name: "Save" }).click();
-  await tail.getByRole("alert").filter({ hasText: "Someone else changed this first" }).waitFor();
+  await tail.getByRole("alert").filter({ hasText: "This changed after you opened it" }).waitFor();
   await expect(tailBox).toHaveValue("99");
   await tail.getByText("Changed by user:sam").waitFor();
   await expect(tailBox).toBeFocused();
@@ -205,7 +205,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await tailBox.fill("6000");
   node.race = true;
   await tail.getByRole("button", { name: "Save" }).click();
-  await tail.getByRole("alert").filter({ hasText: "Someone else changed this first" }).waitFor();
+  await tail.getByRole("alert").filter({ hasText: "This changed after you opened it" }).waitFor();
   await expect(toolsBox).toHaveValue("30");
   await tools.getByRole("button", { name: "Undo" }).click();
   await tail.getByRole("button", { name: "Use file value" }).click();

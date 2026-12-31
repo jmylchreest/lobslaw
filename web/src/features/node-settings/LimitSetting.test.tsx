@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type SettingRow } from "../../api";
-import { applyChange, idle, seen, underway, unlimited } from "./change";
+import { applyChange, idle, underway, unlimited } from "./change";
 import { FileSetting } from "./FileSetting";
 import { LimitSetting } from "./LimitSetting";
 
@@ -93,7 +93,7 @@ describe("applyChange", () => {
     const out = await change(tools, "save", "41", vi.fn(), reload);
     expect(api.setSetting).not.toHaveBeenCalled();
     expect(reload).toHaveBeenCalledOnce();
-    expect(out).toMatchObject({ status: "error", message: expect.stringContaining("Someone else changed this first") });
+    expect(out).toMatchObject({ status: "error", message: expect.stringContaining("This changed after you opened it") });
   });
 
   it("takes a lost answer as saved when the value is there", async () => {
@@ -104,24 +104,15 @@ describe("applyChange", () => {
     expect(await change(row, "save", "40")).toMatchObject({ status: "saved" });
   });
 
-  it("does not blame anyone for our own write found on a second try", async () => {
+  it("never takes a matching value for its own write, so nobody's change is overwritten", async () => {
     const row = { ...tools, value: 32 };
-    let down = false, now: SettingRow = row;
-    api.settings.mockImplementation(async () => { if (down) throw new TypeError("Failed to fetch"); return { revision: 3, can_write: true, settings: [now] }; });
-    api.setSetting.mockImplementationOnce(async (_key, value) => { now = { ...row, value, source: "stored" }; down = true; throw new TypeError("Failed to fetch"); });
-    expect(await change(row, "save", "40")).toMatchObject({ status: "error", message: "Could not reach this node. Try again in a moment." });
-    down = false;
-    expect(await change(row, "save", "45")).toMatchObject({ status: "saved" });
-  });
-
-  it("warns again once someone else's value has been seen", async () => {
-    const row = { ...tools, value: 33 };
     reads(3, row);
-    await change(row, "save", "50");
-    const theirs: SettingRow = { ...row, value: 60, source: "stored" };
-    seen([theirs]);
-    reads(5, { ...theirs, value: 50 });
-    expect(await change(theirs, "save", "70")).toMatchObject({ status: "error", message: expect.stringContaining("Someone else changed this first") });
+    api.setSetting.mockRejectedValueOnce(new ApiError(422, "settings: refused"));
+    expect(await change(row, "save", "40")).toMatchObject({ status: "error" });
+    // Someone else now saves the value just refused here.
+    reads(4, { ...row, value: 40, source: "stored" });
+    expect(await change(row, "save", "45")).toMatchObject({ status: "error", message: expect.stringContaining("This changed after you opened it") });
+    expect(api.setSetting).toHaveBeenCalledTimes(1);
   });
 
   it("knows when a write is on its way", async () => {
