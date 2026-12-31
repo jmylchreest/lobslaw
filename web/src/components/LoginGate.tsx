@@ -1,10 +1,11 @@
-import { Fragment, useActionState, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ApiError, api } from "../api";
+import { useActionState, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { ApiError, api, endRequests, type SessionInfo } from "../api";
 import { Opening, Unreachable } from "../frame/gates";
 import { Stage } from "../frame/Stage";
 import { GatePage } from "../templates/gate-page";
 import { Err, SubmitButton } from "./ui";
-import { accountLeft } from "../lib/account";
+import { inTime } from "../lib/inTime";
 import { clearLocalPush } from "../pushBinding";
 
 const signInFlag = "hob:signed-in:v1";
@@ -26,61 +27,73 @@ export function LoginGate({ children }: { children: ReactNode }) {
   const [needLogin, setNeedLogin] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
-  const who = useRef<string>(undefined), asked = useRef(0);
+  // The account this page belongs to, even once signed out.
+  const owner = useRef<string>(undefined), asked = useRef(0);
   const otherTabs = useRef<BroadcastChannel>(undefined);
 
-  const enter = useCallback((id?: string) => {
-    // Nothing one account leaves behind is shown to the next.
-    if (who.current && who.current !== id) {
-      accountLeft();
-      void clearLocalPush().catch(() => {});
-    }
-    who.current = id;
-    setUserId(id ?? null);
-    setNeedLogin(!id);
+  const enter = useCallback((id: string) => {
+    asked.current++;
+    const changed = !!owner.current && owner.current !== id;
+    owner.current = id;
+    flushSync(() => {
+      setUserId(changed ? null : id);
+      setNeedLogin(false);
+      setError(null);
+    });
+    if (!changed) return;
+    // A new page, so nothing of the last account's is left behind.
+    endRequests();
+    window.location.replace("/");
+  }, []);
+  const leave = useCallback(() => {
+    asked.current++;
+    if (owner.current) void clearLocalPush().catch(() => {});
+    setNeedLogin(true);
+    setUserId(null);
     setError(null);
   }, []);
   const refresh = useCallback(() => {
     const turn = ++asked.current;
-    api.session().then(s => {
+    api.session(inTime()).then(session => {
       if (turn !== asked.current) return;
       rememberSignIn();
-      enter(s.user_id);
+      enter(session.user_id);
     }, (e: Error) => {
       if (turn !== asked.current) return;
-      if (e instanceof ApiError && e.status === 401) enter();
+      if (e instanceof ApiError && e.status === 401) leave();
       else setError(e);
     });
-  }, [enter]);
+  }, [enter, leave]);
   useEffect(() => {
     refresh();
     // Another tab shares this sign-in and may have changed it.
     const back = () => { if (!document.hidden) refresh(); };
-    const bounce = () => enter();
     const channel = otherTabs.current = new BroadcastChannel("hob:account");
-    channel.onmessage = refresh;
+    channel.onmessage = (event: MessageEvent<string>) => enter(event.data);
     window.addEventListener("online", refresh);
     window.addEventListener("focus", back);
     document.addEventListener("visibilitychange", back);
-    window.addEventListener("lobslaw:unauthorized", bounce);
+    window.addEventListener("lobslaw:unauthorized", leave);
     return () => {
       channel.close();
       window.removeEventListener("online", refresh);
       window.removeEventListener("focus", back);
       document.removeEventListener("visibilitychange", back);
-      window.removeEventListener("lobslaw:unauthorized", bounce);
+      window.removeEventListener("lobslaw:unauthorized", leave);
     };
-  }, [refresh, enter]);
-  const signedIn = () => { refresh(); otherTabs.current?.postMessage("signed in"); };
+  }, [refresh, enter, leave]);
+  const signedIn = ({ user_id: id }: SessionInfo) => {
+    otherTabs.current?.postMessage(id);
+    enter(id);
+  };
 
   if (needLogin) return <SignIn onIn={signedIn} error={error} onClearError={() => setError(null)} />;
   if (!userId) return <Stage>{error ? <Unreachable onRetry={refresh} /> : <Opening />}</Stage>;
-  // Keyed, so a change of account keeps nothing unsent.
-  return <Fragment key={userId}>{children}</Fragment>;
+  return children;
 }
 
 export function SignIn({ onIn, error, onClearError }: {
-  onIn: () => void;
+  onIn: (session: SessionInfo) => void;
   error: Error | null;
   onClearError: () => void;
 }) {
@@ -97,13 +110,11 @@ export function SignIn({ onIn, error, onClearError }: {
   const codeReady = /^\d{16}$/.test(normalizedCode);
   const [formError, signIn, busy] = useActionState<Error | null, FormData>(async (_previous, data) => {
     try {
-      if (data.has("code")) {
-        await api.loginCode(String(data.get("code")).replace(/\s/g, ""));
-      } else {
-        await api.login(String(data.get("jwt")));
-      }
+      const session = data.has("code")
+        ? await api.loginCode(String(data.get("code")).replace(/\s/g, ""))
+        : await api.login(String(data.get("jwt")));
       rememberSignIn();
-      onIn();
+      onIn(session);
       return null;
     } catch (e) {
       return e as Error;

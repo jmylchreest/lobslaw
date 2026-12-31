@@ -190,7 +190,18 @@ export function isUnavailable(err: unknown): boolean {
   return false;
 }
 
+let ended = false;
+// Work left running stops here, neither done nor failed.
+const unanswered = () => new Promise<never>(() => {});
+
+/** Lets nothing more be sent from a page whose account has gone. */
+export function endRequests(): void {
+  ended = true;
+  cancelActiveStreams();
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (ended) return unanswered();
   let res: Response;
   try {
     res = await fetch(path, {
@@ -204,6 +215,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch (err) {
     throw err instanceof Error ? err : new TypeError("network error");
   }
+  if (ended) return unanswered();
   if (res.status === 204) {
     return undefined as T;
   }

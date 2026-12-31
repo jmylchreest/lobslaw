@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { flushSync } from "react-dom";
 import { ApiError, type Bot, type BotDeleteImpact } from "../api";
 import { OTHER_VERSION } from "../hearth/prefQueue";
-import { onAccountLeft } from "./account";
 
 type Roster = (update: (bots: Bot[]) => Bot[]) => void;
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -189,7 +188,6 @@ export function keepNote(key: string, draft: NoteDraft | undefined) {
   if (draft) drafts.set(key, draft); else drafts.delete(key);
   changed();
 }
-onAccountLeft(() => { drafts.clear(); changed(); });
 
 /** The box's text, what it was written over, and any newer note. */
 export function noteView(draft: NoteDraft | undefined, saved: string): { text: string; from: string; newer?: string } {
