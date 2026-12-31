@@ -19,6 +19,15 @@ function setup(text = "Check the totals", target = "cedar") {
 const started = async () => ({ saved: true, job: { number: 7 } });
 
 describe("sendFollowUp", () => {
+  it("adds nothing once the job has shown and been told", async () => {
+    const { form, sent, run } = setup();
+    await run(lose, { read: lose });
+    const jobs = [{ request: sent[0].request, number: 3 }] as Job[];
+    const again = async () => { expect(settleStarted(form, jobs)).toBe("Your request has started as HOB-3."); return lose(); };
+    expect(await run(again, { read: lose })).toBeUndefined();
+    expect(form.get().attempts).toEqual({});
+  });
+
   it("repeats a lost follow-up under the same request, then forgets it", async () => {
     const { form, sent, run, said } = setup();
     expect(await run(lose)).toBeUndefined();

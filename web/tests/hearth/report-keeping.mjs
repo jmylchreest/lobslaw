@@ -215,6 +215,21 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(alert(main), "the note went with the edit").toHaveText("No reply, so it may have started. Pressing Hand off again is safe.");
   });
 
+  await check("a lost reply is still said beside a comparison", async ({ page, button, brief }) => {
+    brief.versions.push(version(2));
+    await page.goto(origin + "/artifacts/brief?version=2");
+    let free, sending = false;
+    const held = new Promise(resolve => { free = resolve; });
+    await page.route("**/v1/hearth/artifacts/brief", async route => { sending = true; await held; await route.abort(); });
+    await handOff(page, "Said beside a comparison");
+    await button("Hand off").click();
+    await expect.poll(() => sending).toBe(true);
+    await button("Compare").click();
+    await button("Close comparison").waitFor();
+    free();
+    await expect(page.getByRole("status").filter({ hasText: "No clear answer to “Said beside a comparison”" })).toBeVisible();
+  });
+
   await check("a lost handoff is named by its own job, not a copy", async ({ page, main, button }) => {
     await page.goto(origin + path);
     const line = await breakLine(page);

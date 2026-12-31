@@ -82,6 +82,8 @@ export async function sendFollowUp(form: Kept<FollowUp>, { version, once, shows,
     return attempt.unsure && job ? startedWords(job) : queued;
   } catch (error) {
     const now = await read().catch(() => undefined);
+    // Its job showed meanwhile, and the reader was told.
+    if (!form.get().attempts[key]) return undefined;
     if (startedAs(now?.jobs, attempt.request)) {
       settle(form, key, attempt);
       return queued;
