@@ -139,7 +139,8 @@ const (
 )
 
 type Schedule struct {
-	ID string `json:"id"`
+	ID      string `json:"id"`
+	Request string `json:"request,omitempty"`
 	JobInput
 	Cadence   Cadence        `json:"cadence"`
 	Time      string         `json:"time"`
@@ -177,6 +178,7 @@ func (a *Schedule) record(run ScheduleRun) {
 
 type Monitor struct {
 	ID            string        `json:"id"`
+	Request       string        `json:"request,omitempty"`
 	Name          string        `json:"name"`
 	Bot           string        `json:"bot"`
 	Team          string        `json:"team"`

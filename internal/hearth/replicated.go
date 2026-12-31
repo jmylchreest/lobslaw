@@ -99,6 +99,9 @@ func (s *Service) loadReplicated(ctx context.Context) error {
 	return nil
 }
 
+// ErrUnconfirmed marks a save that may have been kept although the store failed.
+var ErrUnconfirmed = errors.New("couldn't confirm this was saved")
+
 // Caller holds mu. Commit before exposing the value or dispatching a side effect.
 func (s *Service) saveReplicated(owner string, w *workspace) error {
 	data, err := json.Marshal(w)

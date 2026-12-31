@@ -1,7 +1,7 @@
 // Weighing a proposal: sources, warnings, changes and nothing moved silently.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
-import { proposal, workshopOf } from "./mocks/learned.mjs";
+import { proposal, workshopOf } from "./helpers/learned.mjs";
 import { assertHobAccessibility, shellFit, steps, workshop } from "./workshop.mjs";
 
 const long = Array.from({ length: 300 }, (_, i) => `step ${i + 1}`).join("\n");

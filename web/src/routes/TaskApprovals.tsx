@@ -10,7 +10,7 @@ import { BotSource } from "../components/SourceContent";
 import { oneLine, reveal, revealProse } from "../lib/hiddenText";
 import { HELD_WHY, useHeldWhileNew } from "../lib/holdNew";
 import { emptyTitle, requestSender, requestTitle, type RequestFilter } from "../lib/requestList";
-import { stateLabels, stateText, taskCategory } from "../lib/taskDecision";
+import { hasHiddenParts, HIDDEN_NOTICE, stateLabels, stateText, taskCategory, undecided } from "../lib/taskDecision";
 import { useTaskDecision } from "../lib/useTaskDecision";
 
 const refreshIntervalMS = 5000;
@@ -61,10 +61,11 @@ export function TaskCard({
 }) {
   const { state, offers, busy, decision, acknowledge, setAcknowledge, calls, setCalls, spend, setSpend, data: bytes, setData: setBytes, validExtra, decide, retry, cancel } = useTaskDecision(task, { reload });
   const operation = task.operation;
+  const hidden = hasHiddenParts(operation);
   const name = actorName || task.actor.replace(/^(bot|user):/, "");
   const sender = requestSender(task);
   const title = revealProse(requestTitle(task));
-  const { fresh, guard: when } = useHeldWhileNew(JSON.stringify([task.id, task.revision, task.state, operation]));
+  const { fresh, guard: when, box } = useHeldWhileNew(JSON.stringify([task.id, task.revision, task.state, operation]));
   // An error speaks only for the version that was answered.
   const failure = (decision?.phase === "refused" || decision?.phase === "lost") && decision.asked.revision === task.revision ? decision : undefined;
   // Held choices stay focusable and ignore presses.
@@ -115,8 +116,8 @@ export function TaskCard({
           {operation.parameters && Object.keys(operation.parameters).length > 0 && <>
             <h3 className="lbl">Effective parameters</h3>
             <pre className="task-operation">{reveal(JSON.stringify(operation.parameters, null, 2))}</pre>
-            <p className="meta">Some passwords and keys may be hidden.</p>
           </>}
+          {hidden && <p className="meta">Some passwords and keys may be hidden.</p>}
         </section>
       )}
       {(task.budgetSpent || task.budgetLimits) && (
@@ -166,6 +167,8 @@ export function TaskCard({
         </>
       )}
       <span id={`${task.id}-held`} className="sr-only">{fresh ? HELD_WHY : ""}</span>
+      {hidden && undecided(task) && <p className="task-help">{HIDDEN_NOTICE}</p>}
+      <div ref={box}>
       {state === "waiting" && (
         <fieldset className="task-decision" disabled={busy}>
           <legend>Your decision</legend>
@@ -273,6 +276,7 @@ export function TaskCard({
           </button>
         </>
       )}
+      </div>
       <footer className="task-card-foot">
         {compact && (
           <Link className="btn sm" to={`/approvals/${encodeURIComponent(task.id)}`}>

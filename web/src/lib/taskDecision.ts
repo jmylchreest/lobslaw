@@ -24,6 +24,16 @@ export const stateText = (task: TaskApproval) => {
   return state === "ready" && task.restarts?.length && !task.operation ? "Waiting for the worker to retry from the beginning." : stateHelp[state];
 };
 
+const REDACTED = /\[REDACTED\]|%5BREDACTED%5D/i;
+export const HIDDEN_NOTICE = "The hidden part will run too. Only allow this if you know what it is.";
+
+/** Whether part of what runs has been blanked out. */
+export function hasHiddenParts(operation: TaskApproval["operation"]) {
+  if (!operation) return false;
+  if (operation.hasHiddenParts) return true;
+  return REDACTED.test(JSON.stringify([operation.action, operation.resource, operation.parameters]));
+}
+
 /** Still waiting on the person. */
 export const undecided = (task: TaskApproval) => ["waiting", "outcome_unknown"].includes(taskState(task));
 
@@ -65,6 +75,9 @@ export function extraBudget(calls: string, spend: string, data: string, dataUnit
   return sendable ? { tool_calls, spend_usd, egress_bytes } : undefined;
 }
 
+/** Running out of time changes the state but not the revision. */
+export const version = (task: TaskApproval) => `${task.revision} ${taskState(task)}`;
+
 /** True when the request on screen was changed by something other than this reader. */
 export const changedUnder = (seen: TaskApproval, now: TaskApproval, own?: string) =>
-  now.revision !== seen.revision && now.revision !== own && (undecided(seen) || undecided(now));
+  version(now) !== version(seen) && now.revision !== own && (undecided(seen) || undecided(now));

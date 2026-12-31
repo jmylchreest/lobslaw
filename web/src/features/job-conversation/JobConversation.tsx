@@ -1,6 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Link } from "react-router-dom";
-import { UNCONFIRMED_SEND, useBotChat } from "../../components/ChatSessions";
+import { isUnconfirmed, useBotChat } from "../../components/ChatSessions";
 import { Composer } from "../../components/Composer";
 import { Markdown } from "../../components/Markdown";
 import { PendingRequestCard } from "../../hearth/requestActions";
@@ -67,10 +67,10 @@ export function JobConversation({ ref, thread, name, you, lead, botName, started
   const busy = elsewhere ? `${name} is busy. You can reply when it finishes.` : undefined;
   // The composer's hint is hidden here, so this line says who is busy.
   // A main chat send in doubt isn't something the hob said.
-  const failed = !answering && session.turnId && ours.has(session.turnId) && session.error?.message !== UNCONFIRMED_SEND ? session.error : null;
+  const failed = !answering && session.turnId && ours.has(session.turnId) && !isUnconfirmed(session.error) ? session.error : null;
   const context = <p className={`hb-thread-context${busy ? " busy" : ""}`}>
     {refused && <span className="hb-thread-refused" role="alert">Not sent. {refused}</span>}
-    {unsure && <span className="hb-thread-refused" role="alert">{UNCONFIRMED_SEND}</span>}
+    {unsure && <span className="hb-thread-refused" role="alert">{unsure}</span>}
     {busy && <span className="hb-thread-busy">{busy}</span>}
     <span className="hb-thread-route">{thread.kind === "job" ? `${name} gets this job’s request and latest step with your message.` : <>Goes to your chat with {name}. {reachable && <Link to={chat}>Open chat</Link>}</>}</span>
   </p>;

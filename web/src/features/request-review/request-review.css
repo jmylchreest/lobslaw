@@ -25,6 +25,7 @@
 .hb .hb-review-said:not(:empty) { padding: 12px 14px; border-radius: var(--hb-radius); background: var(--hb-amber); color: var(--hb-ink); font-weight: 600; }
 .hb .hb-review-said:empty { position: absolute; }
 .hb-review-error { display: grid; justify-items: start; gap: 8px; padding: 12px 14px; border-radius: var(--hb-radius); background: var(--hb-danger-light); color: var(--hb-ink); }
+.hb-review-choices { display: contents; }
 .hb .hb-review-decision { display: flex; flex-direction: column; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
 .hb-review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .hb-review-row:empty, .hb-review-records:empty { display: none; }

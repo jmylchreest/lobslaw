@@ -54,8 +54,8 @@ it("answers the sample workshop's request in one click, worded as everywhere els
   expect(asked).toContain("Fern wants to open Sample notebook");
   expect(asked).toContain("Read-only, for Pricing scan only. The job is paused.");
   // Until the visitor has sent a message, trying the example outranks a request they never started.
-  expect(asked).toMatch(/<button type="button" class="hb-btn" aria-describedby="[^"]+">Approve once<\/button><button type="button" class="hb-btn" aria-describedby="[^"]+">Deny<\/button>/);
-  expect(home("waiting", { demo: true, chatStarted: true }, "sample")).toMatch(/<button type="button" class="hb-btn primary" aria-describedby="[^"]+">Approve once<\/button>/);
+  expect(asked).toMatch(/<button type="button" class="hb-btn" aria-disabled="true" aria-describedby="[^"]+">Approve once<\/button><button type="button" class="hb-btn" aria-disabled="true" aria-describedby="[^"]+">Deny<\/button>/);
+  expect(home("waiting", { demo: true, chatStarted: true }, "sample")).toMatch(/<button type="button" class="hb-btn primary" aria-disabled="true" aria-describedby="[^"]+">Approve once<\/button>/);
   expect(asked).not.toContain(">Review<");
   // The same request, the same words and the same actions, on the hob cards.
   const row = roster("waiting", { demo: true }, "sample");

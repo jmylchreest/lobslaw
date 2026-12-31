@@ -144,9 +144,14 @@ describe("removeHob", () => {
 });
 
 describe("notes", () => {
-  const saving = (server: string, post = vi.fn(async (_: string) => {})) => {
-    const setMessage = vi.fn(), reload = vi.fn(async () => {});
-    return { setMessage, reload, post, deps: { read: vi.fn(async () => server), post, reload, setMessage } };
+  /** A server that checks the note a save was written over. */
+  const saving = (server: string, checksNotes = true) => {
+    const setMessage = vi.fn(), reload = vi.fn(async () => {}), at = { note: server };
+    const post = vi.fn(async (text: string, from: string) => {
+      if (at.note !== from && at.note !== text) throw new ApiError(409, "the saved note changed elsewhere");
+      at.note = text;
+    });
+    return { at, setMessage, reload, post, deps: { read: vi.fn(async () => ({ note: at.note, checksNotes })), post, reload, setMessage } };
   };
 
   it("shows the draft, and the newer saved note beside it", () => {
@@ -156,25 +161,45 @@ describe("notes", () => {
     expect(noteView({ text: "mine more", from: "a", sent: "mine" }, "mine")).toEqual({ text: "mine more", newer: undefined });
   });
 
-  it("reads again first, and never saves over a newer note", async () => {
+  it("never saves over a newer note, however late it arrived", async () => {
     keepNote("one", { text: "mine", from: "a" });
     const run = saving("theirs");
     await saveNote("one", "Fern", "a", run.deps);
-    expect(run.post).not.toHaveBeenCalled();
+    expect(run.at.note).toBe("theirs");
+    expect(run.post).toHaveBeenCalledWith("mine", "a");
     expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern were not saved. The saved note changed elsewhere.");
     await saveNote("one", "Fern", "theirs", run.deps);
     expect(run.setMessage).toHaveBeenLastCalledWith("Choose which note to keep first.");
-    expect(run.post).not.toHaveBeenCalled();
+    expect(run.post).toHaveBeenCalledTimes(1);
   });
 
-  it("looks again before saying a save failed", async () => {
-    let server = "a";
+  it("saves again over its own last save before the page has reloaded", async () => {
+    keepNote("three", { text: "first", from: "a" });
+    const run = saving("a");
+    await saveNote("three", "Fern", "a", run.deps);
+    keepNote("three", { text: "second", from: "a", sent: "first" });
+    await saveNote("three", "Fern", "a", run.deps);
+    expect(run.at.note).toBe("second");
+  });
+
+  it("looks again before saying a save failed, and never calls a lost one unsaved", async () => {
     keepNote("two", { text: "mine", from: "a" });
-    const run = saving("a", vi.fn(async text => { server = text; throw lost; }));
-    run.deps.read.mockImplementation(async () => server);
+    const run = saving("a");
+    run.post.mockImplementationOnce(async () => { throw lost; });
+    await saveNote("two", "Fern", "a", run.deps);
+    expect(run.setMessage).toHaveBeenLastCalledWith("Could not tell whether notes for Fern were saved. Saving again is safe.");
+    run.post.mockImplementationOnce(async text => { run.at.note = text; throw lost; });
     await saveNote("two", "Fern", "a", run.deps);
     expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern saved");
     expect(run.reload).toHaveBeenCalled();
+  });
+
+  it("says to reload when the node was put back to an older version", async () => {
+    keepNote("four", { text: "mine", from: "a" });
+    const run = saving("a", false);
+    run.post.mockRejectedValue(new ApiError(400, "invalid or oversized request"));
+    await saveNote("four", "Fern", "a", run.deps);
+    expect(run.setMessage).toHaveBeenLastCalledWith("Not saved. This page and this node are on different versions. Reload the page and try again.");
   });
 });
 

@@ -1,7 +1,7 @@
 // Something learned: hostile text, one proposal at a time, refusals, late and lost replies, and focus.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
-import { proposal, workshopOf } from "./mocks/learned.mjs";
+import { proposal, workshopOf } from "./helpers/learned.mjs";
 import { assertHobAccessibility, assertTapArea, shellFit, workshop } from "./workshop.mjs";
 
 const HOSTILE = "<img src=x onerror=alert(1)> [click me](https://evil.example) **bold** \u202egpj.exe\u200b";

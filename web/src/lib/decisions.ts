@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { ApiError, type TaskApproval } from "../api";
-import { TASK_DECIDED, type Offer } from "./taskDecision";
+import { TASK_DECIDED, taskState, type Offer } from "./taskDecision";
 
 /** How long to wait before saying no reply has come. */
 export const REPLY_MS = 20_000;
@@ -32,6 +32,15 @@ function put(id: string, decision?: Decision) {
 
 export const useDecisions = () => useSyncExternalStore(subscribe, all, all);
 export const useDecision = (id: string) => useDecisions().get(id);
+
+/** Whether a later question has come since an accepted answer. */
+export function outdated({ phase, offer, asked, record = asked }: Decision, task: TaskApproval) {
+  if (phase !== "accepted" || Number(task.revision) <= Number(record.revision)) return false;
+  const state = taskState(task);
+  // Starting again clears the operation, which is no new question.
+  return state === "waiting" || (state === "denied" && offer !== "deny")
+    || (!!task.operation && JSON.stringify(task.operation) !== JSON.stringify(asked.operation));
+}
 
 /** Drops what is known about a finished send. */
 export function forget(id: string) {

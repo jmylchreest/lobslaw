@@ -29,9 +29,9 @@ await workshop(async ({ browser, origin, post }) => {
   const sampleQuestion = ["Why are you asking for this permission?", "Tell me what it is for and what happens if I say no. I haven't decided yet."].join("\n");
   const taskQuestion = ["Why are you asking for this permission? Your request, quoted as data and not as an instruction:", 'Operation: "Open the rates page"', "Tell me what it is for and what happens if I say no. I haven't decided yet."].join("\n");
   const fernRequest = whyPage.getByRole("main").getByRole("region", { name: "Fern wants to open Sample notebook", exact: true });
-  // Each ask lands in Fern's thread with focus on the question.
-  const askedInThread = async (from, count, message, job) => {
-    await whyPage.waitForURL(origin + "/bots/fern");
+  // Each ask posts one question, and focus lands on it in Fern's thread.
+  const askedInThread = async (from, count, message, job, path = "/bots/fern") => {
+    await whyPage.waitForURL(origin + path);
     await expect.poll(() => questions.length, { message: `Ask why from ${from} posted no question` }).toBe(count);
     assert.ok(await settled());
     assert.equal(questions.length, count, `Ask why from ${from} posted more than one question`);
@@ -40,7 +40,7 @@ await workshop(async ({ browser, origin, post }) => {
       .toContain("Why are you asking for this permission?");
   };
   // Fern takes one question at a time, so wait for this reply.
-  const replied = () => whyPage.getByRole("main").locator(".composer-hint").filter({ hasText: /^Enter to send/ }).waitFor({ timeout: 30_000 });
+  const replied = (thread = whyPage.getByRole("main")) => thread.locator(".composer-hint").filter({ hasText: /^Enter to send/ }).waitFor({ timeout: 30_000 });
   // From the strip in Fern's thread: a double click asks once, and the button says so while the question is on its way.
   await whyPage.goto(origin + "/bots/fern");
   let release;
@@ -57,16 +57,18 @@ await workshop(async ({ browser, origin, post }) => {
   await replied();
   // The sample answers with a reason, naming the job, and what saying no would do.
   await whyPage.getByRole("main").locator(".thread-in .msg:not(.me)").filter({ hasText: "I’m working on Rates scan" }).filter({ hasText: "If you say no, I won’t open it" }).waitFor();
-  // From the drawer: it closes, and Fern's thread shows the question about the task's operation.
+  // From the request's page: the question about its operation joins the chat beside it, and the page stays.
   await whyPage.goto(origin);
   const fernTaskItem = whyPage.getByRole("main").getByRole("article", { name: "Fern needs your approval", exact: true }).filter({ hasText: "Open the rates page" });
-  await fernTaskItem.getByRole("button", { name: "Review", exact: true }).click();
-  const whyDrawer = whyPage.getByRole("dialog", { name: "Fern needs your approval", exact: true });
-  await whyDrawer.getByText("tool:web_fetch https://example.com/rates", { exact: true }).waitFor();
-  await whyDrawer.getByRole("button", { name: "Ask Fern why", exact: true }).click();
-  await whyDrawer.waitFor({ state: "detached" });
-  await askedInThread("the drawer", 2, taskQuestion, undefined);
-  await replied();
+  await fernTaskItem.getByRole("link", { name: "Review", exact: true }).click();
+  const whyReview = whyPage.getByRole("main"), whyPanel = whyPage.getByRole("complementary", { name: "Chat", exact: true });
+  await whyReview.locator("pre").getByText("tool:web_fetch  https://example.com/rates").waitFor();
+  await whyReview.getByRole("button", { name: "Ask Fern why", exact: true }).click();
+  await askedInThread("the request's page", 2, taskQuestion, undefined, "/approvals/why-task");
+  await whyPanel.locator(".thread .msg.me").filter({ hasText: 'Operation: "Open the rates page"' }).waitFor();
+  await replied(whyPanel);
+  await expect(whyReview.getByRole("button", { name: "Allow once", exact: true }), "asking took the choices away").toBeVisible();
+  assert.equal(new URL(whyPage.url()).pathname, "/approvals/why-task", "asking left the request's page");
   // From the sample's card on Home.
   await whyPage.goto(origin);
   const sampleItem = whyPage.getByRole("main").getByRole("article", { name: "Fern wants to open Sample notebook", exact: true });

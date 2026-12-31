@@ -41,13 +41,15 @@ interface ChatSession {
   /** Unsent messages written away from this composer, such as about one job. */
   asides?: Record<string, Aside>;
 }
-export interface Aside { text: string; refused?: string; unsure?: boolean; about?: string }
+export interface Aside { text: string; refused?: string; unsure?: string; about?: string }
 
-export const UNCONFIRMED_SEND = "Couldn't confirm this was sent.";
+const UNCONFIRMED_SEND = "Couldn't confirm this was sent.";
+/** Whether a send may have arrived, though a repeat may have been refused. */
+export const isUnconfirmed = (error: Error | null | undefined) => !!error?.message.startsWith(UNCONFIRMED_SEND);
 /** A server or proxy failure may follow the message being taken. */
 export const sendRefused = (error: unknown) => error instanceof ApiError && error.status !== 408 && error.status < 500;
 /** A send not yet accepted, whose ID a repeat reuses. */
-interface Unaccepted { id: string; box: string; botId: string; text: string; uploadIDs: string[]; from?: string; stop?: boolean; failure: Error; refusal?: Error; looking: AbortController }
+interface Unaccepted { id: string; box: string; botId: string; text: string; uploadIDs: string[]; from?: string; stop?: boolean; failure: Error; looking: AbortController }
 
 /** Clears an accepted aside, unless newer words have replaced it. */
 export function takenAside(asides: ChatSession["asides"], key: string, sent: string, id?: string): ChatSession["asides"] {
@@ -282,7 +284,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       }
       const active = activeTurn(turn);
       // Another turn says nothing about a send still in doubt.
-      const doubt = s.error?.message === UNCONFIRMED_SEND ? s.error : null;
+      const doubt = isUnconfirmed(s.error) ? s.error : null;
       const common = { ...s, messages, turnId: turn.id, busy: active, working: active, reconnecting: false, error: doubt, interrupted: false, resumable: false, ahead: null,
         partial: active && !newAttempt ? s.partial : "",
         liveReply: active ? { id: replyId, at: nextMessageTime(messages, at + 1) } : null };
@@ -390,11 +392,11 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     if (watchers.current.get(botId) === controller) watchers.current.delete(botId);
   }, [adopt, notify, update]);
 
-  // Looks for a send whose answer was lost, until it shows up.
+  // Looks for a send whose answer was lost, until twenty looks find nothing.
   const confirm = useCallback(async (botId: string, name: string, sent: Unaccepted) => {
     const { signal } = sent.looking;
     let missing = 0;
-    for (let wait = 1200; !signal.aborted; wait = Math.min(wait * 2, 30_000)) {
+    for (let wait = 1200; !signal.aborted && missing < 20; wait = Math.min(wait * 2, 30_000)) {
       await pause(signal, wait);
       if (signal.aborted) return;
       try {
@@ -413,12 +415,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         if (!(error instanceof ApiError)) continue;
         if (error.status === 401 || error.status === 403) return;
-        // It may still be on its way, so one miss proves nothing.
-        if (error.status !== 404 || ++missing < 3) continue;
-        const { refusal, from, failure } = sent;
-        if (refusal) update(botId, (s) => ({ ...s, error: s.error === failure ? refusal : s.error,
-          asides: from && s.asides?.[from]?.about === sent.id ? { ...s.asides, [from]: { text: s.asides[from].text, about: sent.id, refused: refusal.message } } : s.asides }));
-        return;
+        // It may still be on its way, so a miss never means it was refused.
+        if (error.status === 404) missing++;
       }
     }
   }, [settle, recall, update, watch]);
@@ -505,7 +503,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     watchers.current.set(botId, controller);
     creating.current.set(botId, false);
-    update(botId, (s) => ({ ...s, turnId: null, busy: true, working: true, ask: null, error: from && s.error?.message === UNCONFIRMED_SEND ? s.error : null, interrupted: false, resumable: false, notice: "Sending your message…",
+    update(botId, (s) => ({ ...s, turnId: null, busy: true, working: true, ask: null, error: from && isUnconfirmed(s.error) ? s.error : null, interrupted: false, resumable: false, notice: "Sending your message…",
       asides: from && s.asides?.[from] ? { ...s.asides, [from]: { text: s.asides[from].text } } : s.asides }));
     const box = from ?? (botId ? `bot:${botId}` : "assistant");
     const content = JSON.stringify([box, botId, text, uploadIDs, report, job]);
@@ -514,13 +512,18 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     unaccepted.current.delete(content);
     const id = before?.id ?? requestID();
     const create = () => api.createChatTurn(id, botId, text, undefined, uploadIDs, report, job, inTime());
-    let accepted = false, refusal: Error | undefined;
+    let accepted = false, unsure = isUnconfirmed(before?.failure);
     try {
       // Retrying the same id recovers a lost creation response, never a second turn.
       let turn: ChatTurn;
       try { turn = await create(); }
       catch (error) {
         if (error instanceof ApiError && error.status === 409) {
+          // Follow the other reply apart from this one, which is still looked for.
+          if (unsure) {
+            discovered.current.delete(botId);
+            throw error;
+          }
           const latest = await api.latestChatTurn(botId, undefined, inTime()).catch(() => { throw error; });
           restoreReply(botId, latest);
           creating.current.delete(botId);
@@ -530,12 +533,12 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
           }
           throw error;
         }
-        if (sendRefused(error) || (error as Error).name === "TimeoutError") throw error;
+        if (sendRefused(error)) throw error;
+        unsure = true;
+        if ((error as Error).name === "TimeoutError") throw error;
         try { turn = await create(); }
         catch (again) {
-          // The first try may still land, so a refused repeat settles nothing yet.
-          if (sendRefused(again)) refusal = again as Error;
-          turn = await api.chatTurn(id, inTime()).catch(() => { throw new Error(UNCONFIRMED_SEND); });
+          turn = await api.chatTurn(id, inTime()).catch(() => { throw again; });
         }
       }
       if (!mounted.current) return;
@@ -552,17 +555,18 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (!mounted.current) return;
       const unsent = !accepted;
-      const refused = sendRefused(error);
-      const failure = !unsent || refused ? error as Error : new Error(UNCONFIRMED_SEND);
+      // An earlier try may still land, whatever became of the repeat.
+      const { message } = error as Error;
+      const failure = !unsent || !unsure ? error as Error : new Error(sendRefused(error) ? `${UNCONFIRMED_SEND} Trying again was refused: ${message}` : UNCONFIRMED_SEND);
       if (unsent) {
-        const sent: Unaccepted = { id, box, botId, text, uploadIDs, from, stop: creating.current.get(botId), failure, refusal, looking: new AbortController() };
+        const sent: Unaccepted = { id, box, botId, text, uploadIDs, from, stop: creating.current.get(botId), failure, looking: new AbortController() };
         unaccepted.current.set(content, sent);
-        if (!refused) void confirm(botId, name, sent);
+        if (unsure) void confirm(botId, name, sent);
       }
       // An unsent aside says so where it was written.
       const aside = unsent ? from : undefined;
       update(botId, (s) => ({ ...s, turnId: newest.current.get(botId)?.id ?? null, busy: false, working: false, liveReply: null, error: aside ? s.error : failure,
-        asides: aside ? { ...s.asides, [aside]: { text: s.asides?.[aside]?.text ?? text, about: id, ...(refused ? { refused: (error as Error).message } : { unsure: true }) } } : s.asides }));
+        asides: aside ? { ...s.asides, [aside]: { text: s.asides?.[aside]?.text ?? text, about: id, ...(unsure ? { unsure: failure.message } : { refused: message }) } } : s.asides }));
     } finally {
       if (watchers.current.get(botId) === controller) {
         watchers.current.delete(botId);

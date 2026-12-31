@@ -78,19 +78,19 @@ await workshop(async ({ browser, origin }) => {
     const request = main.getByRole("region", { name: "Fern needs your approval", exact: true });
     await request.waitFor();
     await expect(request.getByText("asks permission", { exact: true })).toBeVisible();
-    assert.deepEqual(await request.getByRole("button").allInnerTexts(), ["Review", "Ask Fern why"]);
+    assert.deepEqual(await request.getByRole("button").allInnerTexts(), ["Ask Fern why"]);
     const order = () => main.locator(".thread-in .col > *").evaluateAll(entries => entries.map(entry => entry.matches(".hb-request") ? "request" : entry.matches(".msg.me") ? "me" : "hob"));
     assert.deepEqual(await order(), ["me", "request"]);
     await expect(main.locator(".hb-job-board-record li").first()).toContainText("Fern took this job");
     await expect(main.locator(".thread-in .msg.me").first()).toContainText("Compare the tariffs");
-    // Review opens the drawer, and closing it returns to Review.
-    const review = request.getByRole("button", { name: "Review", exact: true });
+    // Review leads to the request's page, and Back returns to the job.
+    const review = request.getByRole("link", { name: "Review", exact: true });
     await review.click();
-    const drawer = threadPage.getByRole("dialog", { name: "Fern needs your approval", exact: true });
-    await drawer.getByText("tool:web_fetch https://example.com/tariffs", { exact: true }).waitFor();
-    await threadPage.keyboard.press("Escape");
-    await drawer.waitFor({ state: "detached" });
-    assert.ok(await review.evaluate(el => el === document.activeElement), "focus did not return to Review on the job");
+    await threadPage.waitForURL(`${origin}/approvals/thread-task`);
+    await main.locator("pre").getByText("tool:web_fetch  https://example.com/tariffs").waitFor();
+    await threadPage.goBack();
+    await threadPage.waitForURL(`${origin}/threads/${job.id}`);
+    await review.waitFor();
     // A reply goes with its job, is kept on it and answered.
     const box = main.getByRole("textbox", { name: "Message Fern about this job", exact: true });
     await expect(box).toHaveAttribute("placeholder", "Message Fern about this job");
@@ -126,7 +126,7 @@ await workshop(async ({ browser, origin }) => {
     await main.locator(".composer-hint").filter({ hasText: /^Enter to send/ }).waitFor({ timeout: 30_000 });
     await expect(confirmLink).toHaveCount(0);
     // Replying and reviewing answered nothing: the request still waits.
-    await request.getByRole("button", { name: "Review", exact: true }).waitFor();
+    await review.waitFor();
     assert.deepEqual(decided, [], "the job decided a request");
     // Jobs lists this job among the open ones.
     await threadPage.getByRole("navigation", { name: "Sections", exact: true }).getByRole("link", { name: "Jobs", exact: true }).click();

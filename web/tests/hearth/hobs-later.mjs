@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { workshop } from "./workshop.mjs";
-import { fakeRoster } from "./hobs-roster.mjs";
+import { fakeRoster } from "./helpers/hobs-roster.mjs";
 
 const only = process.env.ONLY?.split(",");
 await workshop(async ({ browser, origin }) => {
