@@ -84,14 +84,16 @@ describe("sendFollowUp", () => {
     expect(said()).toBe("No reply, so it may have started. Check Jobs before pressing Hand off again.");
   });
 
-  it("never repeats without the request once it was called safe", async () => {
+  it("never repeats without the request once a try with it was lost", async () => {
     const { run, said, sent, now } = setup();
     await run(lose);
     await run(refuse(400, "invalid or oversized request"), { once: false, read: now([], false) });
     expect(sent[1].request).toBe(sent[0].request);
     expect(said()).toBe("Your earlier try may have started, so check Jobs first. This one was refused: an older node answered.");
-    await run(started, { once: false });
-    expect(sent[2]).not.toHaveProperty("request");
+    await run(refuse(400, "invalid or oversized request"), { once: false, read: now([], false) });
+    expect(sent[2].request).toBe(sent[0].request);
+    await run(started);
+    expect(sent[3].request).toBe(sent[0].request);
   });
 
   it("says when a node put back a version refused the request itself", async () => {

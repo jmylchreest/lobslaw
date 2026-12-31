@@ -235,7 +235,8 @@ func TestFollowUpRequestIsForOnePieceOfWork(t *testing.T) {
 	for _, tc := range []struct{ name, first, path, second string }{
 		{"another report", handoffBody, "artifacts/twin", handoffBody},
 		{"another action", `"action":"handoff","version":1,"text":"Add a next step","bot":"fern"`, "artifacts/report", reviseBody},
-		{"another version saying the same", reviseBody, "artifacts/report", strings.Replace(reviseBody, `"version":1`, `"version":2`, 1)},
+		{"changes to another version saying the same", reviseBody, "artifacts/report", strings.Replace(reviseBody, `"version":1`, `"version":2`, 1)},
+		{"a handoff of another version saying the same", handoffBody, "artifacts/report", strings.Replace(handoffBody, `"version":1`, `"version":2`, 1)},
 		{"a new job", handoffBody, "jobs", `"title":"Follow-up: Compare plans","outcome":"Check the totals","bot":"pip","team":"hollow","context":"First findings","formats":null`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

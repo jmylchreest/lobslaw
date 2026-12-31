@@ -8,8 +8,8 @@ interface Attempt {
   request: string; text: string; target: string;
   /** A reply to it was lost. */
   unsure?: boolean;
-  /** The reader was told that pressing again is safe. */
-  safe?: boolean;
+  /** A try with its ID was lost, so every repeat carries it. */
+  named?: boolean;
   /** A try without its ID was lost, so a repeat may start another. */
   unnamed?: boolean;
   /** What to tell the reader about it. */
@@ -66,8 +66,7 @@ export async function sendFollowUp(form: Kept<FollowUp>, { version, once, shows,
 }): Promise<string | undefined> {
   const { text: typed, target } = form.get(), text = typed.trim(), key = attemptKey({ text, target }, version);
   const attempt: Attempt = { ...(form.get().attempts[key] ?? { request: id(), text, target }), said: undefined };
-  // Once promised, a repeat never goes without its ID.
-  const named = once || attempt.safe;
+  const named = once || attempt.named;
   const keep = (change: Partial<Attempt>) => form.set(now => ({ ...now, attempts: { ...now.attempts, [key]: { ...attempt, ...change } } }));
   // The note belongs to these words, so say it aloud if they have gone.
   const elsewhere = () => attemptKey(form.get(), shows() ?? NaN) !== key;
@@ -93,12 +92,12 @@ export async function sendFollowUp(form: Kept<FollowUp>, { version, once, shows,
     const why = older ? "an older node answered" : (error as Error).message;
     if (replyLost(error)) {
       const unnamed = attempt.unnamed || !named, safe = !unnamed && !older;
-      keep({ unsure: true, safe, unnamed, said: `No reply, so it may have started. ${safe ? `Pressing ${press} again is safe.` : `Check Jobs before pressing ${press} again.`}` });
+      keep({ unsure: true, named, unnamed, said: `No reply, so it may have started. ${safe ? `Pressing ${press} again is safe.` : `Check Jobs before pressing ${press} again.`}` });
       return elsewhere() ? unclear : undefined;
     }
     // Refusing this try says nothing about one whose reply was lost.
     if (attempt.unsure) {
-      keep({ safe: attempt.safe && !older, said: `Your earlier try may have started, so check Jobs first. This one was refused: ${why}.` });
+      keep({ said: `Your earlier try may have started, so check Jobs first. This one was refused: ${why}.` });
       return elsewhere() ? `${unclear} The last try was refused: ${why}.` : undefined;
     }
     if (elsewhere()) return `${inShort(text)} was refused: ${why}.`;

@@ -227,7 +227,7 @@ func followedUp(w *workspace, j Job) (*Job, error) {
 		if !prior.asked() || prior.Request != j.Request {
 			continue
 		}
-		if prior.Origin != j.Origin || prior.Base != j.Base || prior.Bot != j.Bot || prior.Outcome != j.Outcome || prior.Context != j.Context {
+		if prior.Origin != j.Origin || prior.Source != j.Source || prior.Bot != j.Bot || prior.Outcome != j.Outcome || prior.Context != j.Context {
 			return nil, fmt.Errorf("%w: this request already started HOB-%d", errConflict, prior.Number)
 		}
 		return prior, nil

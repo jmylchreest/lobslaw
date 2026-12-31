@@ -41,6 +41,7 @@ type Job struct {
 	Artifact string    `json:"artifact,omitempty"`
 	Base     int       `json:"base,omitempty"`
 	Origin   string    `json:"origin,omitempty"`
+	Source   int       `json:"source,omitempty"` // report version a follow-up was asked on
 
 	// OwnerWritten marks jobs created by the owner's console or a schedule run; a retry copies it. Absent means shared.
 	OwnerWritten bool `json:"owner_written,omitempty"`
