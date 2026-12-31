@@ -13,30 +13,23 @@ beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), "hob-parts-"));
   part("good", "");
   part("bad", "console.error('the reason'); process.exit(3);");
-  // Ignores a polite stop, as do its server and its browser, which leads its own group.
-  part("stubborn", `
-    import { spawn } from "node:child_process";
-    import { writeFileSync } from "node:fs";
-    process.on("SIGTERM", () => {});
-    const hold = ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"];
-    const server = spawn(process.execPath, hold, { stdio: "inherit" }), browser = spawn(process.execPath, hold, { stdio: "ignore", detached: true });
-    writeFileSync(${JSON.stringify(join(folder, "pids"))}, [process.pid, server.pid, browser.pid].join("\\n"));
-    setInterval(() => {}, 1000);
-  `);
-  // Leaves cleanly but forgets its server.
-  part("untidy", `
-    import { spawn } from "node:child_process";
-    import { writeFileSync } from "node:fs";
-    const server = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
-    writeFileSync(${JSON.stringify(join(folder, "pids"))}, String(server.pid));
-    process.exit(0);
-  `);
+  // Each says it has started; all but the helper ignore a polite stop.
+  const note = `require("node:fs").appendFileSync(${JSON.stringify(join(folder, "pids"))}, process.pid + "\\n");`;
+  const hold = `${note} process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);`;
+  const start = (body, options) => `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(body)}], ${JSON.stringify(options)})`;
+  // The browser leads its own group. Its helper leaves a child there and goes.
+  const browser = `${start(`${start(hold, { stdio: "ignore" })}.unref(); process.exit();`, { stdio: "ignore" })};`;
+  const modern = `import { createRequire } from "node:module"; const require = createRequire(import.meta.url);`;
+  part("stubborn", `${modern} ${start(hold, { stdio: "inherit" })}; ${start(browser + hold, { stdio: "ignore", detached: true })}; ${hold}`);
+  // Leaves cleanly, but forgets its server and a browser that has gone.
+  part("untidy", `${modern} ${start(hold, { stdio: "inherit" })}; ${start(`${browser} setTimeout(() => process.exit(), 1000);`, { stdio: "ignore", detached: true })}; setTimeout(() => process.exit(), 1500);`);
 });
 afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
 it("ends a part that will not stop, names it, and still runs the rest", async () => {
   const said = [];
   const { finished } = runParts({ folder, names: ["stubborn", "good", "bad"], atOnce: 1, timeout: 1500, grace: 100, log: line => said.push(line) });
+  await vi.waitFor(() => expect(pids()).toHaveLength(4));
   expect(await finished).toEqual(["stubborn", "bad"]);
   expect(said.join("\n")).toContain("stubborn took longer than 1.5s and was stopped");
   expect(said.join("\n")).toMatch(/passed {2}good/);
@@ -48,14 +41,15 @@ it("ends a part that will not stop, names it, and still runs the rest", async ()
 it("stops in time when interrupted, starting nothing more", async () => {
   const said = [];
   const { stop } = runParts({ folder, names: ["stubborn", "good"], atOnce: 1, grace: 100, log: line => said.push(line) });
-  await vi.waitFor(() => expect(pids()).toHaveLength(3), { timeout: 5000 });
+  await vi.waitFor(() => expect(pids()).toHaveLength(4), { timeout: 4000 });
   expect(await stop()).toEqual(["stubborn"]);
   expect(said.join("\n")).not.toContain("good");
   await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]));
 });
 
 it("does not wait on something a part left running", async () => {
-  const { finished } = runParts({ folder, names: ["untidy"], log: () => {} });
+  const { finished } = runParts({ folder, names: ["untidy"], every: 100, log: () => {} });
+  await vi.waitFor(() => expect(pids()).toHaveLength(2));
   expect(await finished).toEqual([]);
   await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]));
 });
