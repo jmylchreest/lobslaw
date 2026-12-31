@@ -36,6 +36,30 @@ type jobReceipt struct {
 	Expires time.Time `json:"expires"`
 }
 
+// whileKept dates a live follow-up's receipt, since older nodes never write one.
+var whileKept = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
+var errReceiptsFull = errors.New("workspace request history is full; retry after older receipts expire")
+
+// tidyReceipts drops expired receipts and dates those whose job has gone.
+func tidyReceipts(w *workspace, now time.Time) {
+	for request, receipt := range w.JobReceipts {
+		switch {
+		case !now.Before(receipt.Expires):
+			delete(w.JobReceipts, request)
+		case receipt.Expires.Equal(whileKept) && w.Jobs[receipt.JobID] == nil:
+			w.JobReceipts[request] = jobReceipt{JobID: receipt.JobID, Expires: now.Add(jobReceiptTTL)}
+		}
+	}
+}
+
+func keepReceipt(w *workspace, j *Job, expires time.Time) {
+	if w.JobReceipts == nil {
+		w.JobReceipts = make(map[string]jobReceipt)
+	}
+	w.JobReceipts[j.Request] = jobReceipt{JobID: j.ID, Expires: expires}
+}
+
 func validateJob(in JobInput) error {
 	if strings.TrimSpace(in.Title) == "" || len(in.Title) > 180 || strings.TrimSpace(in.Outcome) == "" || len(in.Outcome) > 12000 || in.Bot == "" || len(in.Bot) > 80 || len(in.Team) > 80 || len(in.Context) > 28000 {
 		return errors.New("give the job a title, an outcome and a hob; check the input length")
@@ -112,15 +136,11 @@ func pruneJobs(w *workspace, now time.Time) error {
 		}
 		return strings.Compare(a.ID, b.ID)
 	})
-	for key, receipt := range w.JobReceipts {
-		if !now.Before(receipt.Expires) {
-			delete(w.JobReceipts, key)
-		}
-	}
+	tidyReceipts(w, now)
 	remaining := jobReceiptLimit - len(w.JobReceipts)
 	var evict []*Job
 	for _, prior := range old {
-		if prior.asked() {
+		if _, kept := w.JobReceipts[prior.Request]; prior.asked() && !kept {
 			if remaining == 0 {
 				continue
 			}
@@ -132,14 +152,11 @@ func pruneJobs(w *workspace, now time.Time) error {
 		}
 	}
 	if len(evict) < n {
-		return errors.New("workspace request history is full; retry after older receipts expire")
+		return errReceiptsFull
 	}
 	for _, prior := range evict {
 		if prior.asked() {
-			if w.JobReceipts == nil {
-				w.JobReceipts = make(map[string]jobReceipt)
-			}
-			w.JobReceipts[prior.Request] = jobReceipt{JobID: prior.ID, Expires: now.Add(jobReceiptTTL)}
+			keepReceipt(w, prior, now.Add(jobReceiptTTL))
 		}
 		delete(w.Jobs, prior.ID)
 	}
@@ -205,7 +222,7 @@ func accepted(w *workspace, request string, in JobInput, now time.Time) (*Job, e
 
 // pruned refuses a request whose job has since been cleared away.
 func pruned(w *workspace, request string, now time.Time) error {
-	if receipt, ok := w.JobReceipts[request]; ok && now.Before(receipt.Expires) {
+	if receipt, ok := w.JobReceipts[request]; ok && w.Jobs[receipt.JobID] == nil && now.Before(receipt.Expires) {
 		return fmt.Errorf("%w: request already accepted as job %s; its job history has been pruned", errConflict, receipt.JobID)
 	}
 	return nil

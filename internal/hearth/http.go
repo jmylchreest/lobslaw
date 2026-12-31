@@ -766,6 +766,13 @@ func (s *Service) followUp(ctx context.Context, w *workspace, owner, id string, 
 	if err := queue(w, j); err != nil {
 		return nil, false, err
 	}
+	if j.Request != "" {
+		tidyReceipts(w, j.Created)
+		if len(w.JobReceipts) >= jobReceiptLimit {
+			return nil, false, errReceiptsFull
+		}
+		keepReceipt(w, &j, whileKept)
+	}
 	return w.Jobs[j.ID], false, nil
 }
 
