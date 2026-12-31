@@ -1252,21 +1252,29 @@ describe("a send whose answer is lost", () => {
     unmount();
   });
 
-  it("keeps a message in doubt, and its ID, while another reply runs", async () => {
+  it("finds a message in doubt while another reply is still running", async () => {
     fake();
     const { chat, unmount } = conversation("fern");
     const create = vi.spyOn(api, "createChatTurn").mockRejectedValueOnce(lost()).mockRejectedValueOnce(lost()).mockRejectedValue(new ApiError(409, "a reply is already running"));
     const read = vi.spyOn(api, "chatTurn").mockRejectedValue(new ApiError(404, "turn not found"));
     await chat.send("bracken", "Hello", "Bracken");
-    const [first] = create.mock.calls[0];
-    vi.spyOn(api, "latestChatTurn").mockResolvedValue({ turn: { ...completed, id: "elsewhere", state: "running", order: 3 } });
-    read.mockImplementation(async id => { if (id === first) throw new ApiError(404, "turn not found"); return { ...completed, id, order: 3 }; });
-    const again = chat.send("bracken", "Hello", "Bracken");
+    const first = create.mock.calls[0][0];
+    const elsewhere = { ...completed, id: "elsewhere", message: "Another tab", state: "running" as const, order: 3 };
+    vi.spyOn(api, "latestChatTurn").mockResolvedValue({ turn: elsewhere });
+    let landed = false;
+    read.mockImplementation(async id => {
+      if (id !== first) return elsewhere;
+      if (!landed) throw new ApiError(404, "turn not found");
+      return { ...completed, id, message: "Hello", order: 1 };
+    });
+    void chat.send("bracken", "Hello", "Bracken");
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(create.mock.calls.at(-1)![0]).toBe(first);
+    expect(held()).toMatchObject({ busy: true, turnId: "elsewhere", error: { message: "Couldn't confirm this was sent. Trying again was refused: a reply is already running" } });
+    landed = true;
     await vi.advanceTimersByTimeAsync(3000);
-    await again;
-    expect(held().error?.message).toContain("Couldn't confirm this was sent. Trying again was refused:");
-    await chat.send("bracken", "Hello", "Bracken");
-    expect(new Set(create.mock.calls.map(call => call[0]))).toEqual(new Set([first]));
+    expect(held()).toMatchObject({ busy: true, turnId: "elsewhere", error: null });
+    expect(held().messages.map(m => m.id)).toContain(`message-${first}`);
     unmount();
   });
 
