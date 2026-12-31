@@ -30,7 +30,7 @@ function render(route: string, state: string, extra: Partial<Snapshot> = {}, tas
   snapshot.now = extra.now ?? "";
   harness.index = 0;
   harness.values = [false, approvals, [], snapshot, [{ id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }],
-    [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
+    [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", "", { workspace: true, hobs: true, approvals: true, activity: true }];
   return renderToStaticMarkup(<MemoryRouter initialEntries={[route]}><Hearth pages={pages}/></MemoryRouter>);
 }
 

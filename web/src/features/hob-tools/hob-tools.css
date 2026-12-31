@@ -1,2 +1,7 @@
 .hb-hob-tools { display: grid; min-width: 0; }
-.hb-hob-tools .hb-setting-hint { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.hb-hob-tools .hb-tile-head { flex-wrap: wrap; align-items: center; }
+.hb-hob-tools .hb-tile-head h2 { min-width: 0; }
+.hb .hb-hob-tools ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 0 20px; margin: 0; padding: 0; list-style: none; }
+.hb-hob-tools li { display: grid; align-content: start; gap: 2px; min-width: 0; padding: 10px 0; border-top: 1px solid var(--hb-rule); }
+.hb-hob-tools li span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--hb-muted); font-size: var(--hb-text-small); }
+.hb .hb-hob-tools .hb-hob-tools-note { color: var(--hb-muted); font-size: var(--hb-text-small); }

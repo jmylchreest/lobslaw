@@ -11,7 +11,11 @@ const TAGGED: readonly ActivityKind[] = ["Handoff", "Delivered", "Needs you"];
 const today = (at: number) => new Date(at).toDateString() === new Date().toDateString();
 
 /** What the hobs have been up to lately. */
-export function ActivityCard({ rows, bots }: { rows: readonly ActivityRow[]; bots: Bot[] }) {
+export function ActivityCard({ rows, bots, empty = "Nothing has happened yet today. Handoffs, deliveries and requests show here." }: {
+  rows: readonly ActivityRow[]; bots: Bot[];
+  /** Said instead when it isn't known that nothing happened. */
+  empty?: string;
+}) {
   return <div className="hb-activity">
     <Card title={rows.length && rows.every(row => today(row.at)) ? "Today" : "Activity"}>
       {rows.length ? <ol>
@@ -21,7 +25,7 @@ export function ActivityCard({ rows, bots }: { rows: readonly ActivityRow[]; bot
           <p><strong>{botName(bots, row.bot)}</strong> {row.text}{row.link && <> <Link to={row.link.to}>{row.link.label}</Link></>}{row.tail}</p>
           {TAGGED.includes(row.kind) && <span className="hb-activity-tag">{row.kind}</span>}
         </li>)}
-      </ol> : <EmptyNote>Nothing has happened yet today. Handoffs, deliveries and requests show here.</EmptyNote>}
+      </ol> : <EmptyNote>{empty}</EmptyNote>}
     </Card>
   </div>;
 }

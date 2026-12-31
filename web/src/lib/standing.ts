@@ -23,8 +23,15 @@ export interface StandingFacts {
 
 const STALLED = 45_000;
 
+/** What the reads so far can vouch for. */
+export const known = (read: Reads) => ({
+  needs: !!(read.workspace && read.hobs && read.approvals),
+  running: !!(read.workspace && read.hobs && read.activity === true),
+  checking: keys.some(key => read[key] === undefined),
+});
+
 /** What the reader should know about the rest of the page. */
-function notes(state: Snapshot, read: Reads) {
+export function notes(state: Snapshot, read: Reads) {
   const missing = keys.filter(key => read[key] === false).map(key => SOURCES[key]);
   const checked = Date.parse(state.last);
   return [
@@ -36,15 +43,16 @@ function notes(state: Snapshot, read: Reads) {
 
 /** What needs the reader, what is running, and what can't be said. */
 export function standing({ state, team, bots, lead = "", approvals, activity, sessions, read }: StandingFacts) {
+  const sure = known(read);
   const inbox = inboxSummary(state, team, bots, approvals, sessions as Record<string, { ask?: unknown }>);
   return {
     requests: homeRequests(inbox, approvals, Object.fromEntries(bots.map(bot => [bot.id, sessions[bot.id]?.ask?.reason])), state.demo),
     questions: inbox.prompts.length,
     running: underway(state, team, lead, bots.map(bot => bot.id), activity, approvals),
-    needsKnown: !!(read.workspace && read.hobs && read.approvals),
-    runningKnown: !!(read.workspace && read.hobs && read.activity === true),
+    needsKnown: sure.needs,
+    runningKnown: sure.running,
     hobsKnown: read.hobs !== false,
-    checking: keys.some(key => read[key] === undefined),
+    checking: sure.checking,
     notes: notes(state, read),
   };
 }

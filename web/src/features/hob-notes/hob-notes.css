@@ -1,2 +1,5 @@
 .hb-hob-notes { display: grid; min-width: 0; }
 .hb-hob-notes .hb-tile-head { flex-wrap: wrap; align-items: center; }
+.hb-hob-notes-newer { display: grid; gap: 10px; }
+.hb .hb-hob-notes-newer blockquote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--hb-rule); white-space: pre-wrap; color: var(--hb-ink); }
+.hb-hob-notes-newer div { display: flex; flex-wrap: wrap; gap: 10px; }

@@ -9,6 +9,7 @@ import { emptyDraft, type Attempts, type JobDraft } from "../hearth/newJobDraft"
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
+import { stillHere } from "../lib/hobChanges";
 import { approvalReader } from "../lib/approvalReader";
 import { inTime } from "../lib/inTime";
 import type { Reads } from "../lib/standing";
@@ -237,7 +238,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const error = loadError || contextError;
   const team = groups.find(g => g.id === group) || groups.find(g => g.is_default) || groups[0];
-  const bots = roster.filter(b => !team || b.group_id === team.id);
+  const bots = roster.filter(b => stillHere(b) && (!team || b.group_id === team.id));
   const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
   const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
   // Work started in chat belongs to the lead.

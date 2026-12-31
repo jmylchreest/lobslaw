@@ -193,7 +193,8 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // runner writes it and reads it back, so the bot remembers too —
   // and not showing it made a refresh look like the conversation had
   // been thrown away.
-  useEffect(() => { setSettings(false); setVisitedSettings(false); }, [botId]);
+  const asksSettings = params.has("settings") && !presentation?.demo;
+  useEffect(() => { setSettings(asksSettings); setVisitedSettings(asksSettings); }, [botId, asksSettings]);
   useStoredConversation(botId, history);
 
   // The queue moves without you. Polling keeps the thread honest

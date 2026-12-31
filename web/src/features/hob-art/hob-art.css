@@ -3,3 +3,5 @@
 .hb-hob-art[data-tint="peach"] { background: #fbdccb; }
 .hb-hob-art[data-tint="blue"] { background: #d6e3f0; }
 .hb-hob-art img { display: block; max-width: 85%; max-height: 94%; }
+.hb-hob-art svg { align-self: center; max-width: 85%; height: auto; max-height: 94%; }
+@media (max-width: 660px) { .hb-hob-card .hb-hob-art svg { max-width: 84px; } }
