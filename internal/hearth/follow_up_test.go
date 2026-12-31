@@ -291,28 +291,44 @@ func TestFollowUpIsNotRepeatedAfterAnOlderNodePrunesIt(t *testing.T) {
 }
 
 func TestFollowUpWaitsForRoomToRememberIt(t *testing.T) {
-	s, err := Open(t.TempDir(), Options{Sample: true})
-	if err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	open := func() *Service {
+		t.Helper()
+		s, err := Open(dir, Options{Sample: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
 	}
+	s := open()
 	addReport(t, s)
-	fill := func(expires time.Time) {
+	// As left by an older node that pruned as many follow-ups as fit.
+	date := func(expires time.Time) {
 		t.Helper()
 		if err := s.edit(testOwner, func(w *workspace) error {
 			for i := range jobReceiptLimit {
-				keepReceipt(w, &Job{ID: newID(), Request: fmt.Sprint("old-", i)}, expires)
+				id := fmt.Sprint("old-", i)
+				keepReceipt(w, &Job{ID: id, Request: id}, expires)
 			}
 			return nil
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	date(whileKept)
 	body, jobs := `{`+handoffBody+`,"request":"request-1"}`, len(s.state[testOwner].Jobs)
-	fill(time.Now().Add(time.Hour))
 	if code, got := postHearth(t, s, "artifacts/report", body); code == http.StatusOK || len(s.state[testOwner].Jobs) != jobs {
 		t.Fatalf("follow-up with no room = %d: %s", code, got)
 	}
-	fill(time.Now().Add(-time.Hour))
+	s = open()
+	s.Tick(t.Context())
+	s = open()
+	for id, receipt := range s.state[testOwner].JobReceipts {
+		if left := time.Until(receipt.Expires); left > jobReceiptTTL || left < jobReceiptTTL-time.Minute {
+			t.Fatalf("receipt %s expires in %v, want 30 days", id, left)
+		}
+	}
+	date(time.Now().Add(-time.Minute))
 	_, got := postHearth(t, s, "artifacts/report", body)
 	startedJob(t, got)
 }
