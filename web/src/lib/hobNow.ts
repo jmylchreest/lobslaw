@@ -9,7 +9,7 @@ const ORDER: HobStatus[] = ["Needs you", "Working", "Available", "Off duty"];
 /** What one hob is doing, with the links that go with it. */
 export function hobNow(bot: Bot, desk: Pick<Desk, "state" | "approvals" | "inbox" | "work" | "threads" | "taskRecords" | "read">, sessions: Parameters<typeof hobStatus>[3]) {
   const { state, approvals, inbox, work, threads, taskRecords, read } = desk;
-  const sure = known(read);
+  const sure = known(state, read);
   // A chat question, answered in the hob's conversation.
   const asking = sessions[bot.id]?.ask, question = asking ? (asking as { reason?: string }).reason ?? "" : undefined;
   const jobs = (state.jobs || []).filter(j => j.bot === bot.id);
@@ -28,7 +28,7 @@ export function hobNow(bot: Bot, desk: Pick<Desk, "state" | "approvals" | "inbox
   const handed = threads.filter(t => t.kind === "chat" && t.open && t.live?.steps.some(step => step.item.recipient === bot.id)).sort((x, y) => y.at - x.at)[0];
   const approval = request && taskRecords.find(t => t.id === request.task);
   // "Free" is a claim, made only when every read is in.
-  const unsure = status !== "Available" || (sure.needs && sure.running) ? undefined : sure.checking ? "Checking…" : "Couldn’t check if they’re free";
+  const unsure = status !== "Available" || (sure.needsKnown && sure.runningKnown) ? undefined : sure.checking ? "Checking…" : "Couldn’t check if they’re free";
   return { bot, name: bot.display_name || bot.id, status, question, unsure, blind: !read.workspace, request, approval, ask, review, active, handed, delivery, next, progress, demo: state.demo };
 }
 

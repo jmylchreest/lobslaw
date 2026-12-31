@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type SettingRow, type SettingsView } from "../../api";
 import { moveFocus } from "../../lib/focus";
 import { inTime } from "../../lib/inTime";
-import { applyChange, failure, seen, underway, type Intent, type Written } from "./change";
+import { applyChange, failure, underway, type Intent, type Written } from "./change";
 
 const patience = 2_000;
 
@@ -19,7 +19,6 @@ export function useNodeSettings() {
       const next = await api.settings(inTime());
       if (turn < latest.current) return;
       latest.current = turn;
-      if (!underway()) seen(next.settings);
       setView(next);
       setError("");
     } catch (e) {

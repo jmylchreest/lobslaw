@@ -1,0 +1,36 @@
+.msg { display: flex; gap: 12px; }
+.msg.message-arrival { animation: message-in 240ms var(--ease-out); }
+.msg.me.message-arrival { animation-name: sent-in; }
+.msg.me { justify-content: flex-end; }
+.msg.me .bubble {
+  background: var(--s3); border: 1px solid var(--edge);
+  padding: 10px 15px; border-radius: 14px 14px 4px 14px; max-width: 76%;
+  font-size: 14px; line-height: 1.6; white-space: pre-wrap; box-shadow: var(--lift);
+}
+.msg .from { font-size: 12px; font-weight: 650; color: var(--bot-fg); margin-bottom: 4px; }
+.msg .txt { font-size: 14.5px; line-height: 1.68; white-space: pre-wrap; color: var(--hi); }
+.msg .txt.notice { color: var(--warn); }
+@media (max-width: 860px) {
+  .msg.me .bubble { max-width: 88%; }
+}
+.hb-you { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--hb-stone); color: var(--hb-ink); font: 600 var(--hb-text-body)/1 var(--hb-sans); text-transform: uppercase; }
+@media (max-width: 660px) {
+  .hb-you { width: 28px; height: 28px; font-size: var(--hb-text-small); }
+}
+
+/* Bubbles show speech; names and faces stay for screen readers. */
+.hb-bubbles .msg:not(.hb-request, .hb-posted-message) > :is(.hb-portrait, .hb-you),
+.hb-bubbles .msg:not(.hb-request, .hb-posted-message) .from { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hb-bubbles .msg { position: relative; }
+.hb-bubbles .hb-room .msg:not(.hb-request, .hb-posted-message) .txt {
+  width: fit-content; max-width: min(100%, 320px); margin: 0; padding: 11px 16px; overflow-wrap: anywhere; border: 1px solid transparent;
+  border-radius: var(--hb-radius-lg); background: var(--hb-deep);
+}
+/* Tables and code need the whole width. */
+.hb-bubbles .hb-room .msg:not(.me) .txt:has(table, pre) { width: auto; max-width: 100%; }
+.hb-bubbles .txt :is(table, pre) { display: block; max-width: 100%; overflow-x: auto; overflow-wrap: normal; }
+.hb-bubbles .hb-room .msg.me .grow { display: flex; flex-direction: column; align-items: flex-end; }
+.hb-bubbles .hb-room .msg.me .txt { background: var(--hb-moss); color: var(--hb-card); }
+.hb-bubbles .msg.me .txt :is(a, b, small, span) { color: inherit; }
+@media (forced-colors: active) { .hb-bubbles .hb-room .msg .txt { border: 1px solid CanvasText; } }
+.hb-msg-note { color: var(--hb-faint); font: 400 var(--hb-text-small)/1.4 var(--hb-sans); }

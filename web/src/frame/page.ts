@@ -13,13 +13,11 @@ export interface Page {
     label: string;
     /** Header position. Phones show the first four, then More. */
     tab?: number;
-    /** Name in search, if different. False hides it there. */
-    search?: string | false;
   };
   /** Menu page to keep lit. */
   parent?: string;
   /** Shows the hob list beside the page. */
-  layout?: "chat" | "jobs";
+  layout?: "chat";
   /** Hides the header on phones. */
   detail?: true;
   /** Shows chat beside the page, with this hob or the lead. */

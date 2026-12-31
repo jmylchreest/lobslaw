@@ -50,7 +50,7 @@ await workshop(async ({ browser, origin }) => {
       if (request.method() === "POST" && path === "/v1/chat-turns") turns.push(request.postDataJSON());
       if (request.method() === "POST" && /^\/v1\/hearth\/jobs\/[^/]+$/.test(path)) decided.push(path);
     });
-    await threadPage.goto(origin);
+    await threadPage.goto(origin + "/bots/bracken");
     const job = await threadPage.evaluate(() => fetch("/v1/hearth/jobs", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ request: "thread-sample", title: "Tariff scan", outcome: "Compare the tariffs [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] }) }).then(r => r.ok ? r.json() : undefined));
     assert.ok(job?.id, "could not give Fern a job");
@@ -69,7 +69,7 @@ await workshop(async ({ browser, origin }) => {
     await threadRow.click();
     await threadPage.waitForURL(`${origin}/threads/${job.id}`);
     await expect(threadRow).toHaveAttribute("aria-current", "page");
-    await expect(threadPage.getByRole("navigation", { name: "Sections", exact: true }).getByRole("link", { name: "Chat", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(threadPage.getByRole("navigation", { name: "Sections", exact: true }).getByRole("link", { name: "Jobs", exact: true }), "a job thread left no section lit").toHaveClass(/\bactive\b/);
     const main = threadPage.getByRole("main");
     await main.getByRole("heading", { name: "Tariff scan", level: 1, exact: true }).waitFor();
     const number = await threadRow.locator(".hb-thread-number").textContent();
@@ -130,13 +130,13 @@ await workshop(async ({ browser, origin }) => {
     assert.deepEqual(decided, [], "the job thread decided a request");
     // All jobs lists this job among the open ones.
     await threadPage.getByRole("group", { name: "Job threads", exact: true }).getByRole("link", { name: "All jobs", exact: true }).click();
-    await threadPage.getByRole("heading", { name: "All jobs", level: 1, exact: true }).waitFor();
-    await expect(main.getByRole("region", { name: "Open", exact: true }).locator(`a[href="/threads/${job.id}"]`)).toBeVisible();
+    await threadPage.getByRole("heading", { name: "Jobs", level: 1, exact: true }).waitFor();
+    await expect(main.getByRole("region", { name: /^Waiting for you/ }).locator(`a[href$="/${job.id}"]`)).toBeVisible();
     await threadContext.close();
     // On a touch screen wide enough for the channel list, each job thread row takes a 44px tap.
     const tabletContext = await browser.newContext({ viewport: { width: 900, height: 900 }, hasTouch: true, isMobile: true, serviceWorkers: "block", timezoneId: "UTC" });
     const tablet = await tabletContext.newPage();
-    await tablet.goto(origin);
+    await tablet.goto(origin + "/bots/bracken");
     assert.ok(await tablet.evaluate(() => matchMedia("(pointer: coarse)").matches), "the tablet did not report a coarse pointer");
     const tabletRows = tablet.getByRole("group", { name: "Job threads", exact: true });
     await tabletRows.locator(`a[href="/threads/${job.id}"]`).waitFor();
@@ -168,14 +168,14 @@ await workshop(async ({ browser, origin }) => {
       for (const item of body.items ?? []) if (item.origin_turn_id === exampleTurn && item.status === "done") { item.status = "claimed"; delete item.completed_at; }
       await route.fulfill({ response, json: body });
     });
-    await workPage.goto(origin);
+    await workPage.goto(origin + "/bots/bracken");
     await workPage.getByRole("textbox", { name: "Message", exact: true }).fill(await workPage.evaluate(() => fetch("/v1/hearth").then(response => response.json()).then(snapshot => snapshot.chatExample)));
     await workPage.getByRole("main").getByRole("button", { name: "Send", exact: true }).click();
     await expect.poll(() => exampleTurn, { message: "the example was not sent" }).toBeTruthy();
     // The thread is reached through All jobs, without reloading the chat.
     await workPage.getByRole("group", { name: "Job threads", exact: true }).getByRole("link", { name: "All jobs", exact: true }).click();
-    await workPage.getByRole("heading", { name: "All jobs", level: 1, exact: true }).waitFor();
-    const workRow = workPage.getByRole("main").getByRole("region", { name: "Open", exact: true }).locator(`a[href="/threads/${exampleTurn}"]`);
+    await workPage.getByRole("heading", { name: "Jobs", level: 1, exact: true }).waitFor();
+    const workRow = workPage.getByRole("main").getByRole("region", { name: /^Running/ }).locator(`a[href$="/${exampleTurn}"]`);
     await workRow.waitFor({ timeout: 30_000 });
     // Work started in chat isn't a Hearth job, so it has no number: the row and header carry the title alone.
     await expect(workRow.locator(".hb-thread-number")).toHaveCount(0);

@@ -1,8 +1,0 @@
-.hb-report-lead .md > :last-child { margin-bottom: 0; }
-.hb-findings { display: grid; gap: 18px; }
-.hb-finding-list { display: grid; gap: 18px; margin: 0; padding: 0; list-style: none; }
-.hb-finding { display: flex; align-items: flex-start; gap: 14px; }
-.hb-finding > div { min-width: 0; }
-.hb-finding-number { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--hb-moss-light); color: var(--hb-moss-deep); font: 500 13px/1 var(--hb-mono); }
-.hb .hb-finding h3 { margin: 4px 0 4px; color: var(--hb-ink); font: 600 var(--hb-text-lead)/1.4 var(--hb-sans); }
-.hb-finding .md > :last-child { margin-bottom: 0; }

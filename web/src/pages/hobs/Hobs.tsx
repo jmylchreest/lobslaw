@@ -6,14 +6,14 @@ import { teamActivity, teamSummary } from "../../hearth/presentation";
 import { usePhoneLayout } from "../../hearth/WorkspaceHeader";
 import { byStatus, hobNow, hobsTitle } from "../../lib/hobNow";
 import { useKeepingUp } from "../../lib/keepingUp";
-import { known, notes } from "../../lib/standing";
+import { known } from "../../lib/standing";
 import { ScenePage } from "../../templates/scene-page";
 import { ButtonLink } from "../../ui/button-link";
 
 export function Hobs() {
   const desk = useDesk();
   const { bots, state, user, work, inbox, read } = desk;
-  const sure = known(read);
+  const sure = known(state, read);
   useKeepingUp(() => void desk.reloadTeam());
   const { sessions } = useChatSessions();
   const phone = usePhoneLayout();
@@ -25,9 +25,9 @@ export function Hobs() {
   const busy = people.filter(p => p.status === "Needs you" || p.status === "Working");
   const intro = !phone && busy.length ? teamSummary(busy) : undefined;
 
-  return <ScenePage title={title} intro={intro} note={notes(state, read).join(" ") || undefined} high
+  return <ScenePage title={title} intro={intro} note={sure.notes.join(" ") || undefined} high
     actions={!state.demo && <ButtonLink to="/bots/new" icon="plus" iconOnly={phone}>Add a hob</ButtonLink>}>
     <HobCards>{people.map(now => <HobCard key={now.bot.id} now={now} />)}</HobCards>
-    <ActivityCard rows={rows} bots={bots} empty={sure.needs && sure.running ? undefined : sure.checking ? "Checking…" : "Couldn’t check what has happened."} />
+    <ActivityCard rows={rows} bots={bots} empty={sure.needsKnown && sure.runningKnown ? undefined : sure.checking ? "Checking…" : "Couldn’t check what has happened."} />
   </ScenePage>;
 }

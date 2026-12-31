@@ -119,6 +119,17 @@ export function scheduleSentence({ who, title, form, formats }: { who?: string; 
     { text: "." },
   ];
 }
+/** The same for a job that starts at once. */
+export function nowSentence({ who, title, formats }: { who?: string; title: string; formats: readonly string[] }): SentencePart[] {
+  return [
+    ...(who ? [{ text: who, strong: true }] : [{ text: "The best-suited hob" }]),
+    { text: title ? ` starts “${title}” ` : " starts this job " },
+    { text: "now", strong: true },
+    { text: " and leaves " },
+    { text: deliveryPhrase(formats), strong: true },
+    { text: "." },
+  ];
+}
 export const sentenceText = (parts: readonly SentencePart[]) => parts.map(part => part.text).join("");
 
 // The server takes a one-digit hour, such as 9:00.
@@ -247,4 +258,12 @@ export function cadenceShort(routine: Pick<Routine, "cadence" | "days">) {
     case "custom": return weekdays.filter(w => routine.days?.includes(w.day)).map(w => w.short).join(", ");
     default: return "Every day";
   }
+}
+
+/** Rows as they were just pressed, until the server answers. */
+export function asPressed<T extends { id: string; paused: boolean }>(section: string, rows: readonly T[], sending: ReadonlyMap<string, string>): T[] {
+  return rows.map(row => {
+    const action = sending.get(`${section}/${row.id}`);
+    return action === "pause" || action === "resume" ? { ...row, paused: action === "pause" } : row;
+  });
 }

@@ -1,19 +1,22 @@
-import { createContext, use, useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { useChatAsks } from "../components/ChatSessions";
 import { TASK_DECIDED } from "../hearth/ApprovalDrawer";
 import { jobThreads, type JobThread } from "../hearth/jobThreads";
 import { liveJobsForRoom } from "../hearth/liveJobs";
 import { hearthApi, inQuietHours, type Snapshot } from "../hearth/model";
-import { emptyDraft, type Attempts, type JobDraft } from "../hearth/newJobDraft";
+import { emptyDraft, type Attempts, type FormDraft, type JobDraft } from "../hearth/newJobDraft";
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
+import type { Lost } from "../hearth/sent";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
 import { keepChanging, stillHere } from "../lib/hobChanges";
 import { approvalReader } from "../lib/approvalReader";
-import { inTime } from "../lib/inTime";
+import { inTime, whyNot } from "../lib/inTime";
 import type { Reads } from "../lib/standing";
 import { takingTurns } from "../lib/takingTurns";
+import type { PrefPatch } from "../hearth/prefQueue";
 import { usePrefSaving } from "./usePrefSaving";
 
 const ACTIVITY_LIMIT = 200;
@@ -22,11 +25,34 @@ const TASK_LIFE = 24 * 60 * 60_000;
 const reachesBack = (items: readonly InboxItem[]) =>
   items.length < ACTIVITY_LIMIT || items.some(item => Date.parse(item.created_at ?? "") < Date.now() - TASK_LIFE);
 
+/** What outlives the New job page. */
+export interface JobForm {
+  /** Held in a ref, so typing redraws nothing else. */
+  memory: {
+    draft: FormDraft; attempts: Attempts;
+    /** What a button brought, until New job reads it. Never kept in history. */
+    handover?: Partial<JobDraft>;
+    /** Schedules whose reply was lost. */
+    lost: Lost;
+  };
+  sending: boolean;
+  setSending: (sending: boolean) => void;
+  /** Goes up when the draft is cleared, to redraw the page. */
+  round: number;
+  /** Clears the draft, unless it has changed since these words were sent. */
+  clear: (text: string) => void;
+}
+
 export interface Desk {
   state: Snapshot;
   user: string;
   team?: Group;
   bots: Bot[];
+  /** Every hob, in any workshop. */
+  roster: Bot[];
+  jobStops: Set<string>;
+  groups: Group[];
+  setGroup: (id: string) => void;
   coordinator?: Bot;
   inbox: InboxSummary;
   approvals: TaskApproval[];
@@ -43,10 +69,9 @@ export interface Desk {
   mutate: <T = unknown>(path: string, value: unknown) => Promise<T>;
   setMessage: (value: string) => void;
   newJob: (job?: Partial<JobDraft>) => void;
+  jobForm: JobForm;
   debug: boolean;
   setDebug: (value: boolean) => void;
-  dock: boolean;
-  setDock: Dispatch<SetStateAction<boolean>>;
   /** Where a chat puts its buttons on phones. */
   topActions: HTMLDivElement | null;
   prefSaving: ReturnType<typeof usePrefSaving>;
@@ -62,10 +87,6 @@ export interface FrameDesk extends Omit<Desk, "state"> {
   setGroup: (id: string) => void;
   userName: string;
   setTopActions: (slot: HTMLDivElement | null) => void;
-  jobDraft?: JobDraft;
-  jobAttempts: Attempts;
-  keepJob: (draft: JobDraft) => void;
-  closeJob: () => void;
 }
 
 const Context = createContext<FrameDesk | null>(null);
@@ -93,14 +114,26 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [contextError, setContextError] = useState("");
   // A failed hob list is asked for again with each poll.
   const hobsFailed = useRef(false);
-  const [dock, setDock] = useState(false);
   const seen = useRef<Set<string> | null>(null);
-  const [jobDraft, setJobDraft] = useState<JobDraft>();
-  // Keeps what was typed when New job closes.
-  const keptJob = useRef(emptyDraft);
-  // Stops a job starting twice if its reply is lost.
-  const [jobAttempts] = useState<Attempts>(() => new Map());
-  const newJob = useCallback((job?: Partial<JobDraft>) => setJobDraft(keptJob.current = { ...(keptJob.current.text.trim() ? keptJob.current : emptyDraft), ...job }), []);
+  // Jobs asked to stop, which the server still shows as working.
+  const jobStops = useRef(new Set<string>()).current;
+  // Attempts stop a job starting twice if its reply is lost.
+  const [memory] = useState<JobForm["memory"]>(() => ({ draft: emptyDraft, attempts: new Map(), lost: new Map() }));
+  const [sending, setSending] = useState(false);
+  const [round, setRound] = useState(0);
+  const navigate = useNavigate();
+  const newJob = useCallback((job: Partial<JobDraft> = {}) => {
+    memory.handover = job;
+    navigate("/jobs/new");
+  }, [memory, navigate]);
+  const jobForm: JobForm = {
+    memory, sending, setSending, round,
+    clear: text => {
+      if (memory.draft.text !== text) return;
+      memory.draft = emptyDraft;
+      setRound(r => r + 1);
+    },
+  };
 
   function setDebug(value: boolean) {
     localStorage.setItem("hob-chat-debug", String(value));
@@ -127,14 +160,14 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       seen.current = ids;
     } catch (e) {
       if (turn < shown.current) return;
-      setLoadError((e as Error).message);
+      setLoadError(whyNot(e));
       mark("workspace", false);
     }
   }, [mark]);
 
-  const acceptPrefs = useCallback((prefs: Snapshot["prefs"]) => {
+  const acceptPrefs = useCallback((patch: PrefPatch) => {
     shown.current = ++asked.current;
-    setState(now => now && { ...now, prefs });
+    setState(now => now && { ...now, prefs: { ...now.prefs, ...patch } });
   }, []);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
@@ -146,7 +179,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     const turn = ++listAsked.current;
     const epoch = rosterEpoch.current;
     try {
-      const [bots, teams, session] = await Promise.all([api.listBots(), api.listGroups(), api.session()]);
+      const [bots, teams, session] = await Promise.all([api.listBots(inTime()), api.listGroups(inTime()), api.session(inTime())]);
       if (epoch === rosterEpoch.current && turn > listShown.current) {
         listShown.current = turn;
         setRoster(old => keepChanging(bots, old));
@@ -158,7 +191,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       setContextError("");
       mark("hobs", true);
     } catch (e) {
-      setContextError((e as Error).message);
+      setContextError(whyNot(e));
       hobsFailed.current = true;
       mark("hobs", false);
     }
@@ -257,17 +290,16 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
   const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
   // Work started in chat belongs to the lead.
-  const leadWork = coordinator ? liveJobsForRoom(coordinator.id, bots.map(b => b.id), [], work, approvals).jobs : [];
+  const leadWork = coordinator ? liveJobsForRoom(coordinator.id, bots.map(b => b.id), [], work, approvals, new Set(roster.map(b => b.id))).jobs : [];
   const threads = jobThreads({ jobs: state?.jobs || [], live: leadWork, lead: coordinator?.id, deliveries: state?.deliveries || [] })
     .filter(thread => thread.kind === "chat" || !team || thread.job?.team === team.id);
   const [topActions, setTopActions] = useState<HTMLDivElement | null>(null);
 
   const desk = {
-    state, user, team, bots, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
-    reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob,
-    debug, setDebug, dock, setDock, topActions, setTopActions, prefSaving,
+    state, user, team, bots, roster, jobStops, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
+    reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob, jobForm,
+    debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
-    jobDraft, jobAttempts, keepJob: (draft: JobDraft) => { keptJob.current = draft; }, closeJob: () => setJobDraft(undefined),
   };
   return <Context value={desk}>{children}</Context>;
 }

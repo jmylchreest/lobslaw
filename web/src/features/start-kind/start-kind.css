@@ -1,0 +1,7 @@
+.hb-start-kind { display: flex; flex-wrap: wrap; gap: 10px; }
+.hb .hb-start-kind > * { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: var(--hb-radius-pill); background: var(--hb-tonal); color: var(--hb-ink); font: 600 var(--hb-text-control)/1.3 var(--hb-sans); text-decoration: none; }
+.hb .hb-start-kind a:hover { background: var(--hb-tonal-hover); }
+.hb .hb-start-kind [aria-current] { background: var(--hb-button); color: var(--primary-ink); }
+/* On the sky the other choice needs a solid card. */
+.hb .hb-scene-page .hb-start-kind a { background: var(--hb-card); }
+@media (forced-colors: active) { .hb .hb-start-kind [aria-current] { outline: 2px solid Highlight; outline-offset: -2px; } }

@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { request } from "../../api";
-import { pollSerially, Switch } from "../../components/ui";
+import { useMemo, useRef, useState } from "react";
+import { Switch } from "../../components/ui";
 import { CheckHistory, RunHistory } from "../../features/run-history";
 import { WeekColumns, WeekList, type WeekColumn } from "../../features/week-ahead";
 import { useDesk } from "../../frame/DeskProvider";
 import { HobPortrait } from "../../hearth/HobPortrait";
-import { date, type Monitor, type RoutineHistory } from "../../hearth/model";
+import { date, type Monitor } from "../../hearth/model";
 import { botName } from "../../hearth/presentation";
-import { cadenceShort, clockTime, isFinished, nextRunOnly, routineFrequency, scheduleSuggestions, scheduleZone, weekAhead } from "../../hearth/schedule";
+import { asPressed, cadenceShort, clockTime, isFinished, nextRunOnly, routineFrequency, scheduleSuggestions, scheduleZone, weekAhead } from "../../hearth/schedule";
 import { receiptCadence } from "../../hearth/scheduleReceiptTime";
 import { browserTimeZone } from "../../hearth/timezone";
 import { usePhoneLayout } from "../../hearth/WorkspaceHeader";
+import { useRoutineHistories } from "../../hearth/useRoutineHistories";
 import { PanelPage } from "../../templates/panel-page";
 import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";
@@ -21,39 +21,39 @@ import { Notice } from "../../ui/notice";
 import { Row, RowActions, RowList } from "../../ui/row-list";
 import { Section } from "../../ui/section";
 
-const routineHistoryPollMs = 30_000;
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
+const nothingDue = { read: "No upcoming runs", loading: "Checking for upcoming runs…", failed: "No upcoming runs could be read" };
+const dueLater = { read: "Nothing in the next seven days. Next run", loading: "Checking for upcoming runs… Next known run", failed: "Next known run" };
 
 export function Schedules() {
   const { state, team, bots, mutate, setMessage } = useDesk();
   const phone = usePhoneLayout();
   const zone = scheduleZone(state.prefs.timezone);
-  const [histories, setHistories] = useState<RoutineHistory[]>([]);
-  const [history, setHistory] = useState<"loading" | "read" | "failed">("loading");
-  // History changes at most once a run, so poll slowly.
-  useEffect(() => {
-    const controller = new AbortController();
-    const stop = pollSerially(async () => {
-      try {
-        setHistories(await request<RoutineHistory[]>("/v1/hearth/routine-history", { signal: controller.signal }));
-        setHistory("read");
-      } catch {
-        if (!controller.signal.aborted) {
-          setHistories([]);
-          setHistory("failed");
-        }
-      }
-    }, routineHistoryPollMs);
-    return () => {
-      stop();
-      controller.abort();
-    };
-  }, []);
+  const { histories, history } = useRoutineHistories();
+
+  // One write at a time for each row; other rows carry on.
+  const sending = useRef(new Map<string, string>());
+  const [busy, setBusy] = useState<ReadonlyMap<string, string>>(new Map());
+  async function send(key: string, action: string, path: string, body: unknown, done: string) {
+    if (sending.current.has(key)) return;
+    sending.current.set(key, action);
+    setBusy(new Map(sending.current));
+    try {
+      await mutate(path, body);
+      setMessage(done);
+    } catch (error) {
+      setMessage((error as Error).message);
+    } finally {
+      sending.current.delete(key);
+      setBusy(new Map(sending.current));
+    }
+  }
 
   // The server lists these in no fixed order.
-  const schedules = (state.schedules || []).filter(a => !team || a.team === team.id)
+  const schedules = asPressed("schedules", state.schedules || [], busy).filter(a => !team || a.team === team.id)
     .sort((a, b) => clockTime(a.time).localeCompare(clockTime(b.time)) || a.title.localeCompare(b.title));
-  const monitors = (state.monitors || []).filter(a => !team || a.team === team.id).sort((a, b) => a.name.localeCompare(b.name));
+  const monitors = asPressed("monitors", state.monitors || [], busy).filter(a => !team || a.team === team.id).sort((a, b) => a.name.localeCompare(b.name));
   const botRoutines = histories.filter(row => row.source === "bot" && (!team || !row.team || row.team === team.id)).sort((a, b) => a.title.localeCompare(b.title));
   const hearthHistories = new Map(histories.filter(row => row.source === "hearth").map(row => [row.id, row]));
   // Runs can outlive their jobs, so link only kept ones.
@@ -86,42 +86,26 @@ export function Schedules() {
     schedules.some(a => !a.paused && !isFinished(a) && nextRunOnly(a)) && "schedules in zones this browser can’t read",
   ].filter(Boolean).join(" and ");
   const weekNote = [
+    history === "failed" && "Bot routines could not be read, so some runs may be missing.",
     nextOnly && `${capital(nextOnly)} show their next run only.`,
     zone !== browserTimeZone() && `Times are in ${zone}.`,
   ].filter(Boolean).join(" ");
   const nextCheck = monitors.filter(m => !m.paused).map(m => m.next).sort()[0];
   const quiet = !!state.prefs.quietStart && !!state.prefs.quietEnd && state.prefs.quietStart !== state.prefs.quietEnd;
 
-  // One write at a time for each row; other rows carry on.
-  const sending = useRef(new Set<string>());
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  async function send(key: string, path: string, body: unknown, done: string) {
-    if (sending.current.has(key)) return;
-    sending.current.add(key);
-    setBusy(new Set(sending.current));
-    try {
-      await mutate(path, body);
-      setMessage(done);
-    } catch (error) {
-      setMessage((error as Error).message);
-    } finally {
-      sending.current.delete(key);
-      setBusy(new Set(sending.current));
-    }
-  }
   const acts = (section: string, id: string, action: string) =>
-    send(`${section}/${id}`, `${section}/${encodeURIComponent(id)}`, { action }, action === "run" ? "Run queued" : action === "check" ? "Check complete" : "Saved");
+    send(`${section}/${id}`, action, `${section}/${encodeURIComponent(id)}`, { action }, action === "run" ? "Run queued" : action === "check" ? "Check complete" : "Saved");
 
   const pauseButton = useRef<HTMLButtonElement>(null);
   const resumeButton = useRef<HTMLButtonElement>(null);
-  const setChecksPaused = (value: boolean) => send("heartbeat", "heartbeat", { paused: value }, "Saved");
+  const setChecksPaused = (value: boolean) => send("heartbeat", "pause", "heartbeat", { paused: value }, "Saved");
   const every = (minutes: number) => minutes === 1 ? "every minute" : `every ${minutes} minutes`;
   function remove(monitor: Monitor) {
     if (window.confirm("Remove this watch and its stored credential?")) void acts("monitors", monitor.id, "delete");
   }
 
   const watch = <ButtonLink to="/schedules/monitor">Watch something</ButtonLink>;
-  const add = <ButtonLink to="/schedules/new" icon="plus" iconOnly={phone} tone="primary">New schedule</ButtonLink>;
+  const add = <ButtonLink to="/jobs/new?cadence=daily" icon="plus" iconOnly={phone} tone="primary">New schedule</ButtonLink>;
   return <PanelPage title={phone ? "Schedules" : "The week ahead"}
     actions={phone ? add : <RowActions>{watch}{add}</RowActions>}
     banner={paused && <KeepFocus fallback={pauseButton}>
@@ -131,7 +115,7 @@ export function Schedules() {
     </KeepFocus>}
     note="Pausing a schedule stops future runs. A job already running keeps going until you stop it. Jobs and watches carry on through quiet hours.">
     {!!entries.size && (phone ? <WeekList days={days} partial={!!nextOnly || history !== "read"} /> : <WeekColumns days={days} />)}
-    {days.every(day => !day.entries.length) && <p>{!nextRun ? "No upcoming runs" : due(nextRun) ? "A run is due now." : `Nothing in the next seven days. Next run · ${date(nextRun, zone)}`}</p>}
+    {days.every(day => !day.entries.length) && <p>{!nextRun ? nothingDue[history] : due(nextRun) ? "A run is due now." : `${dueLater[history]} · ${date(nextRun, zone)}`}</p>}
     {weekNote && <p>{weekNote}</p>}
     <Columns>
       <Section title={schedules.length ? "On repeat" : "Start with an example"}>
@@ -155,7 +139,7 @@ export function Schedules() {
           })}
         </RowList> : <RowList>
           {scheduleSuggestions.map(s => <Row key={s.title} title={s.title} detail={s.outcome}
-            end={<ButtonLink to={`/schedules/new?example=${encodeURIComponent(s.title)}`} label={`Use ${s.title}`}>Use this</ButtonLink>} />)}
+            end={<ButtonLink to={`/jobs/new?example=${encodeURIComponent(s.title)}`} label={`Use ${s.title}`}>Use this</ButtonLink>} />)}
         </RowList>}</KeepFocus>
         {history === "failed" && <p role="status">Routine history is unavailable. Try again shortly.</p>}
         <KeepFocus>{!!botRoutines.length && <Section title="Bot routines">
@@ -206,8 +190,8 @@ export function Schedules() {
         {state.demo && <Section title="Test source">
           <p>Change the sample status, then use Check now on a watch.</p>
           <RowActions>
-            <Button busy={busy.has("sample")} onClick={() => send("sample", "sample", { value: "failure" }, "Sample source now reports failure.")}>Simulate a failure</Button>
-            <Button busy={busy.has("sample")} onClick={() => send("sample", "sample", { value: "healthy" }, "Sample source is healthy.")}>Reset sample state</Button>
+            <Button busy={busy.has("sample")} onClick={() => send("sample", "set", "sample", { value: "failure" }, "Sample source now reports failure.")}>Simulate a failure</Button>
+            <Button busy={busy.has("sample")} onClick={() => send("sample", "set", "sample", { value: "healthy" }, "Sample source is healthy.")}>Reset sample state</Button>
           </RowActions>
         </Section>}
       </Section>

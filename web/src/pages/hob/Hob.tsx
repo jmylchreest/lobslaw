@@ -14,7 +14,7 @@ import { usePhoneLayout } from "../../hearth/WorkspaceHeader";
 import { changeHob, noteKey, removeHob, saveNote, useFreshHob, useWriting } from "../../lib/hobChanges";
 import { hobNow } from "../../lib/hobNow";
 import { useKeepingUp } from "../../lib/keepingUp";
-import { notes } from "../../lib/standing";
+import { known } from "../../lib/standing";
 import { ScenePage } from "../../templates/scene-page";
 import { ButtonLink } from "../../ui/button-link";
 import { Toolbar } from "../../ui/toolbar";
@@ -44,7 +44,7 @@ export function Hob() {
     post: text => hearthApi.post("notes", { bot: bot.id, team: team?.id || "", text }), reload, setMessage,
   });
 
-  return <ScenePage title={name} intro={hobRole(bot)} note={notes(state, read).join(" ") || undefined}
+  return <ScenePage title={name} intro={hobRole(bot)} note={known(state, read).notes.join(" ") || undefined}
     actions={<Toolbar>{phone && allHobs}<ButtonLink to={`/schedules/monitor?bot=${encodeURIComponent(bot.id)}`}>Add a monitor</ButtonLink></Toolbar>}>
     <HobProfile key={bot.id}
       about={<AboutHob now={now} busy={busy} talk={phone} onGive={() => newJob({ bot: bot.id })}

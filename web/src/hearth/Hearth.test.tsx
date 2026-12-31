@@ -31,8 +31,8 @@ function workspace(path: string) {
   return html.match(/<nav class="hb-tabs" aria-label="Sections">(.*?)<\/nav>/s)![1];
 }
 
-it("puts Home, Board, Schedules, Files and Hobs in the header tabs, in that order", () => {
-  expect([...workspace("/hobs").matchAll(/<a [^>]*href="([^"]+)"/g)].map(match => match[1])).toEqual(["/", "/board", "/schedules", "/artifacts", "/hobs"]);
+it("puts Home, Jobs, Schedules, Files and Hobs in the header tabs, in that order", () => {
+  expect([...workspace("/hobs").matchAll(/<a [^>]*href="([^"]+)"/g)].map(match => match[1])).toEqual(["/", "/jobs", "/schedules", "/artifacts", "/hobs"]);
   const link = workspace("/hobs").match(/<a [^>]*href="\/hobs"[^>]*>.*?<\/a>/s)![0];
   expect(link).toContain("<span>Hobs</span>");
   expect(link).toContain('aria-current="page"');
@@ -44,7 +44,7 @@ it.each(["/approvals", "/approvals/request"])("highlights Home on %s without cal
   expect(home).not.toContain("aria-current");
 });
 
-it.each(["/", "/bots/fern", "/inbox/delivery", "/hobs/fern", "/artifacts/report", "/schedules/new"])("highlights only its own section at %s", path => {
+it.each(["/", "/bots/fern", "/inbox/delivery", "/hobs/fern", "/artifacts/report", "/schedules/monitor", "/jobs/new"])("highlights only its own section at %s", path => {
   const section = path === "/" || path.startsWith("/bots") ? "/" : path.startsWith("/inbox") ? "/artifacts" : "/" + path.split("/")[1];
   const links = workspace(path).match(/<a [^>]*class="active"[^>]*>/g)!;
   expect(links).toHaveLength(1);

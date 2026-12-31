@@ -44,9 +44,7 @@ export type WorkspaceState =
 const help: CommandOption = { kind: "link", key: "go-help", label: "Help", icon: "question", href: HEARTH_GUIDE };
 
 const goTo = (pages: readonly Page[]): CommandOption[] => [
-  ...menuPages(pages).flatMap(({ path, menu: { icon, label, search } }): CommandOption[] => search === false ? [] : [
-    { kind: "go", key: `page:${path}`, label: search ?? label, icon, to: path },
-  ]),
+  ...menuPages(pages).map(({ path, menu: { icon, label } }): CommandOption => ({ kind: "go", key: `page:${path}`, label, icon, to: path })),
   help,
 ];
 

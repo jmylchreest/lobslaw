@@ -1,4 +1,4 @@
-// The main chat: a first visit, the composer, replies and saved schedule receipts.
+// The lead's chat: a first visit, the composer, replies and saved schedule receipts.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { workshop } from "./workshop.mjs";
@@ -20,7 +20,7 @@ async function assertReplyToastClear(page, send) {
 }
 
 await workshop(async ({ browser, origin }) => {
-  // A first visit leads with something to try: the example sits under the greeting, and Fern's request does not outrank it.
+  // A first visit leads with something to try: beside Home the example sits under the greeting, and Fern's request does not outrank it.
   {
     const firstContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
     const firstPage = await firstContext.newPage();
@@ -35,7 +35,7 @@ await workshop(async ({ browser, origin }) => {
     assert.equal(await firstPage.getByRole("button", { name: "Try an example", exact: true }).count(), 0, "a starter could replace the typed draft");
     await firstMessage.fill("");
     await expect(opening.getByRole("button", { name: "Try an example", exact: true })).toBeVisible();
-    const approve = firstPage.getByRole("complementary", { name: "Today", exact: true }).getByRole("button", { name: "Approve once", exact: true });
+    const approve = firstPage.getByRole("main").getByRole("button", { name: "Approve once", exact: true });
     await expect(approve).toBeVisible();
     await expect(approve).not.toHaveClass(/\bprimary\b/);
     await firstContext.close();
@@ -43,7 +43,7 @@ await workshop(async ({ browser, origin }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const message = page.getByRole("textbox", {name:"Message"});
-  await page.goto(origin);
+  await page.goto(origin + "/bots/bracken");
   assert.ok(await button("Send").isDisabled());
   // The composer's shortcuts open the schedule builder rather than writing a command chat would not understand.
   const newSchedule = button("New schedule");
@@ -101,7 +101,7 @@ await workshop(async ({ browser, origin }) => {
     const turns = [];
     warmPage.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/v1/chat-turns") turns.push(request.url()); });
     const settled = () => warmPage.evaluate(() => fetch("/v1/session").then(response => response.ok));
-    await warmPage.goto(origin);
+    await warmPage.goto(origin + "/bots/bracken");
     await warmPage.getByRole("heading", { name: "Bracken", exact: true }).waitFor();
     // The /schedule chip opens the schedule builder and sends nothing, even with a draft written.
     await warmPage.getByText("Enter to send", { exact: true }).waitFor();
@@ -114,7 +114,7 @@ await workshop(async ({ browser, origin }) => {
     assert.ok(await settled());
     assert.deepEqual(turns, [], "the /schedule chip sent the draft");
     // The /job chip opens New job, sends nothing and leaves the draft as it was.
-    await warmPage.goto(origin);
+    await warmPage.goto(origin + "/bots/bracken");
     await composer.fill("check this week's prices");
     await warmPage.getByRole("button", { name: "New job", exact: true }).click();
     const chipJob = warmPage.getByRole("dialog", { name: "New job", exact: true });
@@ -145,7 +145,7 @@ await workshop(async ({ browser, origin }) => {
     await warmPage.keyboard.press("Escape");
     await chipJob.waitFor({ state: "detached" });
     assert.deepEqual(turns, [], "the /job command was sent as chat");
-    await warmPage.goto(origin);
+    await warmPage.goto(origin + "/bots/bracken");
     await composer.waitFor();
     // Messages are flat: no bubble, the sender's name and a tabular time above the text, for the reader and for the hob.
     await composer.fill("hello");
@@ -198,7 +198,7 @@ await workshop(async ({ browser, origin }) => {
     receipts[1].status = "paused";
     return route.fulfill({ status: 204 });
   });
-  await receiptPage.goto(origin);
+  await receiptPage.goto(origin + "/bots/bracken");
   const once = receiptPage.getByRole("article", { name: "One-time reminder receipt", exact: true });
   const routine = receiptPage.getByRole("article", { name: "Recurring routine receipt", exact: true });
   async function assertReceiptOrder() {

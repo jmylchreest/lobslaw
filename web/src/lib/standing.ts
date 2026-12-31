@@ -1,6 +1,7 @@
 import type { Bot, InboxItem, TaskApproval } from "../api";
-import type { Snapshot } from "../hearth/model";
+import { date, type Snapshot } from "../hearth/model";
 import { inboxSummary } from "../hearth/presentation";
+import { scheduleZone } from "../hearth/schedule";
 import { homeRequests } from "./homeRequests";
 import { underway } from "./today";
 
@@ -21,38 +22,36 @@ export interface StandingFacts {
   read: Reads;
 }
 
-const STALLED = 45_000;
-
-/** What the reads so far can vouch for. */
-export const known = (read: Reads) => ({
-  needs: !!(read.workspace && read.hobs && read.approvals),
-  running: !!(read.workspace && read.hobs && read.activity === true),
-  checking: keys.some(key => read[key] === undefined),
-});
+// A round of checks with sites that never answer can take over a minute.
+const STALLED = 3 * 60_000;
 
 /** What the reader should know about the rest of the page. */
-export function notes(state: Snapshot, read: Reads) {
+function notes(state: Snapshot, read: Reads) {
   const missing = keys.filter(key => read[key] === false).map(key => SOURCES[key]);
   const checked = Date.parse(state.last);
   return [
     missing.length && `Some records did not load: ${missing.join(", ")}.`,
     read.activity === "part" && "Only the latest hob activity was checked.",
-    checked > 0 && Date.parse(state.now) - checked > STALLED && "Schedules and watches have stopped running.",
+    checked > 0 && Date.parse(state.now) - checked > STALLED && `Schedules and watches may have stopped. They were last checked ${date(state.last, scheduleZone(state.prefs.timezone))}.`,
   ].filter(note => typeof note === "string");
 }
 
+/** What may be claimed, and what to say about the rest. */
+export const known = (state: Snapshot, read: Reads) => ({
+  needsKnown: !!(read.workspace && read.hobs && read.approvals),
+  runningKnown: !!(read.workspace && read.hobs && read.activity === true),
+  hobsKnown: read.hobs !== false,
+  checking: keys.some(key => read[key] === undefined),
+  notes: notes(state, read),
+});
+
 /** What needs the reader, what is running, and what can't be said. */
 export function standing({ state, team, bots, lead = "", approvals, activity, sessions, read }: StandingFacts) {
-  const sure = known(read);
   const inbox = inboxSummary(state, team, bots, approvals, sessions as Record<string, { ask?: unknown }>);
   return {
     requests: homeRequests(inbox, approvals, Object.fromEntries(bots.map(bot => [bot.id, sessions[bot.id]?.ask?.reason])), state.demo),
     questions: inbox.prompts.length,
     running: underway(state, team, lead, bots.map(bot => bot.id), activity, approvals),
-    needsKnown: sure.needs,
-    runningKnown: sure.running,
-    hobsKnown: read.hobs !== false,
-    checking: sure.checking,
-    notes: notes(state, read),
+    ...known(state, read),
   };
 }

@@ -14,7 +14,7 @@ await workshop(async ({ browser, origin }) => {
   await settingsTab.goto(origin + "/settings/delivery");
   await settingsTab.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   await chatTab.goto(origin);
-  await chatTab.getByRole("heading", { name: "Bracken", exact: true }).waitFor();
+  await chatTab.getByRole("main").getByRole("heading", { level: 1 }).waitFor();
   const appearance = settingsTab.getByRole("group", { name: "Appearance", exact: true });
   await expect(appearance).toHaveAccessibleDescription("System follows this device. Saved in this browser.");
   const themeChoice = name => appearance.getByRole("radio", { name, exact: true });
@@ -63,16 +63,15 @@ await workshop(async ({ browser, origin }) => {
   // Dark meets the same text, contrast and focus checks as light, on wide and phone layouts.
   for (const [width, height, phone] of [[1440, 950, false], [390, 844, true]]) {
     await chatTab.setViewportSize({ width, height });
-    for (const path of ["/", "/inbox", "/settings/delivery"]) {
+    for (const path of ["/", "/bots/bracken", "/artifacts", "/inbox/morning-note", "/settings/delivery"]) {
       await chatTab.goto(origin + path);
-      await chatTab.locator(".hb-top").waitFor({ state: phone ? "visible" : "detached" });
+      await chatTab.locator(".hb-tabbar").waitFor({ state: phone ? "visible" : "detached" });
       await chatTab.locator('.hb[data-theme="dark"] main h1').first().waitFor();
       assert.ok(luminance(await chatTab.locator(".hb").evaluate(el => getComputedStyle(el).backgroundColor)) < 0.02, `${path} is not painted dark at ${width}px`);
-      if (path === "/" && !phone) {
-        // The Today column, loaded, in dark.
-        const darkToday = chatTab.getByRole("complementary", { name: "Today", exact: true });
-        await darkToday.getByRole("status").getByText(/checked at/).waitFor();
-        await expect(darkToday.locator('[aria-busy="true"]')).toHaveCount(0);
+      if (path === "/") {
+        // Home's cards, loaded, in dark.
+        await chatTab.getByRole("status").getByText(/^Checked at/).waitFor();
+        await expect(chatTab.getByRole("main").locator('[aria-busy="true"]')).toHaveCount(0);
       }
       await assertHobAccessibility(chatTab);
     }

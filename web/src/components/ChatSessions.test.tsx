@@ -6,7 +6,7 @@ import { CONTINUE_INTERRUPTED, ChatSessionsProvider, acknowledgePrompt, retryabl
 // Static rendering discards state updates, so the provider's single useState is
 // captured here: every setSessions updater lands on hooks.sessions for the tests
 // to read. The provider renders before Probe, which uses no hooks of its own.
-const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], notify: vi.fn(), sessions: {} as Record<string, { interrupted: boolean }> }));
+const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], notify: vi.fn(), accept: vi.fn(), sessions: {} as Record<string, { interrupted: boolean }> }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
   useEffect: (effect: () => void | (() => void)) => { hooks.effects.push(effect); },
@@ -20,7 +20,7 @@ vi.mock("react", async original => ({
   },
 }));
 vi.mock("./Motion", () => ({ useFeedback: () => hooks.notify }));
-vi.mock("./Uploads", () => ({ useUploadAcceptance: () => () => {} }));
+vi.mock("./Uploads", () => ({ useUploadAcceptance: () => hooks.accept }));
 
 beforeEach(() => {
   hooks.effects = [];
@@ -1122,5 +1122,46 @@ describe("queuePosition", () => {
 
   it("treats an unreadable count as working", () => {
     for (const ahead of [-1, 1.5, "x"]) expect(queuePosition({ ahead })).toEqual({ ahead: null, notice: "Working on a reply. You can safely close this tab." });
+  });
+});
+
+describe("a job's unsent message", () => {
+  type Held = { draft: string; error: Error | null; asides?: Record<string, { text: string; refused?: string }> };
+  const held = () => hooks.sessions.bracken as unknown as Held;
+  const sendAside = (chat: ReturnType<typeof conversation>["chat"], text: string) =>
+    chat.send("bracken", text, "Bracken", ["upload-1"], [], undefined, "scan", "job:scan");
+
+  it("is kept, with the reason, when the server refuses it", async () => {
+    const { chat } = conversation("bracken");
+    chat.aside("bracken", "job:scan", "About the scan");
+    vi.spyOn(api, "createChatTurn").mockRejectedValue(new ApiError(400, "That is too long."));
+    await sendAside(chat, "About the scan");
+    expect(held().asides).toEqual({ "job:scan": { text: "About the scan", refused: "That is too long." } });
+    expect(held().error).toBeNull();
+    expect(hooks.accept).not.toHaveBeenCalled();
+  });
+
+  it("goes once accepted, with its own files, and leaves every other draft", async () => {
+    const { chat } = conversation("bracken");
+    chat.draft("bracken", "for the main chat");
+    chat.aside("bracken", "job:scan", "About the scan ");
+    chat.aside("bracken", "job:other", "About another");
+    vi.spyOn(api, "createChatTurn").mockResolvedValue(completed);
+    await sendAside(chat, "About the scan");
+    expect(held().asides).toEqual({ "job:other": { text: "About another" } });
+    expect(held().draft).toBe("for the main chat");
+    expect(hooks.accept).toHaveBeenLastCalledWith("job:scan", ["upload-1"]);
+  });
+
+  it("keeps words typed while the earlier ones were on their way", async () => {
+    const { chat } = conversation("bracken");
+    chat.aside("bracken", "job:scan", "First");
+    let admit!: (turn: ChatTurn) => void;
+    vi.spyOn(api, "createChatTurn").mockReturnValue(new Promise(resolve => { admit = resolve; }));
+    const sending = sendAside(chat, "First");
+    chat.aside("bracken", "job:scan", "Second");
+    admit(completed);
+    await sending;
+    expect(held().asides).toEqual({ "job:scan": { text: "Second" } });
   });
 });
