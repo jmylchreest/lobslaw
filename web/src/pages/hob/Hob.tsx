@@ -42,7 +42,7 @@ export function Hob() {
   const key = noteKey(user, bot.id), saved = state.notes?.[bot.id] || "";
   const save = () => void saveNote(key, name, saved, {
     read: () => hearthApi.get<Snapshot>("", inTime()).then(({ notes, revision, checksNotes }) => ({ note: notes?.[bot.id] || "", revision, checksNotes })),
-    post: (text, from) => hearthApi.post<{ revision?: string }>("notes", { bot: bot.id, team: team?.id || "", text, from }, inTime()), show: (note, revision) => showNote(bot.id, note, revision), reload, setMessage,
+    post: (text, from) => hearthApi.post<{ revision?: string }>("notes", { bot: bot.id, team: team?.id || "", text, from }, inTime()), show: (saved, over) => showNote(bot.id, saved, over), reload, setMessage,
   });
 
   return <ScenePage title={name} intro={hobRole(bot)} note={known(state, read).notes.join(" ") || undefined}
