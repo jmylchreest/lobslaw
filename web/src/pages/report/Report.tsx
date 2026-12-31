@@ -10,10 +10,12 @@ import { reportChatPath } from "../../hearth/model";
 import { botName } from "../../hearth/presentation";
 import { readReportSections } from "../../hearth/ReportReading";
 import { moveFocus } from "../../lib/focus";
+import { arrivedSince, reportVisit, type ReportVisit } from "../../lib/reportVisit";
 import { ReaderPage } from "../../templates/reader-page";
 import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";
 import { Menu } from "../../ui/menu";
+import { Notice } from "../../ui/notice";
 import { SelectPill } from "../../ui/select-pill";
 import { useReportDeliveries } from "./useReportDeliveries";
 import { useReportUpdates } from "./useReportUpdates";
@@ -32,14 +34,18 @@ export function ReportView({ artifactId }: { artifactId: string }) {
   const beside = use(Beside);
   const [params, setParams] = useSearchParams();
   const a = state.artifacts?.find(x => x.id === artifactId);
-  const version = a?.versions.find(x => x.number === Number(params.get("version"))) || a?.versions.at(-1);
-  const updates = useReportUpdates(a, version);
+  const [was, setWas] = useState<ReportVisit>();
+  const numbers = a?.versions.map(x => x.number);
+  const visit = numbers?.length ? reportVisit(was, params.get("version"), numbers) : undefined;
+  if (visit && visit !== was) setWas(visit);
+  const version = a?.versions.find(x => x.number === visit?.shown);
   const delivery = useReportDeliveries(a?.id, version?.number);
   const [comparing, setComparing] = useState<number>();
   // Choosing another version closes the comparison.
   if (comparing && comparing !== version?.number) setComparing(undefined);
   const base = version && (a?.versions.find(x => x.number === version.base) || a?.versions.find(x => x.number === version.number - 1));
   const compare = !!base && comparing === version.number;
+  const updates = useReportUpdates(artifactId, a, version, !compare);
   const section = params.get("section");
   const shareButton = useRef<HTMLButtonElement>(null);
   const compareButton = useRef<HTMLButtonElement>(null);
@@ -69,6 +75,12 @@ export function ReportView({ artifactId }: { artifactId: string }) {
     else next.set(key, value);
     setParams(next, { replace });
   }
+  function choose(number: number) {
+    const asked = String(number);
+    // The address may have named it before it arrived.
+    if (visit?.asked === asked) setWas({ ...visit, shown: number, known: Math.max(visit.known, number) });
+    else setParam("version", asked);
+  }
   function closeSharing() {
     setParam("section", null, true);
     shareButton.current?.focus();
@@ -79,21 +91,28 @@ export function ReportView({ artifactId }: { artifactId: string }) {
     updates.keep(() => moveFocus(from, picker.current ?? closeButton.current));
   }
 
+  const arrived = visit && numbers && arrivedSince(visit, numbers);
+  const news = arrived && <Notice standing action={<Button onClick={() => {
+    choose(arrived);
+    // This button leaves with the news.
+    moveFocus(document.activeElement, picker.current);
+  }}>Show version {arrived}</Button>}>Version {arrived} is here.</Notice>;
+
   const keep = !kept && <Button tone="primary" icon="check" disabled={updates.sharing || updates.followingUp} onClick={keepVersion}>{compare ? `Keep version ${version.number}` : "Keep it"}</Button>;
 
   if (compare) return <ReaderPage title={a.title} intro={job && `You asked: “${job.outcome}”`} wide
     start={<Button ref={closeButton} icon="back" onClick={() => setComparing(undefined)}>Close comparison</Button>}
-    bar={keep}>
+    bar={keep} news={news}>
     <ReportCompare>
       <ReportVersion key={base.number} artifact={a.id} version={base} demo={state.demo} />
       <ReportVersion key={version.number} artifact={a.id} version={version} demo={state.demo} />
     </ReportCompare>
   </ReaderPage>;
 
-  return <ReaderPage title={a.title} back={files}
+  return <ReaderPage title={a.title} back={files} news={news}
     eyebrow={`${name}, ${written(version.date)}${readReportSections(version.text, state.demo)?.sample ? " · Sample report" : ""}`}
     start={<SelectPill ref={picker} label="Version" icon={kept ? "check" : undefined} value={String(version.number)}
-      onChange={value => setParam("version", value)}
+      onChange={value => choose(Number(value))}
       options={a.versions.map(v => ({ value: String(v.number), label: `Version ${v.number}${v.number === a.approved ? ", kept" : ""}` }))} />}
     end={<>
       <DownloadButton artifact={a.id} version={version.number} files={version.files} />
@@ -117,6 +136,6 @@ export function ReportView({ artifactId }: { artifactId: string }) {
     {delivery.cleared && <ClearedEntry />}
     <ChangeRequest hob={name} others={bots.filter(b => b.enabled && b.id !== a.bot).map(b => ({ id: b.id, name: b.display_name || b.id }))}
       text={updates.text} onText={updates.setText} target={updates.target} onTarget={updates.setTarget}
-      action={updates.followUp} onSubmit={updates.beginSubmit} busy={updates.followingUp} disabled={updates.updating || updates.sharing} />
+      action={updates.followUp} onSubmit={updates.beginSubmit} busy={updates.followingUp} disabled={updates.updating || updates.sharing} problem={updates.problem} />
   </ReaderPage>;
 }

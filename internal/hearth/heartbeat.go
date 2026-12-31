@@ -60,6 +60,13 @@ func (s *Service) Tick(ctx context.Context) {
 				}
 			}
 		}
+		// Dated here, as a request refused for want of room saves nothing.
+		for _, receipt := range w.JobReceipts {
+			if orphaned(w, receipt) {
+				_ = s.edit(owner, func(w *workspace) error { tidyReceipts(w, now); return nil })
+				break
+			}
+		}
 		for _, j := range w.Jobs {
 			if ctx.Err() != nil {
 				return

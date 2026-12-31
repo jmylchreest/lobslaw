@@ -7,6 +7,8 @@ await workshop(async ({ browser, origin, post }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const switchAccount = async (name) => {
+    // Settings first moves to its own address, which is not the reload.
+    await button(name).waitFor();
     const reloaded = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
     await button(name).click();
     await reloaded;
@@ -31,6 +33,7 @@ await workshop(async ({ browser, origin, post }) => {
   await page.getByLabel("What would you like changed or reviewed?").fill("Add a named next step");
   await button("Ask for changes").click();
   await page.getByRole("option", { name: "Version 2" }).waitFor({state:"attached"});
+  await button("Show version 2").click();
   await button("Compare").click();
   await page.getByRole("heading", { name: "Version 1" }).waitFor();
   await page.getByText("You asked:").waitFor();
@@ -125,6 +128,7 @@ await workshop(async ({ browser, origin, post }) => {
     // A version that arrives while the report is open is read once, and only when shown.
     brief.versions.push(version(2));
     entries.push(entry(2));
+    await press("Show version 2").click();
     await expect(picker).toHaveValue("2");
     await expect.poll(() => entries[1].read, "the new version stayed unread").toBe(true);
     await press("More actions").click();

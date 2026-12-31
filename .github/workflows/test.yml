@@ -65,6 +65,10 @@ jobs:
     # Playwright 1.58.2 supports 24.04; ubuntu-latest now uses 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1/2, 2/2]
     permissions:
       contents: read
     steps:
@@ -88,6 +92,8 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
       - name: Run the Hob workshop walkthrough
+        env:
+          SHARE: ${{ matrix.share }}
         run: |
           go build -o "$RUNNER_TEMP/hob-preview" ./cmd/hob-preview
           HOB_PREVIEW_BIN="$RUNNER_TEMP/hob-preview" npm --prefix web run test:hearth
