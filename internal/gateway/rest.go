@@ -368,7 +368,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)
-	return s.withAccessLog(ui.WithSecurityHeaders(s.serviceBoundary(mux)))
+	return s.withAccessLog(ui.WithSecurityHeaders(s.serviceBoundary(s.accountBoundary(mux))))
 }
 
 // Start binds the listener and serves. Blocks until ctx is
