@@ -1,5 +1,6 @@
 import { api, ApiError, type Bot } from "../api";
 import { replyLost } from "../hearth/sent";
+import { inTime } from "./inTime";
 
 export interface NewHob { group_id?: string; id: string; display_name: string; description: string; instructions: string; tools?: string[] }
 
@@ -53,7 +54,7 @@ export const keepSend = (sent: KeptSend[], next: KeptSend) => [
 
 async function look(id: string, wanted: NewHob[]): Promise<Extract<Added, { kind: "made" }> | "other" | "absent" | "unknown"> {
   try {
-    const bot = await api.getBot(id), hob = wanted.find(want => sameHob(bot, want));
+    const bot = await api.getBot(id, inTime()), hob = wanted.find(want => sameHob(bot, want));
     return hob ? { kind: "made", bot, hob } : "other";
   } catch (error) {
     // The server answers 403 for an ID that does not exist.
@@ -77,7 +78,7 @@ export async function addHob(hob: NewHob, sent: Sent[] = []): Promise<Added> {
     if (sends.some(send => send.state === "unsure")) return { kind: "lost", sent: { hob: first, state: "missing" } };
   }
   try {
-    return { kind: "made", bot: await api.createBot(hob), hob };
+    return { kind: "made", bot: await api.createBot(hob, inTime()), hob };
   } catch (error) {
     const earlier = sent.map(send => send.hob).filter(other => other.id === hob.id);
     // A write can land yet still be refused, so look first.

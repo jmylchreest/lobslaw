@@ -7,6 +7,7 @@ import { workshopCapacity } from "../../hearth/HobPortrait";
 import { hobStarters } from "../../hearth/hobStarters";
 import { moveFocus } from "../../lib/focus";
 import type { Kept } from "../../lib/kept";
+import { inTime, whyNot } from "../../lib/inTime";
 import { everyTool } from "../../lib/hobTools";
 import { addHob, asSent, hobId, keepSend, sameText, type AddState, type HobDraft, type NewHob } from "../../lib/newHob";
 import { toolDisplayName } from "../../toolNames";
@@ -53,7 +54,7 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
   const cards = useRef<HTMLDivElement>(null), heading = useRef<HTMLHeadingElement>(null);
   const navigate = useNavigate();
   const notify = useFeedback();
-  const tools = useLoad(api.tools);
+  const tools = useLoad(() => api.tools(inTime()));
   const reasonId = useId(), headingId = useId();
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
@@ -212,7 +213,7 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
         <h3>Will be able to</h3>
         {!starter ? <p>E{everyTool({ is_coordinator: false }).slice(1)}. You can choose fewer on its page.</p>
           : tools.loading && !tools.data ? <p role="status">Checking this node’s tools…</p>
-          : !tools.data ? <><p role="alert">Tools could not be listed. {tools.error?.message}</p>
+          : !tools.data ? <><p role="alert">Tools could not be listed. {tools.error && whyNot(tools.error)}</p>
             <Button onClick={() => { moveFocus(document.activeElement, heading.current); void tools.reload(); }}>Try again</Button></>
           : !available.length ? <p>Nothing yet. It needs one of these connected first: {missing.map(toolDisplayName).join(", ")}.</p>
           : <>

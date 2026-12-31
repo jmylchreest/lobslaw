@@ -298,14 +298,14 @@ export const api = {
 
   capabilities: () => request<Capabilities>("/v1/capabilities"),
 
-  tools: () => request<{ tools: ToolInfo[] }>("/v1/tools").then((r) => r.tools ?? []),
+  tools: (signal?: AbortSignal) => request<{ tools: ToolInfo[] }>("/v1/tools", { signal }).then((r) => r.tools ?? []),
 
   listBots: (signal?: AbortSignal) => request<{ bots: Bot[] }>("/v1/bots", { signal }).then((r) => r.bots ?? []),
 
-  getBot: (id: string) => request<Bot>(`/v1/bots/${encodeURIComponent(id)}`),
+  getBot: (id: string, signal?: AbortSignal) => request<Bot>(`/v1/bots/${encodeURIComponent(id)}`, { signal }),
 
-  createBot: (bot: Partial<Bot>) =>
-    request<Bot>("/v1/bots", { method: "POST", body: JSON.stringify(bot) }),
+  createBot: (bot: Partial<Bot>, signal?: AbortSignal) =>
+    request<Bot>("/v1/bots", { method: "POST", body: JSON.stringify(bot), signal }),
 
   updateBot: (id: string, patch: Partial<Bot>) =>
     request<Bot>(`/v1/bots/${encodeURIComponent(id)}`, {
