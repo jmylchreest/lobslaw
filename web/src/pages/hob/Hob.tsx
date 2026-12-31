@@ -13,6 +13,7 @@ import { hobRole } from "../../hearth/presentation";
 import { usePhoneLayout } from "../../hearth/WorkspaceHeader";
 import { changeHob, noteKey, removeHob, saveNote, useFreshHob, useWriting } from "../../lib/hobChanges";
 import { hobNow } from "../../lib/hobNow";
+import { inTime } from "../../lib/inTime";
 import { useKeepingUp } from "../../lib/keepingUp";
 import { known } from "../../lib/standing";
 import { ScenePage } from "../../templates/scene-page";
@@ -40,12 +41,12 @@ export function Hob() {
     on ? { done: `${name} is resting`, refused: `${name} is still at work.` } : { done: `${name} is back at work`, refused: `${name} is still resting.` });
   const key = noteKey(user, bot.id), saved = state.notes?.[bot.id] || "";
   const save = () => void saveNote(key, name, saved, {
-    read: () => hearthApi.get<Snapshot>().then(now => now.notes?.[bot.id] || ""),
-    post: text => hearthApi.post("notes", { bot: bot.id, team: team?.id || "", text }), reload, setMessage,
+    read: () => hearthApi.get<Snapshot>("", inTime()).then(({ notes, checksNotes }) => ({ note: notes?.[bot.id] || "", checksNotes })),
+    post: (text, from) => hearthApi.post("notes", { bot: bot.id, team: team?.id || "", text, from }, inTime()), reload, setMessage,
   });
 
   return <ScenePage title={name} intro={hobRole(bot)} note={known(state, read).notes.join(" ") || undefined}
-    actions={<Toolbar>{phone && allHobs}<ButtonLink to={`/schedules/monitor?bot=${encodeURIComponent(bot.id)}`}>Add a monitor</ButtonLink></Toolbar>}>
+    actions={<Toolbar>{phone && allHobs}<ButtonLink to={`/schedules/monitor?bot=${encodeURIComponent(bot.id)}`}>Watch for a change</ButtonLink></Toolbar>}>
     <HobProfile key={bot.id}
       about={<AboutHob now={now} busy={busy} talk={phone} onGive={() => newJob({ bot: bot.id })}
         onRest={rest} />}

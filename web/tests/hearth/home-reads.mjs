@@ -57,7 +57,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
 
   await check("a task that may have run is listed", async open => {
     const { page, main, home, headline } = await open({ approvals: () => records(record("lost", "OUTCOME_UNKNOWN")) });
-    await main.getByRole("article", { name: "Fern’s last step may have run", exact: true }).getByRole("button", { name: "Review", exact: true }).waitFor();
+    await main.getByRole("article", { name: "Fern’s last step may have run", exact: true }).getByRole("link", { name: "Review", exact: true }).waitFor();
     await expect(headline).toHaveText("One thing needs you.");
     await expect(home).toHaveAccessibleDescription("1 needs you");
     await expect(page).toHaveTitle("(1) Home · Hob");

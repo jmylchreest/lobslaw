@@ -1,7 +1,7 @@
 // Adding a hob: each starter, your own, refused and lost replies, a full workshop and focus.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
-import { EVERY, workshopOf } from "./mocks/add-hob.mjs";
+import { EVERY, workshopOf } from "./helpers/add-hob.mjs";
 import { assertHobAccessibility, assertTapArea, shellFit, workshop } from "./workshop.mjs";
 
 const STARTERS = [["Researcher", 3], ["Daily Brief", 2], ["Report Writer", 2], ["Watchkeeper", 3], ["Code Reviewer", 13], ["Code Engineer", 14]];

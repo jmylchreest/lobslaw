@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError, type Bot, type BotDeleteImpact } from "../api";
+import { OTHER_VERSION } from "../hearth/prefQueue";
 
 type Roster = (update: (bots: Bot[]) => Bot[]) => void;
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -175,12 +176,13 @@ export async function removeHob(bot: Bot, deps: {
   await deps.reload();
 }
 
-/** A note being written: what it began from, and what was last sent. */
-export interface NoteDraft { text: string; from: string; sent?: string }
+/** A note being written: what it began from, what was last saved, and whether a save's reply was lost. */
+export interface NoteDraft { text: string; from: string; sent?: string; unsure?: boolean }
 
 // Unsaved notes last while the console is open.
 const drafts = new Map<string, NoteDraft>();
-export const useNoteDraft = (key: string) => useSyncExternalStore(subscribe, () => drafts.get(key), () => undefined);
+export const keptNote = (key: string) => drafts.get(key);
+export const useNoteDraft = (key: string) => useSyncExternalStore(subscribe, () => keptNote(key), () => undefined);
 export function keepNote(key: string, draft: NoteDraft | undefined) {
   if (draft) drafts.set(key, draft); else drafts.delete(key);
   changed();
@@ -194,34 +196,40 @@ export function noteView(draft: NoteDraft | undefined, saved: string): { text: s
 
 export const noteKey = (user: string, bot: string) => `note:${user}/${bot}`;
 
-/** Saves a note, looking for a newer one first and again after failing. */
+/** Saves a note over the one it was written from, never over a newer one. */
 export async function saveNote(key: string, name: string, saved: string, deps: {
-  read: () => Promise<string>; post: (text: string) => Promise<unknown>; reload: () => Promise<void>; setMessage: (message: string) => void;
+  read: () => Promise<{ note: string; checksNotes?: boolean }>; post: (text: string, from: string) => Promise<unknown>; reload: () => Promise<void>; setMessage: (message: string) => void;
 }): Promise<void> {
   if (writing.has(key)) return;
   const draft = drafts.get(key), { text, newer } = noteView(draft, saved);
   const done = `Notes for ${name} saved`, failed = `Notes for ${name} were not saved.`;
   if (newer !== undefined) return deps.setMessage("Choose which note to keep first.");
+  const from = draft?.sent ?? draft?.from ?? saved;
+  const rebase = (to: string) => { const latest = drafts.get(key); if (latest) keepNote(key, { text: latest.text, from: to }); };
   mark(key, true);
   deps.setMessage("");
   try {
-    let before: string;
-    try { before = await deps.read(); }
-    catch { return deps.setMessage(`${failed} Could not check for a newer note.`); }
-    if (before !== saved && before !== text && before !== draft?.sent) {
-      await deps.reload();
-      return deps.setMessage(`${failed} The saved note changed elsewhere.`);
-    }
-    try { await deps.post(text); }
+    try { await deps.post(text, from); }
     catch (error) {
-      let now: string | undefined;
-      try { now = await deps.read(); } catch { /* Said below. */ }
+      const now = await deps.read().catch(() => undefined), latest = drafts.get(key);
+      const conflict = status(error) === 409, older = !!now && !now.checksNotes;
+      if (now?.note === text) rebase(text);
+      // The newer note is now shown beside this one.
+      else if (conflict) rebase(from);
+      else if (!refused(error) && latest) keepNote(key, { ...latest, unsure: true });
       await deps.reload();
-      return deps.setMessage(now === text ? done : now !== undefined || refused(error) ? `${failed} ${why(error)}` : `Could not tell whether notes for ${name} were saved.`);
+      return deps.setMessage(now?.note === text ? done
+        : !refused(error) ? `Could not tell whether notes for ${name} were saved. Saving again is safe.`
+        : conflict ? `${failed} The saved note changed${draft?.unsure ? ", perhaps by your earlier try." : " elsewhere."}`
+        // Refusing this try says nothing about one whose reply was lost.
+        : draft?.unsure ? `Your earlier try may have saved, so check the note first. This one was refused: ${older ? "this page and this node are on different versions, so reload the page" : said(error)}.`
+        : older ? OTHER_VERSION : `${failed} ${said(error)}`);
     }
     const latest = drafts.get(key);
     if (latest) keepNote(key, { ...latest, sent: text });
     await deps.reload();
+    // Once the list is known to be fresh, only this save counts as ours.
+    if (await deps.read().catch(() => undefined)) rebase(text);
     deps.setMessage(done);
   } finally {
     mark(key, false);

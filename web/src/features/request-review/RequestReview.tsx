@@ -10,12 +10,12 @@ import type { Job } from "../../hearth/model";
 import { date } from "../../hearth/model";
 import { requestCopy } from "../../hearth/presentation";
 import { AskWhy, RequestActions } from "../../hearth/requestActions";
-import { forget, type Decision } from "../../lib/decisions";
+import { forget, outdated, type Decision } from "../../lib/decisions";
 import { moveFocus } from "../../lib/focus";
 import { HELD_WHY, useHeldWhileNew } from "../../lib/holdNew";
 import { oneLine, reveal, revealProse } from "../../lib/hiddenText";
 import { requestSender } from "../../lib/requestList";
-import { changedUnder, stateLabels, stateText, taskState, undecided, type Offer } from "../../lib/taskDecision";
+import { changedUnder, hasHiddenParts, HIDDEN_NOTICE, stateLabels, stateText, taskState, undecided, version, type Offer } from "../../lib/taskDecision";
 import { useTaskDecision } from "../../lib/useTaskDecision";
 import { sourceBlocks, sourceSubject } from "../../sourceBlocks";
 import { toolDisplayName } from "../../toolNames";
@@ -27,9 +27,7 @@ import { Meter } from "../../ui/meter";
 import "./request-review.css";
 
 export const CHANGED_NOTICE = "This request changed while it was open. Check it again before deciding.";
-export const HIDDEN_NOTICE = "The hidden part will run too. Only allow this if you know what it is.";
 const MEGABYTE = 1_000_000;
-const REDACTED = /\[REDACTED\]|%5BREDACTED%5D/i;
 
 export function money(value: number) {
   if (value > 0 && value < 0.0001) return "under $0.0001";
@@ -44,20 +42,14 @@ export function size(bytes: number) {
   return `${Number(value.toFixed(1))} ${units[unit]}`;
 }
 
-/** Whether part of what runs has been blanked out. */
-export function hasHiddenParts(operation: TaskApproval["operation"]) {
-  if (!operation) return false;
-  if (operation.hasHiddenParts) return true;
-  return REDACTED.test(JSON.stringify([operation.action, operation.resource, operation.parameters]));
-}
-
 /** How a request stands, for a sentence. */
-function standing(task: TaskApproval) {
+function standing(task: TaskApproval, asked?: TaskApproval) {
   const state = taskState(task);
   if (state === "waiting") return "It is waiting for you.";
   if (state === "expired") return "It has expired. Nothing more can be decided.";
   if (state === "outcome_unknown") return "Its last step may have run.";
-  return `It has been answered and shows as ${stateLabels[state] || state.replaceAll("_", " ")}.`;
+  // A job that was already going had no question to answer.
+  return `It ${asked && !undecided(asked) ? "shows" : "has been answered and shows"} as ${stateLabels[state] || state.replaceAll("_", " ")}.`;
 }
 
 function accepted(offer: Offer, asked: TaskApproval, now: TaskApproval) {
@@ -82,9 +74,9 @@ export function unconfirmed(decision: Decision, task: TaskApproval, read: boolea
     : why ? `The server couldn’t confirm your answer.${why}` : "Your answer was sent, but no reply came back.";
   if (!read) return `${first} Checking how it stands…`;
   if (stale) return `${first} It couldn’t be read since, so check again.`;
-  const moved = task.revision !== decision.asked.revision;
+  const moved = version(task) !== version(decision.asked);
   if (undecided(task)) return `${first} ${moved ? "It has changed since. Check it again." : "It is unchanged and still waiting."}`;
-  return `${first} ${standing(task)}`;
+  return `${first} ${standing(task, decision.asked)}`;
 }
 
 export interface RequestReviewProps {
@@ -111,7 +103,7 @@ export function RequestReview({ task, name, bot, job, stale, reload, onAccepted,
   const seen = useRef(task);
   const form = useTaskDecision(task, { reload, dataUnit: MEGABYTE, onStart: () => { setChanged(false); setChecked(undefined); } });
   const { offers, state, busy, decision } = form;
-  const { fresh, guard } = useHeldWhileNew(JSON.stringify([task.id, task.revision, task.state, task.operation]));
+  const { fresh, guard, box } = useHeldWhileNew(JSON.stringify([task.id, task.revision, task.state, task.operation]));
   const held = busy || fresh;
 
   // The answer may have landed while the reader was elsewhere.
@@ -124,8 +116,7 @@ export function RequestReview({ task, name, bot, job, stale, reload, onAccepted,
   const read = !!failure && reread === failure;
   // A later question, so the old answer no longer speaks for it.
   useEffect(() => {
-    if (decision?.phase !== "accepted" || Number(task.revision) <= Number((decision.record ?? decision.asked).revision)) return;
-    if (taskState(task) === "waiting" || (taskState(task) === "denied" && decision.offer !== "deny")) forget(task.id);
+    if (decision && outdated(decision, task)) forget(task.id);
   }, [task, decision]);
   // Seen here, so leaving the page is the end of it.
   const failed = useRef(false);
@@ -135,7 +126,7 @@ export function RequestReview({ task, name, bot, job, stale, reload, onAccepted,
   const own = decision?.phase === "accepted" ? decision.record?.revision : undefined;
   useLayoutEffect(() => {
     // Our own answer is still on its way.
-    if (busy || task.revision === seen.current.revision) return;
+    if (busy || version(task) === version(seen.current)) return;
     const was = seen.current;
     seen.current = task;
     if (changedUnder(was, task, own)) setChanged(true);
@@ -145,12 +136,12 @@ export function RequestReview({ task, name, bot, job, stale, reload, onAccepted,
   // The control that was pressed may have gone with the old version.
   const done = decision?.phase === "accepted" && (!decision.record || decision.record.revision === task.revision || !undecided(task)) ? decision : undefined;
   useLayoutEffect(() => { if (done || failure) moveFocus(null, said.current); }, [!!done, !!failure]); // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => { if (changed) moveFocus(null, heading.current); }, [changed, task.revision]);
+  useLayoutEffect(() => { if (changed) moveFocus(null, heading.current); }, [changed, version(task)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function checkAgain() {
     setChecked(undefined);
     await reload();
-    setChecked(task.revision);
+    setChecked(version(task));
   }
 
   const operation = task.operation;
@@ -214,7 +205,7 @@ export function RequestReview({ task, name, bot, job, stale, reload, onAccepted,
       <p ref={said} tabIndex={-1} className="hb-review-said" role="status">{announced}</p>
       {read && <div className="hb-review-row">
         <Button onClick={() => void checkAgain()}>Check again</Button>
-        <p className="hb-review-muted" role="status">{checked === undefined ? "" : stale ? "Couldn’t check just now." : checked === task.revision ? "Checked just now. It is unchanged." : "Checked just now. It has changed."}</p>
+        <p className="hb-review-muted" role="status">{checked === undefined ? "" : stale ? "Couldn’t check just now." : checked === version(task) ? "Checked just now. It is unchanged." : "Checked just now. It has changed."}</p>
       </div>}
       {(done || failure) && !undecided(task) && <div className="hb-review-row">
         {nextTo ? <ButtonLink tone="primary" to={nextTo}>Next request</ButtonLink> : <ButtonLink tone="primary" to="/">Back to Home</ButtonLink>}
@@ -225,6 +216,7 @@ export function RequestReview({ task, name, bot, job, stale, reload, onAccepted,
         {warnHidden && <p>{HIDDEN_NOTICE}</p>}
       </div>}
       <span id={`${id}-held`} className="sr-only">{fresh && !busy ? HELD_WHY : ""}</span>
+      {offers.length > 0 && <div ref={box} className="hb-review-choices">
       {state === "waiting" && <fieldset key={extension ? "extension" : "choice"} className="hb-review-decision">
         <legend className="sr-only">Your decision</legend>
         {extension ? <>
@@ -273,6 +265,7 @@ export function RequestReview({ task, name, bot, job, stale, reload, onAccepted,
             <Button busy={held} describedBy={`${id}-held`} onClick={guard(() => form.cancel("cancel"))}>Stop the whole job</Button></>
           : <p>Or <Button tone="link" busy={held} describedBy={`${id}-held`} onClick={guard(() => form.cancel("cancel"))}>stop the whole job</Button>. Work already done stays done.</p>}
       </div>}
+      </div>}
       {/* Always present, and below the choices so it never moves them. */}
       <p className="hb-review-muted hb-review-stale" role="status">{stale ? "Couldn’t check for changes just now." : ""}</p>
       {bot && <div className="hb-review-row"><AskWhy request={job ? { bot, name, job: job.id } : askWhyRequest({ bot, name, approval: task })} label={`Ask ${name} why`} /></div>}
@@ -312,13 +305,12 @@ function Reference({ term, children }: { term: string; children: ReactNode }) {
 export function SampleReview({ job, name }: { job: Job; name: string }) {
   const id = useId();
   const copy = requestCopy({ name, job, demo: true });
-  const hold = useHeldWhileNew(job.id);
   return <div className="hb-request-review">
     <section className="hb-review-card" aria-labelledby={id}>
       <div className="hb-review-title"><HobPortrait bot={job.bot} size={40} /><h2 id={id}>{copy.heading}</h2></div>
       {job.state === "waiting" ? <>
         <p>{copy.detail}</p>
-        <div className="hb-review-row"><RequestActions bot={job.bot} name={name} job={job} demo hold={hold} describedBy={id} fallback={`/jobs/${encodeURIComponent(job.id)}`} /></div>
+        <div className="hb-review-row"><RequestActions bot={job.bot} name={name} job={job} demo describedBy={id} fallback={`/jobs/${encodeURIComponent(job.id)}`} /></div>
       </> : <>
         <p>This one has been answered.</p>
         <div className="hb-review-row"><ButtonLink tone="primary" to={`/jobs/${encodeURIComponent(job.id)}`}>See the job</ButtonLink><ButtonLink to="/">Back to Home</ButtonLink></div>

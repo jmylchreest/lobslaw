@@ -63,7 +63,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await button("Fill sample connection").click();
     await page.getByLabel("Name for this watch").fill("Spaced watch ");
     await button("Start watching").click();
-    await expect(alerts(page)).toContainText("Check Schedules");
+    await expect(alerts(page)).toContainText("it may have saved");
     line.down = false;
     await button("Start watching").click();
     await page.waitForURL(origin + "/schedules");
@@ -76,11 +76,11 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await lose(page, "schedules", { then: () => { line.down = true; } });
     await text.fill("Change my time");
     await button("Start the schedule").click();
-    await expect(alerts(page)).toContainText("Check Schedules");
+    await expect(alerts(page)).toContainText("it may have saved");
     line.down = false;
     await page.getByLabel("At", { exact: true }).fill("09:15");
     await button("Start the schedule").click();
-    await expect(alerts(page)).toContainText("saved this schedule with other settings");
+    await expect(alerts(page)).toContainText("Your earlier try was saved with other settings");
     await expect(page.getByRole("link", { name: "Open Schedules" })).toBeVisible();
     await expect(text).toHaveValue("Change my time");
     assert.equal((await list("schedules", s => s.outcome === "Change my time")).length, 1);
@@ -93,22 +93,190 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await button("Fill sample connection").click();
     await page.getByLabel("Name for this watch").fill("Changed watch");
     await button("Start watching").click();
-    await expect(alerts(page)).toContainText("Check Schedules");
+    await expect(alerts(page)).toContainText("it may have saved");
     line.down = false;
     await page.getByLabel("Minutes between checks").fill("45");
     await button("Start watching").click();
-    await expect(alerts(page)).toContainText("saved this watch with other settings");
+    await expect(alerts(page)).toContainText("Your earlier try was saved with other settings");
     await expect(page.getByLabel("Name for this watch")).toHaveValue("Changed watch");
     assert.equal((await list("monitors", m => m.name === "Changed watch")).length, 1);
   });
 
   await check("H another tab's schedule isn't taken for yours", async ({ page, text, button }) => {
     await page.goto(origin + "/jobs/new?cadence=daily");
-    await lose(page, "schedules", { arrives: false, then: body => post("/v1/hearth/schedules", { ...body, time: "11:45" }) });
+    await lose(page, "schedules", { arrives: false, then: body => post("/v1/hearth/schedules", { ...body, request: "another-tab" }) });
     await text.fill("Two tabs");
     await button("Start the schedule").click();
-    await expect(alerts(page)).toContainText("isn't in Schedules");
+    await expect(alerts(page)).toContainText("it may have saved");
     await expect(text).toHaveValue("Two tabs");
+    await button("Start the schedule").click();
+    await page.waitForURL(origin + "/schedules");
+    assert.equal((await list("schedules", s => s.outcome === "Two tabs")).length, 2);
+  });
+
+  for (const path of ["schedules", "monitors"]) await check(`N a first save in ${path} that lands after the second adds nothing`, async ({ page, text, button }) => {
+    const watch = path === "monitors", name = `Late ${path}`, press = watch ? "Start watching" : "Start the schedule";
+    let first;
+    await page.goto(origin + (watch ? "/schedules/monitor" : "/jobs/new?cadence=daily"));
+    await lose(page, path, { arrives: false, then: body => { first = body; } });
+    if (watch) await button("Fill sample connection").click();
+    await (watch ? page.getByLabel("Name for this watch") : text).fill(name);
+    await button(press).click();
+    await expect(alerts(page)).toContainText("it may have saved");
+    await button(press).click();
+    await page.waitForURL(origin + "/schedules");
+    const saved = () => list(path, item => (watch ? item.name : item.outcome) === name);
+    const [{ id }] = await saved();
+    assert.equal((await post(`/v1/hearth/${path}`, first)).id, id);
+    assert.equal((await saved()).length, 1);
+  });
+
+  await check("O leaving a half-saved watch keeps its draft, not its key, and saves it once", async ({ page, button, nav }) => {
+    const name = page.getByLabel("Name for this watch"), secret = page.getByLabel("Key or token"), gone = page.getByText("The key isn't kept when you leave this page.");
+    await page.goto(origin + "/schedules/monitor");
+    const line = await offlineSwitch(page);
+    await lose(page, "monitors", { then: () => { line.down = true; } });
+    await button("Fill sample connection").click();
+    await name.fill("Half saved");
+    await page.getByText("Needs a password or a fix?", { exact: true }).click();
+    await secret.fill("test-only-key");
+    await button("Start watching").click();
+    await expect(alerts(page)).toContainText("it may have saved");
+    await nav("Files").click();
+    await expect(name).toHaveCount(0);
+    await page.goBack();
+    await expect(name).toHaveValue("Half saved");
+    await expect(gone).toBeVisible();
+    await expect(secret).toHaveValue("");
+    assert.ok(!(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state]))).includes("test-only-key"), "the key was stored");
+    await secret.fill("test-only-key");
+    await expect(gone).toHaveCount(0);
+    line.down = false;
+    await button("Start watching").click();
+    await page.waitForURL(origin + "/schedules");
+    assert.equal((await list("monitors", m => m.name === "Half saved")).length, 1);
+    await page.goBack();
+    await expect(name).toHaveValue("");
+  });
+
+  await check("P a watch saved while away leaves nothing to save again", async ({ page, button, nav }) => {
+    const name = page.getByLabel("Name for this watch");
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route("**/v1/hearth/monitors", async route => { await held; await route.continue(); });
+    await page.goto(origin + "/schedules/monitor");
+    await button("Fill sample connection").click();
+    await name.fill("Saved while away");
+    await button("Start watching").click();
+    await expect(button("Saving…")).toBeVisible();
+    await nav("Files").click();
+    await expect(name).toHaveCount(0);
+    await page.goBack();
+    await expect(name).toHaveValue("Saved while away");
+    await expect(button("Saving…")).toBeVisible();
+    // Nothing typed now could be part of what is being saved.
+    await name.pressSequentially("!");
+    await expect(name).toHaveValue("Saved while away");
+    release();
+    await expect(name).toHaveValue("");
+    await expect(button("Start watching")).toBeVisible();
+    assert.equal((await list("monitors", m => m.name === "Saved while away")).length, 1);
+  });
+
+  await check("Q a save kept but answered as refused is not repeated", async ({ page, text, button }) => {
+    for (const [address, path, press] of [["/schedules/monitor", "monitors", "Start watching"], ["/jobs/new?cadence=daily", "schedules", "Start the schedule"]]) {
+      await page.route(`**/v1/hearth/${path}`, async route => { await route.fetch(); await route.fulfill({ status: 400, json: { error: "The store gave no answer" } }); }, { times: 1 });
+      await page.goto(origin + address);
+      if (path === "monitors") await button("Fill sample connection").click();
+      await (path === "monitors" ? page.getByLabel("Name for this watch") : text).fill("Kept anyway");
+      await button(press).click();
+      await expect(alerts(page)).toContainText("The store gave no answer");
+      await button(press).click();
+      await page.waitForURL(origin + "/schedules");
+      assert.equal((await list(path, item => (item.name ?? item.outcome) === "Kept anyway")).length, 1);
+    }
+  });
+
+  await check("R new words after a lost reply don't hide the first schedule", async ({ page, text, button }) => {
+    await page.goto(origin + "/jobs/new?cadence=daily");
+    const line = await offlineSwitch(page);
+    await lose(page, "schedules", { then: () => { line.down = true; } });
+    await text.fill("Scan the shelves");
+    await button("Start the schedule").click();
+    await expect(alerts(page)).toContainText("it may have saved");
+    line.down = false;
+    await text.fill("Scan the shelves again");
+    await button("Start the schedule").click();
+    await expect(alerts(page)).toContainText("Your earlier try was saved with other settings");
+    assert.equal((await list("schedules", s => s.outcome.startsWith("Scan the shelves"))).length, 1);
+    await button("Start the schedule").click();
+    await page.waitForURL(origin + "/schedules");
+    assert.equal((await list("schedules", s => s.outcome.startsWith("Scan the shelves"))).length, 2);
+  });
+
+  await check("S settings changed after a lost reply are still there on return", async ({ page, button, nav }) => {
+    const name = page.getByLabel("Name for this watch"), minutes = page.getByLabel("Minutes between checks");
+    const line = await offlineSwitch(page);
+    let posts = 0;
+    await page.route("**/v1/hearth/monitors", async route => {
+      if (!posts++) await route.fetch();
+      line.down = true;
+      await route.abort();
+    });
+    await page.goto(origin + "/schedules/monitor");
+    await button("Fill sample connection").click();
+    await name.fill("Changed twice");
+    await button("Start watching").click();
+    await expect(alerts(page)).toContainText("it may have saved");
+    await minutes.fill("45");
+    await button("Start watching").click();
+    await expect.poll(() => posts).toBe(2);
+    await expect(alerts(page)).toContainText("it may have saved");
+    line.down = false;
+    const read = page.waitForResponse(/\/v1\/hearth$/);
+    await page.evaluate(() => dispatchEvent(new Event("focus")));
+    await nav("Files").click();
+    await read;
+    await page.goBack();
+    await expect(name).toHaveValue("Changed twice");
+    await expect(minutes).toHaveValue("45");
+  });
+
+  await check("T a hob chosen after a link stays chosen on Back", async ({ page, nav }) => {
+    const name = page.getByLabel("Name for this watch"), hob = page.getByRole("combobox", { name: "Hob", exact: true });
+    await page.goto(origin + "/schedules/monitor?bot=fern");
+    await expect(hob).toHaveValue("fern");
+    await hob.selectOption("pip");
+    await name.fill("For Pip");
+    await nav("Files").click();
+    await expect(name).toHaveCount(0);
+    await page.goBack();
+    await expect(name).toHaveValue("For Pip");
+    await expect(hob).toHaveValue("pip");
+  });
+
+  await check("U a page left open while the node goes back a version says to reload", async ({ page, text, button }) => {
+    await page.route(/\/v1\/hearth$/, async route => {
+      const response = await route.fetch(), { savesOnce, ...older } = await response.json();
+      await route.fulfill({ response, json: older });
+    });
+    for (const path of ["monitors", "schedules"]) await page.route(`**/v1/hearth/${path}`, route => route.fulfill({ status: 400, json: { error: "invalid or oversized request" } }));
+    for (const [address, press] of [["/schedules/monitor", "Start watching"], ["/jobs/new?cadence=daily", "Start the schedule"]]) {
+      await page.goto(origin + address);
+      if (press === "Start watching") await button("Fill sample connection").click();
+      else await text.fill("After going back");
+      await button(press).click();
+      await expect(alerts(page)).toContainText("Not saved. This page and this node are on different versions. Reload the page and try again.");
+    }
+    await expect(text).toHaveValue("After going back");
+    // One whose reply was lost first may be there already.
+    await page.unroute("**/v1/hearth/schedules");
+    await page.route("**/v1/hearth/schedules", route => route.abort(), { times: 1 });
+    await button("Start the schedule").click();
+    await expect(alerts(page)).toContainText("it may have saved");
+    await page.route("**/v1/hearth/schedules", route => route.fulfill({ status: 400, json: { error: "invalid or oversized request" } }));
+    await button("Start the schedule").click();
+    await expect(alerts(page)).toContainText("Your earlier try may have saved, so check Schedules first.");
   });
 
   await check("C Try it once keeps the schedule", async ({ page, text, button, radio }) => {

@@ -6,7 +6,7 @@ import type { Job } from "../../hearth/model";
 import { JobConversation } from ".";
 
 const session = vi.hoisted(() => ({ value: { messages: [], busy: false } as { messages: object[]; busy: boolean; turnId?: string; ask?: object; asides?: object; error?: Error } }));
-vi.mock("../../components/ChatSessions", () => ({ UNCONFIRMED_SEND: "Couldn't confirm this was sent.", useBotChat: () => ({ session: session.value, send: vi.fn(), stop: vi.fn(), history: vi.fn(), showsReplies: () => undefined }) }));
+vi.mock("../../components/ChatSessions", () => ({ isUnconfirmed: (error: Error | null) => !!error?.message.startsWith("Couldn't confirm"), useBotChat: () => ({ session: session.value, send: vi.fn(), stop: vi.fn(), history: vi.fn(), showsReplies: () => undefined }) }));
 vi.mock("../../components/Composer", () => ({ Composer: ({ label, busyHint, context }: { label: string; busyHint?: string; context?: import("react").ReactNode }) => <>{context}<textarea aria-label={label} title={busyHint} /></> }));
 
 const job = { id: "scan", number: 2, title: "Scan", outcome: "Compare them", bot: "fern", team: "hollow", context: "", formats: [], created: "2026-12-30T09:00:00Z", state: "working" } as Job;

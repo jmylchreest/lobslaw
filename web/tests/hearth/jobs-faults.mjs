@@ -172,7 +172,8 @@ await workshop(async ({ browser, origin }) => {
     const row = page.locator('a[href="/threads/turn-9"]');
     await expect(row).toContainText("Pip’s last step may have run");
     await expect(row).toHaveAccessibleDescription(/Pip$/);
-    await expect(page.locator('a[href="/approvals/stuck-task"]')).toHaveCount(0);
+    // The chat beside the page has its own link to it.
+    await expect(page.getByRole("main").locator('a[href="/approvals/stuck-task"]')).toHaveCount(0);
   });
 
   await step("9 and 11: no wait is made up, and each part is isolated", async () => {

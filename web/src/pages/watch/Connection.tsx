@@ -1,6 +1,6 @@
 import { Check } from "../../ui/check";
 import { Field } from "../../ui/field";
-import type { WatchFields } from "./watchFields";
+import type { WatchFields } from "../../hearth/watchFields";
 
 /** The password, the exact fix and the follow-up job. */
 export function Connection({ fields, set, sample }: { fields: WatchFields; set: (change: Partial<WatchFields>) => void; sample: boolean }) {

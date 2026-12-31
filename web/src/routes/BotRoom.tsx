@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { toolDisplayName } from "../toolNames";
 import { oneLine, reveal, revealProse } from "../lib/hiddenText";
 import { HELD_WHY, useHeldWhileNew } from "../lib/holdNew";
+import { hasHiddenParts, HIDDEN_NOTICE } from "../lib/taskDecision";
 import { api, ApiError, type Bot, type InboxItem, type ReportReference, type TaskApproval, type TranscriptMessage } from "../api";
 import { InboxSummaryNotice } from "../components/InboxSummaryNotice";
 import { TaskEvidence } from "../components/TaskEvidence";
@@ -493,7 +494,7 @@ export function Approval({
   const busy = pending || answered;
   const [error, setError] = useState<Error | null>(null);
   const [notice, setNotice] = useState("");
-  const { fresh, guard } = useHeldWhileNew(JSON.stringify([ask.id, ask.reason, ask.resource]));
+  const { fresh, guard, box } = useHeldWhileNew(JSON.stringify([ask.id, ask.reason, ask.resource]));
   const reason = revealProse(ask.reason);
 
   // Arriving never takes focus from typing, or puts it on an answer.
@@ -548,9 +549,10 @@ export function Approval({
           {reveal(ask.resource)}
         </pre>
       )}
+      {hasHiddenParts(ask) && <p className="ask-reason">{HIDDEN_NOTICE}</p>}
       {error && <Err error={error} />}
       <span id={`ask-${ask.id}-held`} className="sr-only">{fresh ? HELD_WHY : ""}</span>
-      <div className="ask-btns">
+      <div ref={box} className="ask-btns">
         <button
           data-no-autofocus
           aria-disabled={fresh || undefined}

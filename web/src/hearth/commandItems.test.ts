@@ -57,7 +57,7 @@ describe("result grouping", () => {
   });
 
   it("matches local items and hobs below the server minimum, without a Workspace group", () => {
-    expect(shape("f")).toEqual([["Go to", ["page:/artifacts"]], ["Hobs", ["hob-bracken", "hob-fern"]]]);
+    expect(shape("f")).toEqual([["Go to", ["page:/artifacts"]], ["Actions", ["act-monitor"]], ["Hobs", ["hob-bracken", "hob-fern"]]]);
   });
 
   it("matches hobs by name, id or role, and sends the lead to their chat", () => {

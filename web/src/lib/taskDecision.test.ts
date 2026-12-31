@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import type { TaskApproval } from "../api";
 import { changedUnder, extraBudget } from "./taskDecision";
 
-const task = (revision: string, state: "WAITING" | "READY" | "RUNNING" | "OUTCOME_UNKNOWN"): TaskApproval => ({ id: "task", actor: "bot:fern", revision, state: `TASK_APPROVAL_STATE_${state}` });
+const task = (revision: string, state: "WAITING" | "READY" | "RUNNING" | "OUTCOME_UNKNOWN" | "EXPIRED"): TaskApproval => ({ id: "task", actor: "bot:fern", revision, state: `TASK_APPROVAL_STATE_${state}` });
 
 it("sends only an allowance that adds something and can be counted", () => {
   expect(extraBudget("2", "0", "0")).toEqual({ tool_calls: 2, spend_usd: 0, egress_bytes: 0 });
@@ -21,4 +21,6 @@ it("reports a change only where someone else moved a decision under the reader",
   expect(changedUnder(task("1", "WAITING"), task("1", "WAITING"))).toBe(false);
   expect(changedUnder(task("1", "WAITING"), task("2", "READY"), "2")).toBe(false);
   expect(changedUnder(task("1", "READY"), task("2", "RUNNING"))).toBe(false);
+  // It ran out of time, which keeps the revision.
+  expect(changedUnder(task("1", "WAITING"), task("1", "EXPIRED"))).toBe(true);
 });

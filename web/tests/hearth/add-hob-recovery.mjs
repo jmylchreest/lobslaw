@@ -1,7 +1,7 @@
 // Adding a hob: lost and refused replies, leaving, focus and drafts.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
-import { EVERY, workshopOf } from "./mocks/add-hob.mjs";
+import { EVERY, workshopOf } from "./helpers/add-hob.mjs";
 import { steps, workshop } from "./workshop.mjs";
 
 await workshop(async ({ browser, origin }) => {

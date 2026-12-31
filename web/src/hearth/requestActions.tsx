@@ -2,7 +2,7 @@ import { createContext, use, useCallback, useId, useRef, useState, type MouseEve
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { TaskApproval } from "../api";
 import { useChatSessions } from "../components/ChatSessions";
-import { HELD_WHY, type useHeldWhileNew } from "../lib/holdNew";
+import { HELD_WHY, useHeldWhileNew } from "../lib/holdNew";
 import { Message, MessageBody } from "../ui/message";
 import { askWhyRequest, sendAskWhy, type AskWhyRequest } from "./askWhy";
 import { HobPortrait } from "./HobPortrait";
@@ -131,50 +131,50 @@ export function AskWhy({ request, label, describedBy }: { request: AskWhyRequest
   </button>;
 }
 
+/** The sample's own request, answered in one click. */
+function SampleActions({ job, describedBy, children }: { job: string; describedBy?: string; children: ReactNode }) {
+  const { decideSample, quietSample } = useRequestContext()!;
+  const why = useId();
+  const [pending, setPending] = useState<SampleAction>();
+  const [failed, setFailed] = useState("");
+  const { fresh, guard, box } = useHeldWhileNew(job);
+  const choice = (action: SampleAction, label: string, sending: string, tone = "") =>
+    <button type="button" className={`hb-btn${tone}`} aria-disabled={fresh || undefined} aria-describedby={[describedBy, fresh && why].filter(Boolean).join(" ") || undefined}
+      aria-busy={pending === action || undefined} disabled={!!pending} onClick={guard((event: MouseEvent<HTMLButtonElement>) => {
+        setPending(action);
+        setFailed("");
+        decideSample(job, action, event.currentTarget).catch((error: Error) => setFailed(error.message)).finally(() => setPending(undefined));
+      })}>
+      {pending === action ? sending : label}
+    </button>;
+  return <div ref={box} className="hb-request-actions" data-no-autofocus>
+    {choice("approve", "Approve once", "Approving…", quietSample ? "" : " primary")}
+    {choice("deny", "Deny", "Denying…")}
+    {fresh && <span id={why} className="sr-only">{HELD_WHY}</span>}
+    {children}
+    {failed && <p className="hb-inline-error" role="alert">{failed}</p>}
+  </div>;
+}
+
 /** One click in the sample workshop; a real request only links to its page. */
-export function RequestActions({ bot, name, job, approval, task, demo, hold, describedBy, fallback, namedAsk }: {
+export function RequestActions({ bot, name, job, approval, task, demo, describedBy, fallback, namedAsk }: {
   bot: string;
   name: string;
   job?: Pick<Job, "id" | "bot" | "title" | "state" | "task">;
   approval?: TaskApproval;
   task?: string;
   demo?: boolean;
-  /** Just shown, so the sample's choices ignore presses. */
-  hold?: ReturnType<typeof useHeldWhileNew>;
   describedBy?: string;
   fallback: string;
   /** Name the hob on Ask why, where the card around it doesn't. */
   namedAsk?: boolean;
 }) {
   const context = useRequestContext();
-  const why = useId();
   const { pathname } = useLocation();
   // Only a hob can be asked in a thread; a request from a person or another actor gets no Ask why.
   const ask = (!approval || approval.actor.startsWith("bot:")) && <AskWhy request={askWhyRequest({ bot, name, job, approval, task: task ?? approval?.id ?? job?.task, demo })} label={namedAsk ? `Ask ${name} why` : "Ask why"} describedBy={describedBy} />;
-  const [pending, setPending] = useState<SampleAction>();
-  const [failed, setFailed] = useState("");
-  const taskId = task ?? (job?.task && !isSampleRequest(job, demo) ? job.task : undefined);
-  if (context && job && isSampleRequest(job, demo)) {
-    const held = hold?.fresh;
-    const guard = hold?.guard ?? (<T,>(act: T) => act);
-    const described = [describedBy, held && why].filter(Boolean).join(" ") || undefined;
-    const decide = (action: SampleAction, from: HTMLElement) => {
-      setPending(action);
-      setFailed("");
-      context.decideSample(job.id, action, from).catch((error: Error) => setFailed(error.message)).finally(() => setPending(undefined));
-    };
-    return <div className="hb-request-actions" data-no-autofocus>
-      <button type="button" className={context.quietSample ? "hb-btn" : "hb-btn primary"} aria-disabled={held || undefined} aria-describedby={described} aria-busy={pending === "approve" || undefined} disabled={!!pending} onClick={guard((event: MouseEvent<HTMLButtonElement>) => decide("approve", event.currentTarget))}>
-        {pending === "approve" ? "Approving…" : "Approve once"}
-      </button>
-      <button type="button" className="hb-btn" aria-disabled={held || undefined} aria-describedby={described} aria-busy={pending === "deny" || undefined} disabled={!!pending} onClick={guard((event: MouseEvent<HTMLButtonElement>) => decide("deny", event.currentTarget))}>
-        {pending === "deny" ? "Denying…" : "Deny"}
-      </button>
-      {held && <span id={why} className="sr-only">{HELD_WHY}</span>}
-      {ask}
-      {failed && <p className="hb-inline-error" role="alert">{failed}</p>}
-    </div>;
-  }
+  if (context && job && isSampleRequest(job, demo)) return <SampleActions job={job.id} describedBy={describedBy}>{ask}</SampleActions>;
+  const taskId = task ?? job?.task;
   const real = context && taskId;
   const to = real ? `/approvals/${encodeURIComponent(taskId)}` : fallback;
   return <div className="hb-request-actions">

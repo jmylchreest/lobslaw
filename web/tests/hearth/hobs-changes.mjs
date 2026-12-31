@@ -1,8 +1,8 @@
-// The hob pages after a change that failed, was lost or was overtaken, and what they show.
+// The hob pages after a change that failed, was lost or overtaken.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { workshop } from "./workshop.mjs";
-import { fakeRoster, hobs } from "./hobs-roster.mjs";
+import { fakeRoster, hobs } from "./helpers/hobs-roster.mjs";
 
 const only = process.env.ONLY?.split(",");
 await workshop(async ({ browser, origin, post, snapshot }) => {
@@ -113,6 +113,53 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await page.close();
   });
 
+  await step("M a list read before a change and landing after it undoes nothing", async () => {
+    const groups = [{ id: "hollow", name: "Hollow", is_default: true }];
+    const { page, fake } = await open({ groups });
+    await rest(page).waitFor();
+    // Holds one read; the workshop's new name shows it has landed.
+    const holdRead = async name => {
+      let release, taken;
+      const held = new Promise(resolve => { release = resolve; }), asked = new Promise(resolve => { taken = resolve; });
+      const older = structuredClone(fake.bots);
+      await page.route(url => url.pathname === "/v1/bots", async route => {
+        taken();
+        await held;
+        await route.fulfill({ json: { bots: older } });
+      }, { times: 1 });
+      groups[0].name = name;
+      await page.evaluate(() => dispatchEvent(new Event("lobslaw:chat-completed")));
+      await asked;
+      return async () => {
+        const landed = page.waitForResponse(answer => new URL(answer.url()).pathname === "/v1/bots");
+        release();
+        await landed;
+        await page.locator(".hb-workshop-name").filter({ hasText: name }).waitFor();
+        await page.waitForTimeout(300);
+      };
+    };
+    const landRest = await holdRead("Hollow after rest");
+    // Reads after the change fail, and say nothing about it either.
+    fake.unread = true;
+    await rest(page).click();
+    await see(page, "Fern is resting");
+    await landRest();
+    const wake = page.getByRole("button", { name: "Wake up" });
+    await expect(wake).toBeVisible();
+    fake.unread = false;
+    await wake.click();
+    await see(page, "Fern is back at work");
+    assert.deepEqual(fake.writes.map(write => write.body.revision), [1, 2], "waking sent an old revision");
+    const landDelete = await holdRead("Hollow after delete");
+    await remove(page);
+    await see(page, "Fern deleted");
+    await landDelete();
+    await expect(page.locator(".hb-hob-card")).toHaveCount(2);
+    await page.goBack();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("No hob here");
+    await page.close();
+  });
+
   const asking = async page => {
     const turn = { id: "held", created_at: new Date().toISOString(), updated_at: new Date().toISOString(), state: "waiting", event: "needs_confirmation", message: "Read it", data: { promptId: "pp", reason: "Read the notebook?" } };
     await page.route(url => url.pathname === "/v1/chat-turns" && url.searchParams.get("bot") === "fern", route => route.fulfill({ json: { turn } }));
@@ -144,6 +191,18 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await page.getByRole("button", { name: "Save notes" }).click();
     await see(page, "Notes for Fern saved");
     assert.equal(await saved(), "mine");
+    await page.close();
+  });
+  await step("E3 a note saved elsewhere while this one is on its way is not lost", async () => {
+    await note("first");
+    const { page } = await open({});
+    await page.route("**/v1/hearth/notes", async route => { await note("theirs"); await route.continue(); }, { times: 1 });
+    await notes(page).fill("mine");
+    await page.getByRole("button", { name: "Save notes" }).click();
+    await see(page, "The saved note changed elsewhere.");
+    assert.equal(await saved(), "theirs");
+    await expect(page.getByRole("group", { name: "The saved note changed" })).toContainText("theirs");
+    await expect(notes(page)).toHaveValue("mine");
     await page.close();
   });
   await step("E2 the newer note can be taken instead", async () => {
@@ -220,9 +279,10 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await page.close();
   });
 
-  await step("K a job's way back is called Hobs", async () => {
+  await step("K a job leads to its hob's page", async () => {
     const { page } = await open({}, "/jobs/pricing-scan");
-    await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link")).toHaveText("Hobs");
+    await page.getByRole("link", { name: "About Fern", exact: true }).click();
+    await expect(page).toHaveURL(origin + "/hobs/fern");
     await page.close();
   });
 

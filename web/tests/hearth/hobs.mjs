@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { assertHobAccessibility, assertTapArea, shellFit, workshop } from "./workshop.mjs";
-import { fakeRoster, hobs } from "./hobs-roster.mjs";
+import { fakeRoster, hobs } from "./helpers/hobs-roster.mjs";
 
 await workshop(async ({ browser, origin }) => {
   const open = async (options, path = "/hobs", viewport = { width: 1440, height: 950 }) => {
@@ -80,8 +80,10 @@ await workshop(async ({ browser, origin }) => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fern");
     await expect(page.locator(".hb-chat-panel")).toContainText("Fern");
     await page.getByRole("button", { name: "Give a job", exact: true }).click();
-    await expect(page.getByRole("dialog")).toContainText("Fern");
-    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(origin + "/jobs/new");
+    await expect(page.getByRole("radio", { name: "Fern", exact: true })).toBeChecked();
+    await page.goBack();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fern");
     await assertHobAccessibility(page);
 
     await page.getByRole("textbox", { name: "Standing notes" }).fill("We buy in pounds.");
@@ -89,7 +91,7 @@ await workshop(async ({ browser, origin }) => {
     await expect(page.getByText("Notes for Fern saved")).toBeVisible();
     await page.reload();
     await expect(page.getByRole("textbox", { name: "Standing notes" })).toHaveValue("We buy in pounds.");
-    await expect(page.getByRole("link", { name: "Add a monitor" })).toHaveAttribute("href", "/schedules/monitor?bot=fern");
+    await expect(page.getByRole("link", { name: "Watch for a change" })).toHaveAttribute("href", "/schedules/monitor?bot=fern");
     await page.close();
   }
 

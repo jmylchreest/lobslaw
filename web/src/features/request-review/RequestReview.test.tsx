@@ -6,7 +6,7 @@ import type { Job } from "../../hearth/model";
 import { RequestActionsProvider } from "../../hearth/requestActions";
 import { taskOffers, type Offer } from "../../lib/taskDecision";
 import { TaskCard } from "../../routes/TaskApprovals";
-import { money, RequestReview, SampleReview, size } from "./RequestReview";
+import { money, RequestReview, SampleReview, size, unconfirmed } from "./RequestReview";
 
 vi.mock("../../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {}, send: async () => {} }) }));
 
@@ -160,4 +160,24 @@ it("says when it was asked beside the name, and keeps the region for failed chec
   const html = review(task("WAITING", { createdAt: "2026-12-09T11:00:00Z" }));
   expect(html).toMatch(/Fern<\/h2><p class="hb-review-muted">Asked /);
   expect(html).toContain('class="hb-review-muted hb-review-stale" role="status"></p>');
+});
+
+it("says how a request stands only as far as is known", () => {
+  const said = (asked: TaskApproval, now: TaskApproval) => unconfirmed({ offer: "cancel", asked, phase: "lost" }, now, true).replace("Your answer was sent, but no reply came back. ", "");
+  expect(said(task("WAITING"), task("WAITING"))).toBe("It is unchanged and still waiting.");
+  // Time running out changes the state but not the revision.
+  expect(said(task("RUNNING"), task("OUTCOME_UNKNOWN"))).toBe("It has changed since. Check it again.");
+  expect(said(task("RUNNING"), task("RUNNING"))).toBe("It shows as Running.");
+  expect(said(task("WAITING"), task("READY", { revision: "4" }))).toBe("It has been answered and shows as Queued.");
+});
+
+it("warns on the older console too, above the choices, whether or not there are parameters", () => {
+  const { parameters: _, ...bare } = operation;
+  for (const marked of [{ ...bare, hasHiddenParts: true }, { ...bare, resource: "https://x.example/?t=[REDACTED]" }, operation]) {
+    const html = card(task("WAITING", { operation: marked }));
+    expect(html).toContain("Some passwords and keys may be hidden.");
+    expect(html.indexOf("The hidden part will run too.")).toBeGreaterThan(0);
+    expect(html.indexOf("The hidden part will run too.")).toBeLessThan(html.indexOf("<fieldset"));
+  }
+  expect(card(task("WAITING", { operation: bare }))).not.toMatch(/hidden part|may be hidden/);
 });

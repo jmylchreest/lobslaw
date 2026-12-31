@@ -165,7 +165,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   const bar = phone.getByRole("navigation", { name: "Sections" });
   await expect(bar.getByRole("link", { name: "Jobs", exact: true })).toHaveAttribute("aria-current", "page");
   await bar.getByRole("button", { name: "More" }).tap();
-  await phone.getByRole("link", { name: "Team", exact: true }).waitFor();
+  await phone.getByRole("link", { name: "Hobs", exact: true }).waitFor();
   assert.equal(await phone.getByRole("link", { name: "All jobs" }).count(), 0);
   await phone.keyboard.press("Escape");
   await assertHobAccessibility(phone);
