@@ -4,6 +4,7 @@ import { Opening, Unreachable } from "../frame/gates";
 import { Stage } from "../frame/Stage";
 import { GatePage } from "../templates/gate-page";
 import { Err, SubmitButton } from "./ui";
+import { accountLeft } from "../lib/account";
 import { clearLocalPush } from "../pushBinding";
 
 const signInFlag = "hob:signed-in:v1";
@@ -25,31 +26,54 @@ export function LoginGate({ children }: { children: ReactNode }) {
   const [needLogin, setNeedLogin] = useState(false);
   const [error, setError] = useState<Error | null>(null);
 
-  const refresh = useCallback(() => {
-    api.session()
-      .then((s) => { rememberSignIn(); setUserId(s.user_id); setNeedLogin(false); setError(null); })
-      .catch((e: Error) => {
-        if (e instanceof ApiError && e.status === 401) {
-          setNeedLogin(true);
-          setUserId(null);
-          setError(null);
-          return;
-        }
-        setError(e);
-      });
-  }, []);
-  useEffect(refresh, [refresh]);
-  useEffect(() => {
-    window.addEventListener("online", refresh);
-    return () => window.removeEventListener("online", refresh);
-  }, [refresh]);
-  useEffect(() => {
-    function bounce() { void clearLocalPush().catch(() => {}); setNeedLogin(true); setUserId(null); setError(null); }
-    window.addEventListener("lobslaw:unauthorized", bounce);
-    return () => window.removeEventListener("lobslaw:unauthorized", bounce);
-  }, []);
+  const who = useRef<string>(undefined), asked = useRef(0);
+  const otherTabs = useRef<BroadcastChannel>(undefined);
 
-  if (needLogin) return <SignIn onIn={refresh} error={error} onClearError={() => setError(null)} />;
+  const enter = useCallback((id?: string) => {
+    // Nothing one account leaves behind is shown to the next.
+    if (who.current && who.current !== id) {
+      accountLeft();
+      void clearLocalPush().catch(() => {});
+    }
+    who.current = id;
+    setUserId(id ?? null);
+    setNeedLogin(!id);
+    setError(null);
+  }, []);
+  const refresh = useCallback(() => {
+    const turn = ++asked.current;
+    api.session().then(s => {
+      if (turn !== asked.current) return;
+      rememberSignIn();
+      enter(s.user_id);
+    }, (e: Error) => {
+      if (turn !== asked.current) return;
+      if (e instanceof ApiError && e.status === 401) enter();
+      else setError(e);
+    });
+  }, [enter]);
+  useEffect(() => {
+    refresh();
+    // Another tab shares this sign-in and may have changed it.
+    const back = () => { if (!document.hidden) refresh(); };
+    const bounce = () => enter();
+    const channel = otherTabs.current = new BroadcastChannel("hob:account");
+    channel.onmessage = refresh;
+    window.addEventListener("online", refresh);
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("lobslaw:unauthorized", bounce);
+    return () => {
+      channel.close();
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("lobslaw:unauthorized", bounce);
+    };
+  }, [refresh, enter]);
+  const signedIn = () => { refresh(); otherTabs.current?.postMessage("signed in"); };
+
+  if (needLogin) return <SignIn onIn={signedIn} error={error} onClearError={() => setError(null)} />;
   if (!userId) return <Stage>{error ? <Unreachable onRetry={refresh} /> : <Opening />}</Stage>;
   // Keyed, so a change of account keeps nothing unsent.
   return <Fragment key={userId}>{children}</Fragment>;

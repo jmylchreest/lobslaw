@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { ApiError, type TaskApproval } from "../api";
+import { onAccountLeft } from "./account";
 import { TASK_DECIDED, taskState, type Offer } from "./taskDecision";
 
 /** How long to wait before saying no reply has come. */
@@ -50,7 +51,7 @@ export function forgetAll() {
   decisions = new Map();
   for (const listener of listeners) listener();
 }
-if (typeof window !== "undefined") window.addEventListener("lobslaw:unauthorized", forgetAll);
+onAccountLeft(forgetAll);
 
 const announce = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(TASK_DECIDED)); };
 
