@@ -181,10 +181,9 @@
   .hb-suggestions .hb-chip { position: relative; min-height: 36px; }
   .hb-suggestions .hb-chip::before { content: ""; position: absolute; inset: -5px -1px; }
   .hb-room .composer { padding: 8px 10px 10px; }
-  .hb-room .composer-in.docked { flex-direction: row; align-items: center; padding: 5px 5px 5px 14px; }
-  .hb-room .composer-in.docked .composer-field { flex: 1; min-width: 0; }
-  .hb-room .composer-in.docked .ta { padding: 10px 0; border-radius: 0; font-size: 16px; }
-  .composer-tools { gap: 10px; padding: 0; }
+  .hb-room .composer-in.docked .ta { font-size: 16px; }
+  .composer-tools { gap: 10px; }
+  .hb-room .composer-tools :is(.composer-send, .composer-stop) { margin-left: auto; }
   .hb-room .composer-tools .composer-hint,.hb-command + .hb-command { display: none; }
   .hb-command,.hb-room .composer-tools .attach-button,.hb-room .composer-tools .composer-send,.hb-room .composer-tools .composer-stop { position: relative; height: 36px; min-height: 36px; }
   .hb-room .composer-tools .attach-button { width: 36px; }

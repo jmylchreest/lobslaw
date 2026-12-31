@@ -253,13 +253,28 @@ await workshop(async ({ browser, origin }) => {
     await short.close();
   }
 
-  // A phone on its side still opens with the whole message box in sight.
-  for (const viewport of [{ width: 667, height: 375 }, { width: 375, height: 380 }]) {
+  // On a phone the words get the whole width, with the buttons beneath.
+  for (const [width, path] of [[390, "/bots/bracken"], [320, "/bots/bracken"], [390, "/threads/support-report"]]) {
+    const phone = await browser.newPage({ viewport: { width, height: 740 }, serviceWorkers: "block", timezoneId: "UTC", hasTouch: true, isMobile: true });
+    await phone.goto(origin + path);
+    const words = phone.locator(".composer textarea"), send = phone.locator(".composer-send");
+    await words.fill("Could you compare the three broadband quotes and tell me which one is cheapest over two years?");
+    const [box, text, button] = [await phone.locator(".composer-in").boundingBox(), await words.boundingBox(), await send.boundingBox()];
+    assert.ok(text.width >= box.width - 4, `the words get ${text.width}px of ${box.width}px at ${width}px on ${path}`);
+    assert.ok(button.y >= text.y + text.height && button.x + button.width <= box.x + box.width, `Send is out of place at ${width}px on ${path}`);
+    assert.ok(await words.evaluate(el => el.scrollHeight <= el.clientHeight + 1), `the message is cut off at ${width}px on ${path}`);
+    await phone.close();
+  }
+
+  // On its side or sharing the screen, a phone still shows the whole message box.
+  for (const viewport of [{ width: 667, height: 375 }, { width: 375, height: 400 }]) {
     const side = await browser.newPage({ viewport, serviceWorkers: "block", timezoneId: "UTC" });
     await side.goto(origin + "/bots/bracken");
-    const { y, height } = await side.locator(".composer-in").boundingBox();
-    const bar = await side.locator(".hb-tabbar").boundingBox().catch(() => null);
-    assert.ok(y + height <= (bar?.y ?? viewport.height), `the message box ends at ${y + height}px of ${viewport.height}`);
+    await side.locator(".composer-send").waitFor();
+    await expect.poll(() => side.evaluate(() => {
+      const bar = document.querySelector(".hb-tabbar")?.getBoundingClientRect().top ?? innerHeight;
+      return Math.max(0, document.querySelector(".composer-in").getBoundingClientRect().bottom - bar);
+    }), `the message box is not all in sight at ${viewport.width}x${viewport.height}`).toBe(0);
     await side.close();
   }
 
