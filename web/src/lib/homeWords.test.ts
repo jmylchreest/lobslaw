@@ -17,7 +17,10 @@ it("calls a hob's question a question", () => {
 
 it("says the day is done only in the evening with the diary read and nothing ahead", () => {
   expect(words({ hour: 19 })).toEqual({ title: "All done for today.", intro: "Nobody needs you. Nothing is running." });
-  expect(words({ hour: 19, dayKnown: false }).title).toBe("All clear.");
+  for (const hour of [10, 19]) {
+    expect(words({ hour, dayKnown: false })).toEqual({ title: "Nobody needs you.", intro: "Nothing is running. The calendar hasn’t been read." });
+  }
+  expect(words({ needs: 1, hour: 19, dayKnown: false }).title).toBe("One thing needs you.");
   expect(words({ hour: 10 }).title).toBe("All clear.");
   expect(words({ hour: 2 }).title).toBe("All done for today.");
   expect(words({ hour: 19, due: 1 }).title).toBe("All quiet for now.");

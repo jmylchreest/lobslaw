@@ -76,8 +76,12 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await ask("home-1", "Supplier price list", "fern");
   await ask("home-2", "Support summary", "pip");
   await expect(requests).toHaveCount(2);
-  const all = main.getByRole("link", { name: "See all 3 requests", exact: true });
-  await expect(all).toHaveAttribute("href", "/threads");
+  const all = main.getByRole("button", { name: "See all 3 requests", exact: true }), fewer = main.getByRole("button", { name: "Show fewer requests", exact: true });
+  await all.press("Enter");
+  await expect(requests).toHaveCount(3);
+  await expect(fewer).toBeFocused();
+  await fewer.press("Enter");
+  await expect(requests).toHaveCount(2);
   await expect(main.getByRole("region", { name: "New for you", exact: true })).toHaveCount(0);
   // Two requests can share a heading, so compare their details.
   const first = requests.first().getByText(/^Read-only, for /);
