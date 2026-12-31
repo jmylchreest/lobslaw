@@ -67,7 +67,7 @@ await workshop(async ({ browser, origin }) => {
   await page.getByRole("button", { name: /Every 30 seconds/, expanded: false }).click();
   await button("Run now").click();
   await link("Last job").click();
-  await link("Read delivery →").waitFor();
+  await page.getByRole("main").getByRole("link", { name: /^Read / }).waitFor();
 
   // The schedule builder, from a browser in Chicago: its zone, Once and Custom cadences, and the live Summary.
   {

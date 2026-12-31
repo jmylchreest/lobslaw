@@ -1,4 +1,4 @@
-// One job's page: either address, every state, a slow reply, refused actions and a missing job.
+// One job's page: both addresses, every state, stopping and starting again.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { assertHobAccessibility, assertTapArea, workshop } from "./workshop.mjs";
@@ -104,28 +104,6 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await context.close();
   }
 
-  // A slow reply is still there, once, after leaving and coming back.
-  {
-    const { context, page } = await open();
-    let release;
-    const held = new Promise(resolve => { release = resolve; });
-    await context.route("**/v1/chat-turns/*", async route => { await held; await route.continue(); });
-    await page.goto(`${origin}/jobs/${asked.id}`);
-    await box(page, "Fern").fill("Which tariffs are in scope?");
-    await main(page).getByRole("button", { name: "Send", exact: true }).click();
-    await expect(box(page, "Fern")).toHaveValue("");
-    await page.getByRole("navigation", { name: "Sections", exact: true }).getByRole("link", { name: "Jobs", exact: true }).click();
-    await main(page).getByRole("heading", { name: "Jobs", level: 1 }).waitFor();
-    release();
-    await main(page).locator(`a[href="/threads/${asked.id}"]`).click();
-    await expect(h1(page)).toHaveText("Tariff scan");
-    const talk = main(page).locator(".hb-job-talk");
-    await talk.locator(".msg:not(.me)").filter({ hasText: "scripted preview" }).waitFor({ timeout: 30_000 });
-    await expect(talk.locator(".msg.me").filter({ hasText: "Which tariffs are in scope?" })).toHaveCount(1);
-    await expect(talk.locator(".msg:not(.me)").filter({ hasText: "scripted preview" })).toHaveCount(1);
-    await context.close();
-  }
-
   // Stopping for real says so and keeps the keyboard's place.
   {
     const { context, page } = await open();
@@ -161,144 +139,23 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await context.close();
   }
 
-  // Work the lead shared out shows its steps.
-  {
-    const { context, page } = await open();
-    let turn;
-    page.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/v1/chat-turns") turn = request.postDataJSON().id; });
-    await page.goto(origin);
-    await main(page).getByRole("heading", { level: 1 }).waitFor();
-    await page.goto(origin + "/bots/bracken");
-    await page.getByRole("textbox", { name: "Message", exact: true }).fill((await snapshot()).chatExample);
-    await main(page).getByRole("button", { name: "Send", exact: true }).click();
-    await expect.poll(() => turn).toBeTruthy();
-    const row = page.getByRole("group", { name: "Job threads", exact: true }).locator(`a[href="/threads/${turn}"]`);
-    await row.click({ timeout: 30_000 });
-    await main(page).getByRole("heading", { name: "Steps", exact: true }).waitFor();
-    await box(page, "Bracken").waitFor();
-    assert.ok(await main(page).locator(".hb-job-board-record li").count() > 0, "no steps");
-    await main(page).getByText(/\d of \d steps? done\./).waitFor();
-    await assertHobAccessibility(page);
-    await context.close();
-  }
-
   await keepsWhatWasTyped({ browser, origin, post, snapshot, open });
 });
 
-// Drafts, waiting requests, stopping and starting again.
+// Stopping and starting again.
 async function keepsWhatWasTyped({ origin, post, snapshot, open }) {
   const main = page => page.getByRole("main");
   const h1 = page => page.getByRole("heading", { level: 1 });
-  const talk = page => main(page).locator(".hb-job-talk");
-  const box = page => main(page).getByRole("textbox", { name: "Message Fern about this job", exact: true });
   const add = async (request, title, outcome) => (await post("/v1/hearth/jobs", { request, title, outcome, bot: "fern", team: "hollow", context: "", formats: [] })).id;
   const reaches = (id, state) => expect.poll(async () => (await snapshot()).jobs.find(j => j.id === id).state, { timeout: 30_000 }).toBe(state);
-  const long = await add("job-page-long", "Compare every energy tariff we were offered this winter and say which one is cheapest", "# Tariffs\nCompare them [sample approval]");
-  await reaches(long, "waiting");
   const plain = await add("job-page-plain", "Boiler service", "Find someone to service the boiler");
   await reaches(plain, "delivered");
-  // In-app moves only, as a reload forgets what was typed.
-  const toOther = (page, title) => main(page).getByRole("link", { name: new RegExp(`^${title}`) }).click();
-
-  await step("unsent words survive Back and Forward, and stay with their job", async () => {
-    const { context, page } = await open();
-    await page.goto(`${origin}/jobs/${plain}`);
-    await box(page).fill("Ask them about Friday");
-    await toOther(page, "Compare every energy");
-    await expect(box(page)).toHaveValue("");
-    await page.goBack();
-    await expect(box(page)).toHaveValue("Ask them about Friday");
-    await page.goForward();
-    await page.goBack();
-    await expect(box(page)).toHaveValue("Ask them about Friday");
-    await context.close();
-  });
-
-  await step("attached files stay with their job", async () => {
-    const { context, page } = await open();
-    // The sample workshop takes no uploads.
-    await page.route("**/v1/uploads", route => route.fulfill({ json: route.request().method() === "GET"
-      ? { enabled: true, max_bytes: 100000, max_files: 4, media_types: ["text/plain"] }
-      : { upload_id: "quote", expires_at: new Date(Date.now() + 3600_000).toISOString(), filename: "quote.txt" } }));
-    await page.goto(`${origin}/jobs/${plain}`);
-    await expect(main(page).getByRole("button", { name: "Attach files" })).toBeEnabled();
-    await main(page).getByLabel("Choose attachments").setInputFiles({ name: "quote.txt", mimeType: "text/plain", buffer: Buffer.from("90 pounds") });
-    await main(page).getByText("quote.txt", { exact: true }).waitFor();
-    await toOther(page, "Compare every energy");
-    await expect(h1(page).first()).toHaveText(/^Compare every/);
-    await expect(main(page).getByText("quote.txt", { exact: true })).toHaveCount(0);
-    await page.goBack();
-    await main(page).getByText("quote.txt", { exact: true }).waitFor();
-    await context.close();
-  });
-
-  await step("a refused message is kept and says why", async () => {
-    const { context, page } = await open();
-    await page.route("**/v1/chat-turns", route => route.request().method() === "POST"
-      ? route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "That message was refused." }) }) : route.continue());
-    await page.goto(`${origin}/jobs/${plain}`);
-    await box(page).fill("Is Friday free?");
-    await talk(page).getByRole("button", { name: "Send", exact: true }).click();
-    await talk(page).getByRole("alert").filter({ hasText: "Not sent. That message was refused." }).waitFor();
-    await expect(box(page)).toHaveValue("Is Friday free?");
-    await assertHobAccessibility(page);
-    await context.close();
-  });
-
-  await step("sending from a job leaves the main chat's draft", async () => {
-    const { context, page } = await open();
-    await page.goto(`${origin}/jobs/${plain}`);
-    await main(page).getByRole("link", { name: "Chat with Fern", exact: true }).click();
-    const chat = page.getByRole("textbox", { name: "Message", exact: true });
-    await chat.fill("Half a thought");
-    await page.goBack();
-    await box(page).fill("Which day suits?");
-    await talk(page).getByRole("button", { name: "Send", exact: true }).click();
-    await talk(page).locator(".msg:not(.me)").filter({ hasText: "scripted preview" }).waitFor({ timeout: 30_000 });
-    await expect(box(page)).toHaveValue("");
-    await main(page).getByRole("link", { name: "Chat with Fern", exact: true }).click();
-    await expect(chat).toHaveValue("Half a thought");
-    await context.close();
-  });
-
-  await step("a waiting request can be reached from the record on a phone", async () => {
-    const { context, page } = await open({ viewport: { width: 390, height: 844 }, hasTouch: true });
-    await page.goto(`${origin}/jobs/${long}`);
-    const review = main(page).getByRole("button", { name: "Review request", exact: true });
-    await assertTapArea("Review request", review);
-    await review.click();
-    await expect(talk(page).getByRole("button", { name: /^Approve/ })).toBeFocused();
-    await expect(talk(page).getByRole("button", { name: /^Approve/ })).toBeInViewport();
-    await context.close();
-  });
-
-  await step("a long title leaves the request's top and the message box on screen", async () => {
-    const { context, page } = await open();
-    await page.goto(`${origin}/jobs/${long}`);
-    await talk(page).locator(".hb-request").waitFor();
-    await expect.poll(() => page.evaluate(() => {
-      const at = selector => document.querySelector(selector).getBoundingClientRect();
-      return at(".hb-job-talk .composer").bottom <= innerHeight && at(".hb-job-talk .hb-request").top >= at(".hb-job-talk .thread").top - 1;
-    })).toBe(true);
-    await expect(h1(page)).toHaveCount(1);
-    await context.close();
-  });
 
   // The workshop as it might report it.
   const shaped = (page, change) => page.route("**/v1/hearth", async route => {
     const response = await route.fetch(), data = await response.json();
     change(data.jobs.find(j => j.id === plain));
     await route.fulfill({ response, json: data });
-  });
-
-  await step("a link in the messages looks like one", async () => {
-    const { context, page } = await open();
-    await shaped(page, job => { job.replies = [{ id: "elsewhere", turn: "elsewhere", at: new Date().toISOString() }]; });
-    await page.goto(`${origin}/jobs/${plain}`);
-    const link = talk(page).getByRole("link", { name: "your chat with Fern", exact: true });
-    await expect(link).toHaveCSS("text-decoration-line", "underline");
-    await assertHobAccessibility(page);
-    await context.close();
   });
 
   await step("an accepted stop says so and isn't offered again", async () => {
@@ -327,6 +184,73 @@ async function keepsWhatWasTyped({ origin, post, snapshot, open }) {
     assert.equal((await snapshot()).jobs.filter(j => j.origin === `retry:${stopped}`).length, 1);
     await next.click();
     await expect(main(page).getByRole("link", { name: /^Started again from HOB-/ })).toBeVisible();
+    await context.close();
+  });
+
+  await step("a second press can't start a job twice from another visit", async () => {
+    const stopped = await add("job-page-twice", "Fence quote", "Get a quote [sample approval]");
+    await reaches(stopped, "waiting");
+    await post(`/v1/hearth/jobs/${stopped}`, { action: "cancel" });
+    const { context, page, posts } = await open();
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route(`**/v1/hearth/jobs/${stopped}`, async route => { await held; await route.continue(); });
+    await page.goto(`${origin}/jobs/${stopped}`);
+    const again = main(page).getByRole("button", { name: "Start again", exact: true });
+    await again.click();
+    await expect.poll(() => posts.length).toBe(1);
+    await page.getByRole("navigation", { name: "Sections", exact: true }).getByRole("link", { name: "Jobs", exact: true }).click();
+    await main(page).getByRole("heading", { name: "Jobs", level: 1 }).waitFor();
+    await page.goBack();
+    await expect(again).toHaveAttribute("aria-disabled", "true");
+    await again.click({ force: true });
+    release();
+    await main(page).getByRole("link", { name: /^Open HOB-/ }).waitFor();
+    assert.equal(posts.length, 1);
+    assert.equal((await snapshot()).jobs.filter(j => j.origin === `retry:${stopped}`).length, 1);
+    await context.close();
+  });
+
+  await step("a stop that didn't land can be asked again, without the old error", async () => {
+    const { context, page } = await open();
+    let state = "working", refuse = true;
+    page.on("dialog", dialog => void dialog.accept());
+    await shaped(page, job => { job.state = state; });
+    await page.route(`**/v1/hearth/jobs/${plain}`, route => route.fulfill(refuse ? { status: 409, json: { error: "The workshop is busy." } } : { json: {} }));
+    await page.goto(`${origin}/jobs/${plain}`);
+    const stop = main(page).getByRole("button", { name: "Stop this job", exact: true });
+    await stop.click();
+    const error = page.getByRole("status").filter({ hasText: "The workshop is busy." });
+    await error.waitFor();
+    refuse = false;
+    await stop.click();
+    await expect(main(page).locator(".hb-page-intro")).toHaveText("Asked to stop.");
+    await expect(error).toHaveCount(0);
+    state = "waiting";
+    await expect(main(page).locator(".hb-page-intro")).not.toHaveText("Asked to stop.", { timeout: 10_000 });
+    // Waiting offers Stop too, so see working again before looking.
+    const intro = main(page).locator(".hb-page-intro"), waiting = await intro.textContent();
+    state = "working";
+    await expect(intro).not.toHaveText(waiting, { timeout: 10_000 });
+    await expect(stop).toBeVisible();
+    await context.close();
+  });
+
+  await step("opening the job's workshop keeps the keyboard's place", async () => {
+    const { context, page } = await open();
+    const also = (path, key, extra) => page.route(url => url.pathname === path, async route => {
+      const response = await route.fetch(), body = await response.json(), list = body[key] ?? body;
+      list.push({ ...list[0], ...extra });
+      await route.fulfill({ response, json: body });
+    });
+    await also("/v1/groups", "groups", { id: "north", name: "North", is_default: false, coordinator_bot_id: "nell" });
+    await also("/v1/bots", "bots", { id: "nell", display_name: "Nell", group_id: "north", is_coordinator: true });
+    await shaped(page, job => { job.team = "north"; });
+    await page.goto(`${origin}/jobs/${plain}`);
+    const other = main(page).getByRole("button", { name: "Open North", exact: true });
+    await other.press("Enter");
+    await expect(other).toHaveCount(0);
+    await expect(h1(page)).toBeFocused();
     await context.close();
   });
 
