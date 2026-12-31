@@ -75,7 +75,7 @@ export function HomeDay() {
   }
 
   // The approvals list holds only real task requests.
-  const listed = requests.slice(ROW).every(request => request.approval && !isSampleRequest(request.job, state.demo));
+  const listed = requests.every(request => request.approval && !isSampleRequest(request.job, state.demo));
   const requestCards = cards.map(request => <RequestCard key={request.key} bot={request.bot} name={botName(bots, request.bot)}
     job={request.job} approval={request.approval} question={request.question} demo={state.demo}
     focusLater={phone && request.key === shownKey}
