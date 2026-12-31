@@ -31,7 +31,7 @@ On **Files** and on a report, a hob’s chat sits to the left of the page when t
 
 **Schedules** also lists your bot routines beside Hearth schedules. Expand **Run history** for recent dispatches, skips, execution and pending approvals. **Stored in Inbox** is workspace evidence; **Delivery: unknown** means there is no delivery evidence for that occurrence.
 
-**Settings** saves each change as you make it and says **Saved.** once the server has accepted it. A refused change goes back, with the reason, and leaving the page does not stop a save. Preferences have no revision, so if two people change the same one, the later save wins. Under **How hard they work** are the cluster-wide limits on each turn. These wait for **Save**, show who last changed them, and only an operator can change them. **System settings** lists what still needs `config.toml` and a restart.
+**Settings** saves each change as you make it and says **Saved.** once the server has accepted it. A refused change goes back, with the reason, and leaving the page does not stop a save. Only what you change is sent, so changes made in two places at once are both kept; if they are to the same preference, the later save wins. Under **How hard they work** are the cluster-wide limits on each turn. These wait for **Save**, show who last changed them, and only an operator can change them. **System settings** lists what still needs `config.toml` and a restart.
 
 **Appearance** in Settings switches between **System**, **Light** and **Dark**. System follows the device; the choice is saved in this browser. The lane behind each page follows your clock, with a rough sunrise and sunset for your time zone. Turn off **Follow my time of day** to keep it daytime, or **Let the house move** to keep it still.
 

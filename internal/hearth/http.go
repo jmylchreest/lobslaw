@@ -395,28 +395,51 @@ func (s *Service) createMonitor(w http.ResponseWriter, r *http.Request, owner st
 	result(w, m.Monitor, err)
 }
 
+// preferencesPatch changes only the fields it carries, so two changes made at
+// once both land. Pausing source checks has its own request.
+type preferencesPatch struct {
+	Sound        *bool   `json:"sound"`
+	ChecksPaused *bool   `json:"checksPaused"`
+	QuietStart   *string `json:"quietStart"`
+	QuietEnd     *string `json:"quietEnd"`
+	Timezone     *string `json:"timezone"`
+}
+
+func (p preferencesPatch) apply(prefs *Preferences) error {
+	next := *prefs
+	if p.Sound != nil {
+		next.Sound = *p.Sound
+	}
+	if p.Timezone != nil {
+		if _, err := workspaceLocation(*p.Timezone); err != nil {
+			return errors.New("enter an IANA timezone")
+		}
+		next.Timezone = *p.Timezone
+	}
+	if p.QuietStart != nil {
+		next.QuietStart = *p.QuietStart
+	}
+	if p.QuietEnd != nil {
+		next.QuietEnd = *p.QuietEnd
+	}
+	if (p.QuietStart != nil || p.QuietEnd != nil) && (next.QuietStart != "" || next.QuietEnd != "") {
+		_, start := time.Parse("15:04", next.QuietStart)
+		_, end := time.Parse("15:04", next.QuietEnd)
+		if start != nil || end != nil || next.QuietStart == next.QuietEnd {
+			return errors.New("enter different start and end times, or clear both")
+		}
+	}
+	*prefs = next
+	return nil
+}
+
 func (s *Service) updateSettings(w http.ResponseWriter, r *http.Request, owner, path string) error {
 	var err error
 	switch path {
 	case "settings":
-		var in Preferences
+		var in preferencesPatch
 		if err = decode(w, r, &in); err == nil {
-			if _, e := workspaceLocation(in.Timezone); e != nil {
-				err = errors.New("enter an IANA timezone")
-			} else if in.QuietStart != "" || in.QuietEnd != "" {
-				_, a := time.Parse("15:04", in.QuietStart)
-				_, b := time.Parse("15:04", in.QuietEnd)
-				if a != nil || b != nil || in.QuietStart == in.QuietEnd {
-					err = errors.New("enter different start and end times, or clear both")
-				}
-			}
-			if err == nil {
-				err = s.edit(owner, func(w *workspace) error {
-					in.ChecksPaused = w.Prefs.ChecksPaused
-					w.Prefs = in
-					return nil
-				})
-			}
+			err = s.edit(owner, func(w *workspace) error { return in.apply(&w.Prefs) })
 		}
 	case "notes":
 		var in struct{ Bot, Team, Text string }
