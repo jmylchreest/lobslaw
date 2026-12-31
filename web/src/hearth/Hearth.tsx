@@ -4,7 +4,6 @@ import { AppFrame } from "../frame/AppFrame";
 import { DeskProvider, useDesk } from "../frame/DeskProvider";
 import type { Page } from "../frame/page";
 import { GatePage } from "../templates/gate-page";
-import { labels } from "./model";
 import { HobPortrait } from "./HobPortrait";
 import { HobChat } from "./HobChat";
 import { PutBackButton } from "../features/chat-panel";
@@ -18,7 +17,6 @@ import "./styles/command-bar.css";
 import "./styles/progress.css";
 import "./styles/phone.css";
 
-export function Badge({state}:{state:string}) {return <span className={`hb-badge ${state}`}>{labels[state]||state}</span>}
 export const Portrait = HobPortrait;
 export function Hearth({ pages }: { pages: readonly Page[] }) {
   return <DeskProvider><AppFrame pages={pages}/></DeskProvider>;

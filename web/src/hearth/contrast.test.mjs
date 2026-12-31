@@ -109,9 +109,8 @@ describe("Hob contrast", () => {
           ["--hb-card", "--hb-ink"]]) {
           expect(contrast(`var(${fg})`, `var(${bg})`, values), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
         }
-        for (const selector of [".hb-badge", ".hb-badge.waiting", ".hb-badge.delivered,.hb-badge.working",
-          ".hb-badge.failed,.hb-badge.denied,.hb-badge.uncertain", ".hb-count", ".hb-tab-count", ".hb-tab-count.attention", ".hb-decision-pill",
-          ".hb-user", ".hb-btn.primary", ".hb-tag", ".hb-tag.moss", ".hb-tag.next"]) {
+        for (const selector of [".hb-count", ".hb-tab-count", ".hb-tab-count.attention", ".hb-decision-pill",
+          ".hb-user", ".hb-btn.primary"]) {
           expect(contrast(declaration(selector, "color"), declaration(selector, "background"), values), selector).toBeGreaterThanOrEqual(4.5);
         }
         expect(contrast(declaration(".hb :is(button, input, select, textarea):disabled", "color"),
