@@ -1,7 +1,6 @@
 import { ApiError } from "../api";
 import type { Status } from "../ui/setting-row";
 import type { Prefs } from "./model";
-import { timeZoneOrBrowser } from "./timezone";
 
 export type PrefGroup = "quiet" | "timezone" | "sound";
 export type PrefPatch = Partial<Omit<Prefs, "checksPaused">>;
@@ -9,8 +8,9 @@ export type PrefPatch = Partial<Omit<Prefs, "checksPaused">>;
 /** Both must give up in time, or later choices never go. */
 interface Server {
   read: () => Promise<Prefs>;
-  write: (next: Prefs) => Promise<void>;
-  accept: (prefs: Prefs) => void;
+  /** Changes only what it is given; the server keeps the rest. */
+  write: (patch: PrefPatch) => Promise<unknown>;
+  accept: (patch: PrefPatch) => void;
   /** Choices the server hasn't answered for yet. */
   unsaved: (patch: PrefPatch) => void;
   say: (group: PrefGroup, status: Status) => void;
@@ -18,8 +18,10 @@ interface Server {
 
 const slowAfter = 1_000;
 
-const refusal = (error: unknown, start = "Not saved.") => {
-  if (!(error instanceof ApiError)) return `${start} Could not reach this node. Try again in a moment.`;
+const refusal = (error: unknown) => {
+  if (!(error instanceof ApiError)) return "This may not be saved. Could not reach this node. Try again in a moment.";
+  // A node put back to an older version has no such address.
+  if (error.status === 404) return "Not saved. This page and this node are on different versions. Reload the page and try again.";
   return `Not saved. ${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}`;
 };
 
@@ -35,22 +37,14 @@ export function prefQueue({ read, write, accept, unsaved, say }: Server) {
   const tell = () => unsaved(Object.assign({}, sending, ...waiting.values()));
 
   async function send(patch: PrefPatch): Promise<Status> {
-    let next: Prefs;
     try {
-      next = { ...await read(), ...patch };
-      next.timezone = timeZoneOrBrowser(next.timezone);
-    } catch (error) {
-      return { error: refusal(error) };
-    }
-    try {
-      await write(next);
+      await write(patch);
     } catch (error) {
       // A lost answer may still have been a save.
       const now = error instanceof ApiError ? undefined : await read().catch(() => undefined);
-      if (!now || !holds(now, patch)) return { error: refusal(error, "This may not be saved.") };
-      next = now;
+      if (!now || !holds(now, patch)) return { error: refusal(error) };
     }
-    accept(next);
+    accept(patch);
     return { saved: "Saved." };
   }
 

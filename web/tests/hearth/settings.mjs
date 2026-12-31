@@ -84,7 +84,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await zone.selectOption("Europe/London");
   await expect.poll(async () => (await prefs()).timezone).toBe("Europe/London");
   const refuse = route => route.fulfill({ status: 500, json: { error: "the node is busy" } });
-  await page.route("**/v1/hearth/settings", refuse);
+  await page.route("**/v1/hearth/preferences", refuse);
   await zone.focus();
   await zone.selectOption("Asia/Tokyo");
   await refused("Not saved. The node is busy").waitFor();
@@ -95,7 +95,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await refused("Not saved. The node is busy").nth(1).waitFor();
   assert.equal(await sound.isChecked(), before, "a refused switch stayed moved");
   await expect(sound).toBeFocused();
-  await page.unroute("**/v1/hearth/settings", refuse);
+  await page.unroute("**/v1/hearth/preferences", refuse);
   await sound.click();
   await expect.poll(async () => (await prefs()).sound).toBe(!before);
   await expect(sound).toBeChecked({ checked: !before });
@@ -198,7 +198,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   node.race = true;
   await tailBox.fill("5000");
   await tail.getByRole("button", { name: "Save" }).click();
-  await tail.getByRole("alert").filter({ hasText: "Someone else changed this first" }).waitFor();
+  await tail.getByRole("alert").filter({ hasText: "This changed after you opened it" }).waitFor();
   await expect(tailBox).toHaveValue("99");
   await tail.getByText("Changed by user:sam").waitFor();
   await expect(tailBox).toBeFocused();
@@ -207,7 +207,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await tailBox.fill("6000");
   node.race = true;
   await tail.getByRole("button", { name: "Save" }).click();
-  await tail.getByRole("alert").filter({ hasText: "Someone else changed this first" }).waitFor();
+  await tail.getByRole("alert").filter({ hasText: "This changed after you opened it" }).waitFor();
   await expect(toolsBox).toHaveValue("30");
   await tools.getByRole("button", { name: "Undo" }).click();
   await tail.getByRole("button", { name: "Use file value" }).click();
