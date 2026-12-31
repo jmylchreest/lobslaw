@@ -5,6 +5,7 @@ import { useChatReports, useChatSessions } from "../components/ChatSessions";
 import { Markdown } from "../components/Markdown";
 import { useLoad } from "../components/ui";
 import { toComposer } from "../features/chat-panel";
+import { Message, MessageBody } from "../ui/message";
 import { useDesk } from "../frame/DeskProvider";
 import { BotRoom, type ConversationPresentation } from "../routes/BotRoom";
 import { PendingRequestCard } from "./requestActions";
@@ -47,7 +48,7 @@ export function HobChat({ bot, onDetach, panel, headerActions, actionsSlot }: Pr
   const publications:ConversationPresentation["publications"]=(state.deliveries||[]).filter(d=>(!team||d.team===team.id)&&(d.bot===bot.id||main&&!!d.turn)).filter(d=>!!d.turn||!!d.artifact&&!d.archived).map(d=>{
     const artifact=state.artifacts?.find(a=>a.id===d.artifact),version=artifact?.versions.find(v=>v.number===d.version);
     const text=d.text||version?.text;
-    return {id:d.id,at:Date.parse(d.date),node:<div className="msg hb-posted-message"><HobPortrait bot={d.bot} size={32}/><div className="grow"><div className="from">{botName(bots,d.bot)}<time dateTime={d.date}>{clock(Date.parse(d.date))}</time></div>{d.kind!=="reminder"&&<strong>{d.title}</strong>}{text&&(version?<ReportReading text={text} demo={state.demo}/>:<Markdown>{text}</Markdown>)}{artifact&&version&&<AttachedFiles artifact={artifact} version={version.number}/>}</div></div>};
+    return {id:d.id,at:Date.parse(d.date),node:<Message className="hb-posted-message"><HobPortrait bot={d.bot} size={32}/><MessageBody name={botName(bots,d.bot)} time={<time dateTime={d.date}>{clock(Date.parse(d.date))}</time>}>{d.kind!=="reminder"&&<strong>{d.title}</strong>}{text&&(version?<ReportReading text={text} demo={state.demo}/>:<Markdown>{text}</Markdown>)}{artifact&&version&&<AttachedFiles artifact={artifact} version={version.number}/>}</MessageBody></Message>};
   });
   for(const receipt of receipts){
     publications.push({id:`schedule-${receipt.id}`,turn:receipt.turn_id,at:Date.parse(receipt.created_at),

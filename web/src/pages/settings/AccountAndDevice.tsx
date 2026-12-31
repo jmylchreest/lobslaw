@@ -8,11 +8,12 @@ import { Section } from "../../ui/section";
 import { SettingRow } from "../../ui/setting-row";
 
 export function AccountAndDevice() {
-  const { state, setMessage } = useDesk();
-  const { run } = useAsyncAction();
+  const { state, setMessage, prefSaving } = useDesk();
+  const { pending, run } = useAsyncAction();
 
   const switchTo = (as: string) => run(async () => {
     try {
+      await prefSaving.settled();
       await request(`/v1/sample-account?as=${encodeURIComponent(as)}`, { method: "POST" });
       window.location.reload();
     } catch (error) {
@@ -22,6 +23,7 @@ export function AccountAndDevice() {
 
   const signOut = () => run(async () => {
     try {
+      await prefSaving.settled();
       await api.logout();
       window.location.reload();
     } catch (error) {
@@ -38,7 +40,7 @@ export function AccountAndDevice() {
       </SettingRow>
       : <>
         <SettingRow label="Learned proposals" hint="What your hobs would like to keep." control={<ButtonLink to="/learned">Review learned proposals</ButtonLink>} />
-        <SettingRow label="This device" hint="Install Hob, or sign out here." control={<Button onClick={signOut}>Sign out</Button>}>
+        <SettingRow label="This device" hint="Install Hob, or sign out here." control={<Button busy={pending} onClick={signOut}>Sign out</Button>}>
           <InstallApp />
         </SettingRow>
       </>}

@@ -1,4 +1,5 @@
 import { ApiError, api, type SettingRow } from "../../api";
+import { inTime } from "../../lib/inTime";
 
 export type Outcome = { status: "idle" } | { status: "saved" | "error"; message: string; draft?: string; invalid?: boolean };
 export type Intent = "save" | "reset";
@@ -41,30 +42,48 @@ function refused(row: SettingRow, raw: string): string | undefined {
 }
 
 // Limits share one revision, so writes take turns, across visits too.
-let last: Promise<unknown> = Promise.resolve();
-export function inTurn<T>(job: () => Promise<T>): Promise<T> {
-  const next = last.then(job, job);
-  last = next.catch(() => {});
+let last: Promise<unknown> | undefined;
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const next = Promise.resolve(last).then(job);
+  const done = next.catch(() => {}).then(() => { if (last === done) last = undefined; });
+  last = done;
   return next;
 }
+/** Resolves when no write is on its way. Undefined if none is. */
+export const underway = () => last;
 
 // Our last writes are never taken for someone else's change.
 const ours = new Map<string, string>();
 const stamp = (row: Written) => `${row.source} ${row.value}`;
 
+/** Once something else has been seen, our old write proves nothing. */
+export function seen(rows: SettingRow[]) {
+  for (const row of rows) if (ours.get(row.key) !== stamp(row)) ours.delete(row.key);
+}
+
+const find = async (key: string) => {
+  const view = await api.settings(inTime());
+  return { revision: view.revision, now: view.settings.find(row => row.key === key) };
+};
+
 async function write(row: SettingRow, intent: Intent, value: number): Promise<Written> {
+  const wanted: Written = intent === "reset" ? { key: row.key, value: row.file_value, source: "file" } : { key: row.key, value, source: "stored" };
   for (let tries = 1; ; tries++) {
-    const view = await api.settings();
-    const now = view.settings.find(r => r.key === row.key);
+    const { revision, now } = await find(row.key);
     if (intent === "reset" && now?.source === "file") throw new ApiError(404, "no stored override");
+    if (now && stamp(now) === stamp(wanted)) return wanted;
     if (!now || (stamp(now) !== stamp(row) && stamp(now) !== ours.get(row.key))) throw new ApiError(409, "changed");
+    ours.set(row.key, stamp(wanted));
     try {
-      if (intent === "reset") await api.clearSetting(row.key, view.revision);
-      else await api.setSetting(row.key, value, view.revision);
-      const written: Written = intent === "reset" ? { key: row.key, value: row.file_value, source: "file" } : { key: row.key, value, source: "stored" };
-      ours.set(row.key, stamp(written));
-      return written;
+      if (intent === "reset") await api.clearSetting(row.key, revision, inTime());
+      else await api.setSetting(row.key, value, revision, inTime());
+      return wanted;
     } catch (e) {
+      if (!(e instanceof ApiError)) {
+        // A lost answer may still have been a save.
+        const after = await find(row.key).catch(() => undefined);
+        if (after?.now && stamp(after.now) === stamp(wanted)) return wanted;
+      }
       // Another limit moved the revision between the read and the write.
       if (!(e instanceof ApiError && e.status === 409) || tries === 3) throw e;
     }

@@ -1,0 +1,5 @@
+.hb-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; font-size: 21px; font-weight: 500; }
+.hb-blank { display: inline-block; min-width: 0; max-width: 100%; }
+.hb .hb-blank > :is(input, select):not(.sr-only) { width: auto; min-width: 44px; max-width: 100%; min-height: 46px; padding: 6px 12px; border: 1px solid var(--hb-control); border-radius: 12px; background: var(--hb-moss-light); color: var(--hb-moss-deep); font: 600 21px/1.3 var(--hb-sans); field-sizing: content; }
+.hb .hb-blank > select { padding-right: 8px; }
+@media (max-width: 660px) { .hb-sentence { font-size: 18px; } .hb .hb-blank > :is(input, select):not(.sr-only) { font-size: 18px; } }

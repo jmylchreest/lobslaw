@@ -1,0 +1,8 @@
+.hb-job-request { max-height: 240px; overflow: auto; overflow-wrap: anywhere; }
+.hb .hb-job-request .md { color: var(--hb-body); }
+.hb .hb-job-facts { display: flex; flex-wrap: wrap; gap: 0 6px; color: var(--hb-muted); font-size: var(--hb-text-small); }
+.hb-job-facts > span + span::before { content: "·"; margin-right: 6px; }
+.hb .hb-job-facts a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.hb .hb-job-error { color: var(--hb-danger); }
+.hb-job-actions { display: grid; gap: 8px; }
+@media (max-width: 660px) { .hb .hb-job-facts a { display: inline-flex; align-items: center; min-height: 44px; } }

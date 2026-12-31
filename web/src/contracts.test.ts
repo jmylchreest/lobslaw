@@ -166,7 +166,7 @@ describe("Hearth search contracts", () => {
 
 const jobShape: Shape<Job> = {
  id: "required", title: "required", outcome: "required", bot: "required", team: "required", context: "required", formats: "required",
- created: "required", ended: "optional", state: "required", task: "optional", error: "optional", origin: "optional", delivery: "optional", artifact: "optional", replies: "optional", number: "optional",
+ created: "required", ended: "optional", state: "required", task: "optional", error: "optional", origin: "optional", delivery: "optional", artifact: "optional", replies: "optional", number: "optional", request: "optional",
 };
 const replyShape: Shape<JobReply> = { id: "required", turn: "required", at: "required" };
 const deliveryShape: Shape<Delivery> = {

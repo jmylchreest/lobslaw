@@ -2,6 +2,7 @@ import { createContext, use, useCallback, useId, useRef, useState, type ReactNod
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { TaskApproval } from "../api";
 import { useChatSessions } from "../components/ChatSessions";
+import { Message, MessageBody } from "../ui/message";
 import { askWhyRequest, sendAskWhy, type AskWhyRequest } from "./askWhy";
 import { HobPortrait } from "./HobPortrait";
 import type { Job } from "./model";
@@ -181,16 +182,16 @@ export function PendingRequestCard({ bot, name, job, approval, demo, at, context
   const id = useId();
   const copy = requestCopy({ name, job, approval, demo });
   const task = approval?.id ?? (job?.task && !isSampleRequest(job, demo) ? job.task : undefined);
-  return <div className="msg hb-request" data-request={task ?? job?.id}>
+  return <Message className="hb-request" data-request={task ?? job?.id}>
     <HobPortrait bot={bot} size={32} />
-    <section className="grow" aria-labelledby={`${id}-q`}>
-      <div className="from">{name}<span className="hb-request-context">{context}</span><time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</time></div>
+    <MessageBody section aria-labelledby={`${id}-q`} name={name} note={context}
+      time={<time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</time>}>
       <h3 id={`${id}-q`} className="hb-request-question">{copy.heading}</h3>
       <div className="hb-request-strip">
         <p id={`${id}-d`}>{copy.detail}</p>
         <RequestActions bot={bot} name={name} job={job} approval={approval} task={task} demo={demo} describedBy={`${id}-q`} namedAsk
           fallback={task ? `/approvals/${encodeURIComponent(task)}` : `/jobs/${encodeURIComponent(job?.id ?? "")}`} />
       </div>
-    </section>
-  </div>;
+    </MessageBody>
+  </Message>;
 }

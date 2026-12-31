@@ -5,8 +5,8 @@ import "./setting-row.css";
 export interface ControlProps { "aria-labelledby": string; "aria-describedby"?: string }
 
 /** A name, a line about it, and its control at the end. */
-export function SettingRow({ label, hint, status, control, children }: {
-  label: ReactNode; hint?: ReactNode; status?: Status; children?: ReactNode;
+export function SettingRow({ label, hint, status, statusId, control, children }: {
+  label: ReactNode; hint?: ReactNode; status?: Status; statusId?: string; children?: ReactNode;
   control?: ReactNode | ((props: ControlProps) => ReactNode);
 }) {
   const id = useId();
@@ -18,6 +18,6 @@ export function SettingRow({ label, hint, status, control, children }: {
     </div>
     {typeof control === "function" ? control(props) : control}
     {children && <div className="hb-setting-more">{children}</div>}
-    {status !== undefined && <SaveStatus status={status} />}
+    {status !== undefined && <SaveStatus id={statusId} status={status} />}
   </div>;
 }

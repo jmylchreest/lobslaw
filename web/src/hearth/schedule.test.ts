@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JobInput, Routine } from "./model";
-import {
-  cadencePhrase,
+import { cadencePhrase,
   deliveryPhrase,
   routineFrequency,
   runLabel,
@@ -13,6 +12,7 @@ import {
   zoneDate,
   zoneOptions,
   type ScheduleTimingForm,
+  nowSentence,
 } from "./schedule";
 
 const job: JobInput = { title: "Queue digest", outcome: "Summarise the queue", bot: "fern", team: "team", context: "", formats: ["pdf"] };
@@ -26,14 +26,14 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("the Summary sentence", () => {
   it.each<[Partial<ScheduleTimingForm>, string]>([
-    [{ cadence: "daily" }, "Fern runs “Queue digest” every day at 06:30 Europe/London time and leaves a PDF in your Inbox."],
-    [{ cadence: "weekdays" }, "Fern runs “Queue digest” every weekday at 06:30 Europe/London time and leaves a PDF in your Inbox."],
-    [{ cadence: "weekly" }, "Fern runs “Queue digest” every Monday at 06:30 Europe/London time and leaves a PDF in your Inbox."],
-    [{ cadence: "once" }, "Fern runs “Queue digest” once, on Thursday 24 December 2026, at 06:30 Europe/London time and leaves a PDF in your Inbox."],
-    [{ cadence: "once", date: "" }, "Fern runs “Queue digest” once, on a date you choose, at 06:30 Europe/London time and leaves a PDF in your Inbox."],
-    [{ cadence: "custom", days: [5, 1, 3] }, "Fern runs “Queue digest” on Mondays, Wednesdays and Fridays at 06:30 Europe/London time and leaves a PDF in your Inbox."],
-    [{ cadence: "custom", days: [0] }, "Fern runs “Queue digest” on Sundays at 06:30 Europe/London time and leaves a PDF in your Inbox."],
-    [{ cadence: "quick" }, "Fern runs “Queue digest” every 30 seconds, as a test (times in Europe/London) and leaves a PDF in your Inbox."],
+    [{ cadence: "daily" }, "Fern runs “Queue digest” every day at 06:30 Europe/London time and leaves a PDF in Files."],
+    [{ cadence: "weekdays" }, "Fern runs “Queue digest” every weekday at 06:30 Europe/London time and leaves a PDF in Files."],
+    [{ cadence: "weekly" }, "Fern runs “Queue digest” every Monday at 06:30 Europe/London time and leaves a PDF in Files."],
+    [{ cadence: "once" }, "Fern runs “Queue digest” once, on Thursday 24 December 2026, at 06:30 Europe/London time and leaves a PDF in Files."],
+    [{ cadence: "once", date: "" }, "Fern runs “Queue digest” once, on a date you choose, at 06:30 Europe/London time and leaves a PDF in Files."],
+    [{ cadence: "custom", days: [5, 1, 3] }, "Fern runs “Queue digest” on Mondays, Wednesdays and Fridays at 06:30 Europe/London time and leaves a PDF in Files."],
+    [{ cadence: "custom", days: [0] }, "Fern runs “Queue digest” on Sundays at 06:30 Europe/London time and leaves a PDF in Files."],
+    [{ cadence: "quick" }, "Fern runs “Queue digest” every 30 seconds, as a test (times in Europe/London) and leaves a PDF in Files."],
   ])("reads %o in words", (change, text) => {
     expect(sentence(change)).toBe(text);
   });
@@ -45,16 +45,16 @@ describe("the Summary sentence", () => {
 
   it("bolds who, when and what lands", () => {
     const parts = scheduleSentence({ who: "Fern", title: "", form: form(), formats: [] });
-    expect(parts.filter(part => part.strong).map(part => part.text)).toEqual(["Fern", "every day at 06:30", "a note in your Inbox"]);
-    expect(sentenceText(parts)).toBe("Fern runs this job every day at 06:30 Europe/London time and leaves a note in your Inbox.");
+    expect(parts.filter(part => part.strong).map(part => part.text)).toEqual(["Fern", "every day at 06:30", "a note in Files"]);
+    expect(sentenceText(parts)).toBe("Fern runs this job every day at 06:30 Europe/London time and leaves a note in Files.");
   });
 
   it.each([
-    [[], "a note in your Inbox"],
-    [["csv"], "a CSV in your Inbox"],
-    [["md"], "a Markdown file in your Inbox"],
-    [["csv", "pdf"], "PDF and CSV files in your Inbox"],
-    [["md", "csv", "pdf"], "PDF, CSV and Markdown files in your Inbox"],
+    [[], "a note in Files"],
+    [["csv"], "a CSV in Files"],
+    [["md"], "a Markdown file in Files"],
+    [["csv", "pdf"], "PDF and CSV files in Files"],
+    [["md", "csv", "pdf"], "PDF, CSV and Markdown files in Files"],
   ])("describes %o as %s", (formats, text) => {
     expect(deliveryPhrase(formats)).toBe(text);
   });
@@ -163,4 +163,9 @@ describe("schedule labels", () => {
     expect(runs.map((at, i) => runLabel(at, "Europe/London", "weekdays", runs[i - 1]))).toEqual(["Wed 30 Dec", "Thu 31", "Fri 1 Jan", "Mon 4"]);
     expect(runLabel("2027-01-01T03:00:00Z", "America/Chicago", "daily", "2026-12-31T03:00:00Z")).toBe("Thu 31");
   });
+});
+
+it("says when a job starts at once", () => {
+  expect(sentenceText(nowSentence({ who: "Fern", title: "", formats: ["pdf"] }))).toBe("Fern starts this job now and leaves a PDF in Files.");
+  expect(sentenceText(nowSentence({ title: "Prices", formats: [] }))).toBe("The best-suited hob starts “Prices” now and leaves a note in Files.");
 });

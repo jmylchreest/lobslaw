@@ -36,24 +36,12 @@
   .hb-phone-banner-action { flex: none; color: var(--hb-moss); font-weight: 600; }
   /* The banner says it on phones, so the chat header's pill steps aside. */
   .hb .room-actions .hb-decision-pill { display: none; }
-  .hb-room.hb-job-thread .room-head { grid-template-columns: 24px minmax(0,1fr) auto; }
-  .hb-room.hb-job-thread .room-actions { grid-column: 3; grid-row: 1; }
   /* The name row is for screen readers once its buttons move up; block layout keeps its heading a real box. */
   .hb-room .room-head.sr-only { display: block; min-height: 0; padding: 0; }
   .hb-top-actions { display: flex; flex: none; margin-left: auto; }
   .hb-top-actions .room-actions { display: flex; gap: 6px; }
   .hb-top-actions .hb-btn { position: relative; min-height: 32px; padding: 0 12px; }
   .hb-top-actions .hb-btn::before { content: ""; position: absolute; inset: -12px -4px -6px; }
-
-  /* The Board stacks its columns and scrolls with the page, above the bottom bar. */
-  .hb-board-layout { height: auto; min-height: calc(100dvh - var(--hb-chrome) - var(--hb-phone-bar)); }
-  .hb-board { gap: 16px; padding: var(--hb-margin); overflow: visible; }
-  .hb-board-head { flex-wrap: wrap; row-gap: 16px; }
-  .hb-board-columns { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .hb-board-id { white-space: nowrap; }
-  .hb-board-head :is(.hb-board-time-filter, .hb-btn) { position: relative; }
-  .hb-board-time-filter::before { content: ""; position: absolute; inset: -8px 0; }
-  .hb-board-head .hb-btn::before { content: ""; position: absolute; inset: -9px -1px; }
 
   /* The bar reaches the screen edge; the pill floats inside it. */
   .hb-tabbar { position: fixed; inset: auto 0 0; z-index: 8; display: flex; gap: 2px; box-sizing: border-box; height: calc(var(--hb-phone-bar) + env(safe-area-inset-bottom, 0px)); padding: 15px 11px calc(15px + env(safe-area-inset-bottom, 0px)); }

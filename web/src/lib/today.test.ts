@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { InboxItem, TaskApproval } from "../api";
 import type { DailyAgenda, Delivery, Job, Routine, Snapshot } from "../hearth/model";
-import { comingUp, laterRows, newForYou, underway } from "./today";
+import { comingUp, hourIn, laterRows, newForYou, underway } from "./today";
 
 const now = Date.parse("2026-12-09T12:00:00Z");
 const job = (id: string, fields: Partial<Job> = {}): Job => ({ id, title: id, outcome: "", bot: "fern", team: "ours", context: "", formats: [], created: "2026-12-09T11:50:00Z", state: "waiting", ...fields });
@@ -65,7 +65,7 @@ it("merges today's events and runs in time order", () => {
   const day = laterRows(state, "ours", agenda([event("Dentist", "2026-12-09T18:15:00Z"), event("Call", "2026-12-09T16:30:00Z")]), now, "UTC");
   expect(day.title).toBe("Later today");
   expect(day.rows.map(row => [row.time, row.label])).toEqual([["16:30", "Call"], ["17:00", "Digest"], ["18:15", "Dentist"]]);
-  expect(day.runsToday).toBe(1);
+  expect(day.due).toBe(3);
 });
 
 it("stops calling it later once something earlier is listed, and names another day", () => {
@@ -74,7 +74,7 @@ it("stops calling it later once something earlier is listed, and names another d
   const next = laterRows(state, "ours", agenda([]), now, "UTC");
   expect(next.title).toBe("Coming up");
   expect(next.rows[0].time).toContain("06:30");
-  expect(next.runsToday).toBe(0);
+  expect(next.due).toBe(0);
 });
 
 it("keeps what is still to come when the day is full", () => {
@@ -96,4 +96,47 @@ it("offers unread work first, then what arrived today", () => {
   const read = newForYou(snapshot({ deliveries: [delivery("faq", { title: "Questions", read: true }), delivery("old", { read: true, date: "2026-12-07T07:00:00Z" })] }), "ours", now);
   expect([read.title, read.unread, read.items.map(item => item.key)]).toEqual(["Delivered today", false, ["faq"]]);
   expect(newForYou(snapshot(), "ours", now).items).toEqual([]);
+});
+
+it("leaves a one-off that has already run out of what is coming up", () => {
+  const state = snapshot({ schedules: [
+    routine("ran", "2026-12-01T09:00:00Z", { cadence: "once", completed: "2026-12-01T09:00:05Z" }),
+    routine("zero", "2026-12-10T09:00:00Z", { completed: "0001-01-01T00:00:00Z" }),
+    routine("next", "2026-12-11T09:00:00Z"),
+  ] });
+  expect(comingUp(state, "ours").map(run => run.id)).toEqual(["zero", "next"]);
+});
+
+it("dates a run a week or more away, where a weekday would mislead", () => {
+  const day = laterRows(snapshot({ schedules: [routine("near", "2026-12-15T06:30:00Z"), routine("far", "2026-12-16T06:30:00Z")] }), "ours", agenda([]), now, "UTC");
+  expect(day.rows.map(row => row.time)).toEqual(["Tue 06:30", "16 Dec 06:30"]);
+});
+
+it("lists every report on its own, even under one title, and every note", () => {
+  const state = snapshot({ deliveries: [
+    delivery("mon", { title: "Brief", artifact: "a", date: "2026-12-07T08:00:00Z" }),
+    delivery("tue2", { title: "Brief", artifact: "b", date: "2026-12-09T09:00:00Z" }),
+    delivery("tue1", { title: "Brief", artifact: "b", date: "2026-12-09T08:00:00Z" }),
+    delivery("ping", { title: "Brief", kind: "reminder" }),
+  ] });
+  expect(newForYou(state, "ours", now).items.map(item => [item.key, item.label])).toEqual([["tue2", "Brief · 2 versions"], ["ping", "Brief"], ["mon", "Brief"]]);
+});
+
+it("keeps a meeting that may still be on when five runs follow it", () => {
+  const state = snapshot({ schedules: [1, 2, 3, 4, 5].map(n => routine(`run ${n}`, `2026-12-09T1${n + 2}:00:00Z`)) });
+  const day = laterRows(state, "ours", agenda([event("Workshop", "2026-12-09T09:00:00Z")]), now, "UTC");
+  expect(day.rows[0].label).toBe("Workshop");
+  expect(day.title).toBe("Today");
+});
+
+it("names the day of an event that began before today, and counts what is ahead", () => {
+  const night = laterRows(snapshot(), "ours", agenda([event("Flight", "2026-12-08T22:00:00Z")]), now, "UTC");
+  expect(night.rows[0].time).toMatch(/\D+ 22:00/);
+  expect(night.due).toBe(0);
+  expect(laterRows(snapshot(), "ours", agenda([event("Dentist", "2026-12-09T19:00:00Z")]), now, "UTC").due).toBe(1);
+});
+
+it("takes the hour from the named zone", () => {
+  expect(hourIn(now, "UTC")).toBe(12);
+  expect(hourIn(now, "Asia/Tokyo")).toBe(21);
 });

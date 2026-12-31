@@ -5,4 +5,4 @@
 .hb .hb-agenda a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .hb .hb-agenda-failed + p, .hb-agenda-failed { display: grid; justify-items: start; gap: 8px; }
 .hb .hb-tile p > a { color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }
-@media (max-width: 660px) { .hb-agenda li { min-height: 44px; } .hb .hb-agenda a { display: flex; align-items: center; min-height: 44px; } }
+@media (max-width: 660px) { .hb-agenda li { min-height: 44px; } .hb .hb-agenda a, .hb .hb-tile p > a { display: flex; align-items: center; min-height: 44px; } }

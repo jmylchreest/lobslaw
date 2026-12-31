@@ -9,9 +9,9 @@ import { hobRequests, jobChips, phoneDecisions, type PhoneDecision } from "./pho
 import { botName, hobStatus, isSampleRequest, type InboxSummary } from "./presentation";
 
 /** The phone's chips row: each hob with its status ring and requests, then a chip per open job thread. */
-export function PhoneChips({ bots, coordinator, state, approvals, work, inbox, threads, currentBot, currentThread }: {
+export function PhoneChips({ bots, coordinator, state, approvals, work, inbox, threads, currentBot }: {
   bots: Bot[]; coordinator?: Bot; state?: Snapshot; approvals: TaskApproval[]; work: InboxItem[]; inbox: InboxSummary;
-  threads: readonly JobThread[]; currentBot?: string; currentThread?: string;
+  threads: readonly JobThread[]; currentBot?: string;
 }) {
   const { sessions } = useChatSessions();
   const ordered = [...(coordinator ? [coordinator] : []), ...bots.filter(b => b.id !== coordinator?.id)];
@@ -29,9 +29,8 @@ export function PhoneChips({ bots, coordinator, state, approvals, work, inbox, t
       </Link>;
     })}
     {jobChips(threads).map(thread => {
-      const current = currentThread === thread.id;
       const requests = thread.needs ? `, ${thread.needs} ${thread.needs === 1 ? "request" : "requests"}` : "";
-      return <Link key={thread.id} to={threadPath(thread.id)} className={`hb-chip-job ${thread.tone}${current ? " active" : ""}`} aria-current={current ? "page" : undefined}>
+      return <Link key={thread.id} to={threadPath(thread.id)} className={`hb-chip-job ${thread.tone}`}>
         <span className="hb-chip-number" aria-hidden="true">{threadLabel(thread)}</span>
         <span className="sr-only">{threadLabel(thread)}, <bdi>{thread.title}</bdi>, {thread.state}{requests}</span>
         {thread.needs > 0 && <span className="hb-count" aria-hidden="true">{thread.needs}</span>}

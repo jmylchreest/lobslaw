@@ -6,8 +6,8 @@ import { pageTitle } from "./pageTitle";
 const title = (pathname: string, needsYou = 0, name?: string) => pageTitle(matchPage(pages, { pathname })?.page.title, needsYou, name);
 
 it("names the page, as the router matches it", () => {
-  expect(["/", "/board", "/Board/", "/inbox/d1", "/schedules/new", "/artifacts/a1", "/hobs", "/threads", "/settings/delivery", "/no-such-page"].map(path => title(path)))
-    .toEqual(["Home · Hob", "Board · Hob", "Board · Hob", "Files · Hob", "Schedules · Hob", "Files · Hob", "Team · Hob", "Jobs · Hob", "Settings · Hob", "Hob"]);
+  expect(["/", "/jobs", "/Jobs/", "/inbox/d1", "/jobs/new", "/schedules/monitor", "/artifacts/a1", "/hobs", "/threads/scan", "/settings/delivery", "/no-such-page"].map(path => title(path)))
+    .toEqual(["Home · Hob", "Jobs · Hob", "Jobs · Hob", "Files · Hob", "New job · Hob", "Watch for a change · Hob", "Files · Hob", "Team · Hob", "Jobs · Hob", "Settings · Hob", "Hob"]);
 });
 
 it("names no page for a path the router does not know", () => {
