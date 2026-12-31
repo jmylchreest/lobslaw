@@ -158,6 +158,12 @@ describe("conversation approval buttons", () => {
     expect(onAnswered).toHaveBeenCalledOnce();
   });
 
+  it("warns when part of what it asks about is hidden", () => {
+    const shown = (resource: string) => renderToStaticMarkup(<Approval ask={{ ...ask, resource }} onAnswered={vi.fn()} />);
+    expect(shown("https://x.example/?t=[REDACTED]")).toContain("The hidden part will run too.");
+    expect(shown("https://x.example/")).not.toContain("hidden part");
+  });
+
   it("displays an answer failure and permits retry", async () => {
     const error = new Error("Prompt expired");
     const resolve = vi.spyOn(api, "resolvePrompt").mockRejectedValueOnce(error).mockResolvedValueOnce({});

@@ -73,6 +73,9 @@ it("keeps the sample workshop's one-click answer, under the same words as every 
   expect(html).toContain(`>${copy.heading}</h3><div class="hb-request-strip"><p id=`);
   expect(html).toContain(copy.detail);
   expect(buttons(html)).toEqual(["Approve once", "Deny", "Ask Fern why"]);
+  // Every surface holds it, not only its own page.
+  expect(html.match(/aria-disabled="true"/g)).toHaveLength(2);
+  expect(html).toContain("presses are ignored for a moment");
   // Without the Hearth's sample action, it links to the job page instead.
   expect(review(render(<RequestActions bot="fern" name="Fern" job={sample} demo fallback="/jobs/pricing-scan" />, false))).toEqual(["/jobs/pricing-scan"]);
 });
