@@ -7,7 +7,6 @@ await workshop(async ({ browser, origin, post }) => {
   const link = (name) => page.getByRole("link", { name, exact: true });
   await post("/v1/hearth/deliveries/support-report", { archived: true });
   await page.goto(origin);
-  await page.getByRole("heading", { name: "Bracken", exact: true }).waitFor();
   await link("Files").click();
   await page.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();
   // Opening in a new tab reads a file too, and focus stays in the list as it leaves Unread.
@@ -25,18 +24,22 @@ await workshop(async ({ browser, origin, post }) => {
     });
     await filesPage.goto(origin + "/artifacts?show=unread");
     const card = name => filesPage.getByRole("main").getByRole("link", { name: new RegExp(`${name} note`) });
-    const newTab = async open => {
-      const tab = filesContext.waitForEvent("page");
+    // A file counts as read once its page is on screen.
+    const newTab = async (name, open) => {
+      const opening = filesContext.waitForEvent("page");
       await open();
-      await (await tab).close();
+      const tab = await opening;
+      await tab.getByRole("heading", { name: `${name} note`, level: 1, exact: true }).waitFor();
+      await expect.poll(() => notes.find(note => note.title === `${name} note`).read).toBe(true);
+      await tab.close();
     };
-    await newTab(() => card("First").click({ button: "middle" }));
+    await newTab("First", () => card("First").click({ button: "middle" }));
     await expect(card("First")).toHaveCount(0);
     await card("Second").focus();
-    await newTab(() => filesPage.keyboard.press("ControlOrMeta+Enter"));
+    await newTab("Second", () => filesPage.keyboard.press("ControlOrMeta+Enter"));
     await expect(card("Second")).toHaveCount(0);
     await expect(card("Third"), "focus was lost with the file that was read").toBeFocused();
-    await newTab(() => filesPage.keyboard.press("ControlOrMeta+Enter"));
+    await newTab("Third", () => filesPage.keyboard.press("ControlOrMeta+Enter"));
     await filesPage.getByRole("status").getByText("Nothing unread.", { exact: true }).waitFor();
     await expect(filesPage.locator("#hearth-main"), "focus was lost with the last unread file").toBeFocused();
     await filesContext.close();
@@ -47,6 +50,8 @@ await workshop(async ({ browser, origin, post }) => {
   await expect(shelved).toHaveCount(0);
   await show.getByRole("button", { name: /^Unread/ }).click();
   await page.waitForURL(url => url.searchParams.get("show") === "unread");
+  await expect(show.getByRole("button", { name: /^Unread/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(show.getByRole("button", { name: "All", exact: true })).toHaveAttribute("aria-pressed", "false");
   await expect(shelved).toHaveCount(0);
   await show.getByRole("button", { name: "Archived", exact: true }).click();
   await page.getByLabel("Search files").fill("What people keep");

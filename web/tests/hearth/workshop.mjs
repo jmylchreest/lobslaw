@@ -40,9 +40,16 @@ export async function workshop(checks) {
   }
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, args: ["--no-sandbox"] });
   const errors = [], cspViolations = [], watched = new WeakSet();
+  // A late answer to a closed page is no fault.
+  const letGo = async context => { for (const target of [context, ...context.pages()]) await target.unrouteAll({ behavior: "ignoreErrors" }); };
+  const closeQuietly = (target, context) => {
+    const close = target.close.bind(target);
+    target.close = async options => { await letGo(context); await close(options); };
+  };
   const watch = context => {
     if (watched.has(context)) return;
     watched.add(context);
+    closeQuietly(context, context);
     context.on("weberror", e => errors.push(e.error().message));
     // The console's own policy must not block its own app.
     context.on("console", message => {
@@ -51,7 +58,7 @@ export async function workshop(checks) {
   };
   const openContext = browser.newContext.bind(browser), openPage = browser.newPage.bind(browser);
   browser.newContext = async options => { const context = await openContext(options); watch(context); return context; };
-  browser.newPage = async options => { const page = await openPage(options); watch(page.context()); return page; };
+  browser.newPage = async options => { const page = await openPage(options); watch(page.context()); closeQuietly(page, page.context()); return page; };
 
   // Sends work straight to the workshop as its owner, to set up what a check needs.
   const post = async (path, body) => {
@@ -68,6 +75,7 @@ export async function workshop(checks) {
     assert.deepEqual(errors, []);
     assert.deepEqual(cspViolations, []);
   } finally {
+    await Promise.all(browser.contexts().map(letGo));
     await browser.close();
     if (server.exitCode === null) { const done = once(server, "exit"); server.kill(); await done; }
   }
