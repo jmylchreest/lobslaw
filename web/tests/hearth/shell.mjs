@@ -118,12 +118,12 @@ await workshop(async ({ browser, origin }) => {
     const fitPage = await fitContext.newPage();
     const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
     // Only full chats list the hobs; other pages fill the width.
-    for (const [tab, path, heading, hobs] of [["Home", "/", /\.$/, 0], ["Jobs", "/jobs", "Jobs", 0], ["Jobs", "/jobs/pricing-scan", "Competitor pricing scan", 0], ["Files", "/inbox/morning-note", "Your morning brief", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Files", "/artifacts", "Files", 0], ["Team", "/hobs", "Your team", 0]]) {
+    for (const [tab, path, heading, hobs] of [["Home", "/", /\.$/, 0], ["Jobs", "/jobs", "Jobs", 0], ["Jobs", "/jobs/pricing-scan", "Competitor pricing scan", 0], ["Jobs", "/jobs/new", "New job", 0], ["Files", "/inbox/morning-note", "Your morning brief", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Schedules", "/schedules/monitor", "Watch for a change", 0], ["Files", "/artifacts", "Files", 0], ["Team", "/hobs", "Your team", 0]]) {
       await fitPage.setViewportSize({ width: 1440, height: 950 });
       await fitPage.goto(origin + path);
       await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
       // A page inside a section lights its tab without being it.
-      const lit = ["/inbox/morning-note", "/jobs/pricing-scan"].includes(path) ? "true" : "page";
+      const lit = ["/inbox/morning-note", "/jobs/pricing-scan", "/jobs/new", "/schedules/monitor"].includes(path) ? "true" : "page";
       await fitSections.getByRole("link", { name: tab, exact: true }).and(fitPage.locator(`.active[aria-current="${lit}"]`)).waitFor();
       const wide = await shellFit(fitPage);
       assert.deepEqual(wide.problems, [], `the shell overflowed on ${path} at 1440px`);

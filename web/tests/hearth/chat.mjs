@@ -45,13 +45,14 @@ await workshop(async ({ browser, origin }) => {
   const message = page.getByRole("textbox", {name:"Message"});
   await page.goto(origin + "/bots/bracken");
   assert.ok(await button("Send").isDisabled());
-  // The composer's shortcuts open the schedule builder rather than writing a command chat would not understand.
+  // The composer's shortcuts open New job rather than writing a command.
   const newSchedule = button("New schedule");
   assert.equal(await newSchedule.innerText(), "/schedule");
   assert.equal(await button("New job").innerText(), "/job");
   await newSchedule.click();
-  await page.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
-  assert.equal(new URL(page.url()).pathname, "/schedules/new");
+  await page.getByRole("heading", { name: "New job", level: 1, exact: true }).waitFor();
+  assert.equal(new URL(page.url()).pathname, "/jobs/new");
+  await expect(page.getByRole("radio", { name: "Daily", exact: true })).toBeChecked();
   await page.goBack();
   await page.getByRole("textbox", { name: "Message" }).waitFor();
   assert.equal(await page.getByRole("textbox", { name: "Message" }).inputValue(), "");
@@ -103,47 +104,44 @@ await workshop(async ({ browser, origin }) => {
     const settled = () => warmPage.evaluate(() => fetch("/v1/session").then(response => response.ok));
     await warmPage.goto(origin + "/bots/bracken");
     await warmPage.getByRole("heading", { name: "Bracken", exact: true }).waitFor();
-    // The /schedule chip opens the schedule builder and sends nothing, even with a draft written.
+    // The /schedule chip opens a daily New job and sends no draft.
     await warmPage.getByText("Enter to send", { exact: true }).waitFor();
     const composer = warmPage.getByRole("textbox", { name: "Message", exact: true });
     await expect(composer).toHaveAccessibleDescription("Enter to send");
     await composer.fill("check this week's prices");
     await warmPage.getByRole("button", { name: "New schedule", exact: true }).click();
-    await warmPage.waitForURL(origin + "/schedules/new");
-    await warmPage.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
+    await warmPage.waitForURL(url => url.pathname === "/jobs/new");
+    await expect(warmPage.getByRole("radio", { name: "Daily", exact: true })).toBeChecked();
     assert.ok(await settled());
     assert.deepEqual(turns, [], "the /schedule chip sent the draft");
     // The /job chip opens New job, sends nothing and leaves the draft as it was.
     await warmPage.goto(origin + "/bots/bracken");
     await composer.fill("check this week's prices");
     await warmPage.getByRole("button", { name: "New job", exact: true }).click();
-    const chipJob = warmPage.getByRole("dialog", { name: "New job", exact: true });
-    const chipText = chipJob.getByRole("textbox", { name: "What needs doing?", exact: true });
-    await expect(chipText).toBeFocused();
-    await expect(chipJob.getByRole("radio", { name: /^Auto/ })).toBeChecked();
-    await warmPage.keyboard.press("Escape");
-    await chipJob.waitFor({ state: "detached" });
-    await expect(warmPage.getByRole("button", { name: "New job", exact: true })).toBeFocused();
+    await warmPage.waitForURL(origin + "/jobs/new");
+    const jobText = warmPage.getByRole("textbox", { name: "What needs doing?", exact: true });
+    await expect(jobText).toBeFocused();
+    await expect(jobText).toHaveValue("");
+    await expect(warmPage.getByRole("radio", { name: "Anyone", exact: true })).toBeChecked();
+    await expect(warmPage.getByRole("radio", { name: "Now", exact: true })).toBeChecked();
+    await warmPage.goBack();
     await expect(composer).toHaveValue("check this week's prices");
     assert.ok(await settled());
     assert.deepEqual(turns, [], "the /job chip sent the draft");
     // "/job" typed in the composer opens New job with the rest, and the reader's draft goes with it.
     await composer.fill("/job check this week's prices");
     await warmPage.keyboard.press("Enter");
-    await expect(chipText).toHaveValue("check this week's prices");
+    await warmPage.waitForURL(origin + "/jobs/new");
+    await expect(jobText).toHaveValue("check this week's prices");
+    await warmPage.goBack();
     await expect(composer).toHaveValue("");
-    // Closing keeps what was typed for the next time New job opens.
-    await chipJob.getByRole("button", { name: "Close", exact: true }).click();
-    // It is hidden first and leaves the page just after.
-    await expect(warmPage.locator(".hb-new-job")).toHaveCount(0);
+    // Leaving keeps what was typed for the next time New job opens.
     await warmPage.keyboard.press("Control+k");
     await warmPage.getByRole("combobox", { name: "Search or ask anything", exact: true }).fill("new job");
     await expect(warmPage.getByRole("option", { name: "New job", exact: true })).toHaveAttribute("aria-selected", "true");
     await warmPage.keyboard.press("Enter");
-    await expect(chipText).toHaveValue("check this week's prices");
-    await expect(chipText).toBeFocused();
-    await warmPage.keyboard.press("Escape");
-    await chipJob.waitFor({ state: "detached" });
+    await expect(jobText).toHaveValue("check this week's prices");
+    await expect(jobText).toBeFocused();
     assert.deepEqual(turns, [], "the /job command was sent as chat");
     await warmPage.goto(origin + "/bots/bracken");
     await composer.waitFor();

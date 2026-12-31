@@ -160,7 +160,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.getByLabel("Add a text or CSV file").setInputFiles({ name: "prices.csv", mimeType: "text/csv", buffer: Buffer.from("a,b") });
     await expect(section).toContainText("prices.csv");
     await nav("Jobs").click();
-    await button("New job").click();
+    await page.getByRole("main").getByRole("button", { name: "New job", exact: true }).click();
     await expect(section).toContainText("prices.csv");
     await section.click();
     await button("Remove prices.csv").click();
