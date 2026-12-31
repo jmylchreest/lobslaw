@@ -23,7 +23,7 @@ async function assertShellControls(page, phone, needsYou) {
     assert.equal(await decisions.getAttribute("href"), "/");
   }
   const sections = page.getByRole("navigation", { name: "Sections", exact: true });
-  for (const name of phone ? ["Home", "Board", "Schedules", "Files"] : ["Home", "Board", "Schedules", "Files", "Team"]) {
+  for (const name of phone ? ["Home", "Jobs", "Schedules", "Files"] : ["Home", "Jobs", "Schedules", "Files", "Team"]) {
     await onScreen(sections.getByRole("link", { name, exact: true }), `the ${name} section`);
   }
   if (phone) {
@@ -96,7 +96,7 @@ await workshop(async ({ browser, origin }) => {
     const href = await page.evaluate(() => document.activeElement.closest(".hb-tabs") ? document.activeElement.getAttribute("href") : null);
     if (href) tabOrder.push(href);
   }
-  assert.deepEqual(tabOrder, ["/", "/board", "/schedules", "/artifacts", "/hobs"], "the header tabs are not all reachable by keyboard");
+  assert.deepEqual(tabOrder, ["/", "/jobs", "/schedules", "/artifacts", "/hobs"], "the header tabs are not all reachable by keyboard");
   await openChat();
   await expect(page).toHaveTitle(`(${needsYou}) Bracken · Hob`);
   for (const [width, height, phone] of [[1440, 950, false], [1024, 950, false], [390, 844, true]]) {
@@ -118,7 +118,7 @@ await workshop(async ({ browser, origin }) => {
     const fitPage = await fitContext.newPage();
     const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
     // Only full chats and job threads list the hobs; every other page fills the width under the header.
-    for (const [tab, path, heading, hobs] of [["Home", "/", /\.$/, 0], ["Board", "/board", "Board", 0], ["Files", "/inbox/morning-note", "Your morning brief", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Files", "/artifacts", "Files", 0], ["Team", "/hobs", "Your team", 0]]) {
+    for (const [tab, path, heading, hobs] of [["Home", "/", /\.$/, 0], ["Jobs", "/jobs", "Jobs", 0], ["Files", "/inbox/morning-note", "Your morning brief", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Files", "/artifacts", "Files", 0], ["Team", "/hobs", "Your team", 0]]) {
       await fitPage.setViewportSize({ width: 1440, height: 950 });
       await fitPage.goto(origin + path);
       await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
@@ -222,7 +222,7 @@ await workshop(async ({ browser, origin }) => {
     ["hb-thread-row attention", "HOB-2", "Competitor pricing scan", ", needs you, 1 request", "/threads/pricing-scan"],
     ["hb-thread-row done", "HOB-1", "What people keep asking us", ", done", "/threads/support-report"],
   ]);
-  await expect(jobThreadRows.getByRole("link", { name: "All jobs", exact: true })).toHaveAttribute("href", "/threads");
+  await expect(jobThreadRows.getByRole("link", { name: "All jobs", exact: true })).toHaveAttribute("href", "/jobs?time=all");
   await page.goto(origin + "/artifacts");
   // The note opened above is read, and both counts agree.
   await button(`Unread ${unread - 1}`).waitFor();
@@ -261,8 +261,8 @@ await workshop(async ({ browser, origin }) => {
     assert.deepEqual([x, width], [originalBox.x, originalBox.width]);
   };
   // Chat and job threads share the hob list, which stays put between them.
-  await conversations.getByRole("link", { name: "All jobs", exact: true }).click();
-  await page.waitForURL(origin + "/threads");
+  await conversations.getByRole("link", { name: /Competitor pricing scan/ }).click();
+  await page.waitForURL(origin + "/threads/pricing-scan");
   await keepsChannels();
   await conversations.getByRole("link", { name: /^Bracken, / }).click();
   await page.waitForURL(origin + "/bots/bracken");

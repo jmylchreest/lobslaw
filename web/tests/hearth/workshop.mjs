@@ -209,14 +209,3 @@ export async function pipsWork({ post, snapshot }) {
   const request = await post("/v1/hearth/jobs", { ...asPip, request: "inbox-request", title: "Inbox notebook check", outcome: "Check the inbox source [sample approval]", formats: [] });
   return { report, request, deliveries };
 }
-
-// Gives the Board several cards in Needs you and Finished.
-export async function fillBoard({ post, snapshot }) {
-  const jobs = [];
-  for (const title of ["Reading list", "Notes from the last three supplier calls, with prices", "Orchard notebook", "Support themes this month", "Tariffs", "Weekly review"]) {
-    jobs.push(await post("/v1/hearth/jobs", { request: `board-${jobs.length}`, title, outcome: "Check the notebook [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] }));
-  }
-  const states = async () => (await snapshot()).jobs.filter(job => jobs.some(({ id }) => id === job.id)).map(job => job.state);
-  await expect.poll(states, { timeout: 30_000 }).toEqual(jobs.map(() => "waiting"));
-  for (const { id } of jobs.slice(3)) await post(`/v1/hearth/jobs/${id}`, { action: "deny" });
-}
