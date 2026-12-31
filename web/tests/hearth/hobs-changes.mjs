@@ -205,7 +205,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(notes(page)).toHaveValue("mine");
     await page.close();
   });
-  await step("E4 its own save is never taken for someone else's, though the page can't refresh", async () => {
+  for (const numbered of [true, false]) await step(`E4 its own save is never taken for someone else's, though the page can't refresh${numbered ? "" : " and it has no number"}`, async () => {
     await note("original");
     const { page } = await open({});
     await expect(notes(page)).toHaveValue("original");
@@ -214,7 +214,8 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await page.route("**/v1/hearth/notes", async route => {
       await held;
       await page.route(url => url.pathname === "/v1/hearth", other => other.abort(), { times: 1 });
-      await route.continue();
+      const response = await route.fetch(), { revision, ...answer } = await response.json();
+      await route.fulfill({ response, json: numbered ? { ...answer, revision } : answer });
     }, { times: 1 });
     // Counts the choice even if it only flashes up.
     await page.evaluate(() => {

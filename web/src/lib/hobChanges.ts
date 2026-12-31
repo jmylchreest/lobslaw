@@ -214,18 +214,28 @@ export function notesRead(user: string, notes: Record<string, string>) {
   }
 }
 
+/** A note, and the save it was read from where the server says. */
+export interface ReadNote { note: string; revision?: string }
+
+/** The later of the page's note and one just saved over another. */
+export function laterNote(page: ReadNote, saved: ReadNote, over: string): string {
+  // Without both revisions, only the note saved over is surely old.
+  const old = page.revision && saved.revision ? BigInt(page.revision) < BigInt(saved.revision) : page.note === over;
+  return old ? saved.note : page.note;
+}
+
 /** Saves a note over the one it was written from, never over a newer one. */
 export async function saveNote(key: string, name: string, saved: string, deps: {
-  read: () => Promise<{ note: string; revision?: string; checksNotes?: boolean }>; post: (text: string, from: string) => Promise<{ revision?: string }>;
-  show: (note: string, revision?: string) => void; reload: () => Promise<void>; setMessage: (message: string) => void;
+  read: () => Promise<ReadNote & { checksNotes?: boolean }>; post: (text: string, from: string) => Promise<{ revision?: string }>;
+  show: (saved: ReadNote, over: string) => void; reload: () => Promise<void>; setMessage: (message: string) => void;
 }): Promise<void> {
   if (writing.has(key)) return;
   const draft = drafts.get(key), { text, from, newer } = noteView(draft, saved);
   const done = `Notes for ${name} saved`, failed = `Notes for ${name} were not saved.`;
   if (newer !== undefined) return deps.setMessage("Choose which note to keep first.");
   // The page's note and the draft's move together, or one looks newer.
-  const settle = (now: { note: string; revision?: string } | undefined, next: (draft: NoteDraft) => NoteDraft) => flushSync(() => {
-    if (now) deps.show(now.note, now.revision);
+  const settle = (now: ReadNote | undefined, next: (draft: NoteDraft) => NoteDraft) => flushSync(() => {
+    if (now) deps.show(now, from);
     const latest = drafts.get(key);
     if (latest) keepNote(key, next(latest));
   });

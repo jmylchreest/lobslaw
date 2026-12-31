@@ -12,7 +12,7 @@ import type { Saving } from "../hearth/sent";
 import { blankWatch, type WatchFields, type WatchMemory } from "../hearth/watchFields";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
-import { keepChanging, notesRead, stillHere } from "../lib/hobChanges";
+import { keepChanging, laterNote, notesRead, stillHere, type ReadNote } from "../lib/hobChanges";
 import { approvalReader } from "../lib/approvalReader";
 import { inTime, whyNot } from "../lib/inTime";
 import { ACTIVITY_LIMIT, reachesBack, type Reads } from "../lib/standing";
@@ -54,7 +54,7 @@ export interface Desk {
   reloadTeam: () => Promise<void>;
   setRoster: (update: (bots: Bot[]) => Bot[]) => void;
   /** Shows a saved note, unless the page has read a later one. */
-  showNote: (bot: string, note: string, revision?: string) => void;
+  showNote: (bot: string, saved: ReadNote, over: string) => void;
   mutate: <T = unknown>(path: string, value: unknown, signal?: AbortSignal) => Promise<T>;
   setMessage: (value: string) => void;
   newJob: (job?: Partial<JobDraft>) => void;
@@ -161,8 +161,8 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     setState(now => now && { ...now, ...change(now) });
   }, []);
   const acceptPrefs = useCallback((patch: PrefPatch) => accept(now => ({ prefs: { ...now.prefs, ...patch } })), [accept]);
-  const showNote = useCallback((bot: string, note: string, revision = "0") =>
-    accept(now => BigInt(now.revision ?? 0) < BigInt(revision) ? { notes: { ...now.notes, [bot]: note } } : {}), [accept]);
+  const showNote = useCallback((bot: string, saved: ReadNote, over: string) =>
+    accept(({ notes, revision }) => ({ notes: { ...notes, [bot]: laterNote({ note: notes?.[bot] || "", revision }, saved, over) } })), [accept]);
   useLayoutEffect(() => { if (state) notesRead(user, state.notes ?? {}); }, [state, user]);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
