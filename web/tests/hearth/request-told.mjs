@@ -217,6 +217,20 @@ await workshop(async ({ browser, origin }) => {
     await expect(allow).toHaveCount(0);
   });
 
+  await rule("an answer that lands after leaving reads nothing more", async open => {
+    const { page, main, allow } = await ready(open);
+    const { held, release } = gate();
+    desk.answer = async ({ accept }) => { await held; await accept(); };
+    await allow.click();
+    await main.getByRole("link", { name: "All requests" }).click();
+    await main.getByRole("heading", { level: 1, name: "Requests" }).waitFor();
+    let reads = 0;
+    page.on("request", request => { if (single(new URL(request.url()))) reads++; });
+    release();
+    await page.getByText("Task decision saved").first().waitFor();
+    assert.equal(reads, 0, "the page that was left read it again");
+  });
+
   await rule("the next request can be one whose outcome is unknown", async open => {
     const { main, allow } = await ready(open, request("lost", { state: "OUTCOME_UNKNOWN" }));
     await allow.click();

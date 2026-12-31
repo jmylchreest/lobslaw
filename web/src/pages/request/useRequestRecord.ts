@@ -13,12 +13,14 @@ export function useRequestRecord(taskId: string | undefined) {
   const [record, setRecord] = useState<TaskApproval>();
   const [problem, setProblem] = useState<"gone" | "failed">();
   const reading = useRef<{ stop: AbortController; done: Promise<void> }>(undefined);
+  const open = useRef(true);
   const accept = useCallback((next: TaskApproval) => {
     if (next.id === taskId) setRecord(held => newer(held, next));
   }, [taskId]);
   /** Reads it afresh, in place of any read still going. */
   const reload = useCallback((): Promise<void> => {
-    if (!taskId) return Promise.resolve();
+    // An answer can land after the page has gone.
+    if (!taskId || !open.current) return Promise.resolve();
     const stop = new AbortController();
     const read = async () => {
       try {
@@ -42,9 +44,11 @@ export function useRequestRecord(taskId: string | undefined) {
     return done;
   }, [taskId, accept]);
   useEffect(() => {
+    open.current = true;
     void reload();
     const timer = setInterval(() => { if (!reading.current) void reload(); }, REFRESH_MS);
     return () => {
+      open.current = false;
       clearInterval(timer);
       const last = reading.current;
       reading.current = undefined;
