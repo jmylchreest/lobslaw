@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -118,7 +120,7 @@ func pruneJobs(w *workspace, now time.Time) error {
 	remaining := jobReceiptLimit - len(w.JobReceipts)
 	var evict []*Job
 	for _, prior := range old {
-		if prior.Origin == "" && prior.Request != "" {
+		if prior.asked() {
 			if remaining == 0 {
 				continue
 			}
@@ -133,7 +135,7 @@ func pruneJobs(w *workspace, now time.Time) error {
 		return errors.New("workspace request history is full; retry after older receipts expire")
 	}
 	for _, prior := range evict {
-		if prior.Origin == "" && prior.Request != "" {
+		if prior.asked() {
 			if w.JobReceipts == nil {
 				w.JobReceipts = make(map[string]jobReceipt)
 			}
@@ -185,18 +187,62 @@ func accepted(w *workspace, request string, in JobInput, now time.Time) (*Job, e
 	if w == nil {
 		return nil, nil
 	}
-	if receipt, ok := w.JobReceipts[request]; ok && now.Before(receipt.Expires) {
-		return nil, fmt.Errorf("%w: request already accepted as job %s; its job history has been pruned", errConflict, receipt.JobID)
+	if err := pruned(w, request, now); err != nil {
+		return nil, err
 	}
 	for _, prior := range w.Jobs {
-		if prior.Origin == "" && prior.Request == request {
+		if prior.asked() && prior.Request == request {
 			a, _ := json.Marshal(prior.JobInput)
 			b, _ := json.Marshal(in)
-			if !bytes.Equal(a, b) {
+			if prior.Origin != "" || !bytes.Equal(a, b) {
 				return nil, fmt.Errorf("%w: this request already started HOB-%d", errConflict, prior.Number)
 			}
 			return prior, nil
 		}
+	}
+	return nil, nil
+}
+
+// pruned refuses a request whose job has since been cleared away.
+func pruned(w *workspace, request string, now time.Time) error {
+	if receipt, ok := w.JobReceipts[request]; ok && now.Before(receipt.Expires) {
+		return fmt.Errorf("%w: request already accepted as job %s; its job history has been pruned", errConflict, receipt.JobID)
+	}
+	return nil
+}
+
+// asked is false for a request that Start again only copied.
+func (j *Job) asked() bool { return j.Request != "" && !strings.HasPrefix(j.Origin, "retry:") }
+
+// askedAt is where a follow-up's job ID stops being random and says what was asked.
+const askedAt = 16
+
+// followUpID ends in a digest of what was asked, which older nodes keep.
+func followUpID(origin string, version int, bot, text string) string {
+	asked, _ := json.Marshal([]any{origin, version, bot, text})
+	sum := sha256.Sum256(asked)
+	return newID()[:askedAt] + hex.EncodeToString(sum[:8])
+}
+
+// followedUp is the job a repeated follow-up already started.
+func followedUp(w *workspace, j Job) (*Job, error) {
+	if j.Request == "" {
+		return nil, nil
+	}
+	if len(j.Request) > 96 {
+		return nil, errors.New("request ID is too long")
+	}
+	if err := pruned(w, j.Request, j.Created); err != nil {
+		return nil, err
+	}
+	for _, prior := range w.Jobs {
+		if !prior.asked() || prior.Request != j.Request {
+			continue
+		}
+		if !strings.HasSuffix(prior.ID, j.ID[askedAt:]) {
+			return nil, fmt.Errorf("%w: this request already started HOB-%d", errConflict, prior.Number)
+		}
+		return prior, nil
 	}
 	return nil, nil
 }

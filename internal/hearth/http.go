@@ -1,6 +1,7 @@
 package hearth
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 type Snapshot struct {
 	CanSaveSkill bool              `json:"canSaveSkill,omitempty"`
 	SavesOnce    bool              `json:"savesOnce"`       // schedules and monitors accept a request ID
+	FollowsOnce  bool              `json:"followsOnce"`     // report follow-ups accept a request ID
 	ChecksNotes  bool              `json:"checksNotes"`     // notes accept the text they replace
 	Revision     uint64            `json:"revision,string"` // rises with each save by this owner
 	ChatExample  string            `json:"chatExample,omitempty"`
@@ -46,7 +48,7 @@ func (s *Service) snapshot(owner string) Snapshot {
 	defer s.mu.Unlock()
 	out := Snapshot{Last: s.last, Demo: s.opts.Sample, Hosts: s.opts.AllowedHosts}
 	out.CanSaveSkill = s.opts.ProposeSkill != nil
-	out.SavesOnce, out.ChecksNotes, out.Revision = true, true, s.revision[owner]
+	out.SavesOnce, out.FollowsOnce, out.ChecksNotes, out.Revision = true, true, true, s.revision[owner]
 	if s.opts.Sample {
 		out.ChatExample = sampleChatExample
 	}
@@ -169,6 +171,10 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, owner string) {
 			s.saveSkill(w, r, owner, p[1])
 			return
 		}
+		if p[0] == "artifacts" {
+			s.updateArtifact(w, r, owner, p[1])
+			return
+		}
 		err := s.updateRecord(w, r, owner, p[0], p[1])
 		result(w, map[string]bool{"saved": err == nil}, err)
 		return
@@ -217,11 +223,6 @@ func (s *Service) updateRecord(w http.ResponseWriter, r *http.Request, owner, ki
 		var in struct{ Action string }
 		if err = decode(w, r, &in); err == nil {
 			err = s.jobAction(r, owner, id, in.Action)
-		}
-	case "artifacts":
-		var in artifactAction
-		if err = decode(w, r, &in); err == nil {
-			err = s.changeArtifact(r, owner, id, in)
 		}
 	case "schedules":
 		var in struct{ Action string }
@@ -587,11 +588,7 @@ func (s *Service) readArtifact(w http.ResponseWriter, owner string, p []string) 
 	}
 	if len(p) == 2 {
 		if shared > 0 {
-			out := *a
-			out.Versions = out.Versions[shared-1 : shared]
-			out.Shares = nil
-			out.Approved = shared
-			result(w, out, nil)
+			result(w, sharedView(a, shared), nil)
 		} else {
 			result(w, a, nil)
 		}
@@ -627,13 +624,57 @@ func (s *Service) readArtifact(w http.ResponseWriter, owner string, p []string) 
 	result(w, nil, errNotFound)
 }
 
+// sharedArtifact is all that someone given access may read of a report.
+type sharedArtifact struct {
+	ID       string          `json:"id"`
+	Title    string          `json:"title"`
+	Versions []sharedVersion `json:"versions"`
+}
+type sharedVersion struct {
+	Number int          `json:"number"`
+	Text   string       `json:"text"`
+	Files  []sharedFile `json:"files"`
+}
+type sharedFile struct {
+	Name   string `json:"name"`
+	Format string `json:"format"`
+	Size   int    `json:"size"`
+}
+
+func sharedView(a *Artifact, version int) sharedArtifact {
+	v := a.Versions[version-1]
+	files := make([]sharedFile, 0, len(v.Files))
+	for _, f := range v.Files {
+		files = append(files, sharedFile{Name: f.Name, Format: f.Format, Size: f.Size})
+	}
+	return sharedArtifact{ID: a.ID, Title: a.Title, Versions: []sharedVersion{{Number: v.Number, Text: v.Text, Files: files}}}
+}
+
 type artifactAction struct {
 	Action, Text, Bot, Account string
 	Version, Expected          int
+	Request                    string // a follow-up's own ID, so a repeat starts nothing
 }
 
-func (s *Service) changeArtifact(r *http.Request, owner, id string, in artifactAction) error {
-	return s.edit(owner, func(w *workspace) error {
+// updateArtifact answers a follow-up with the job it started.
+func (s *Service) updateArtifact(w http.ResponseWriter, r *http.Request, owner, id string) {
+	var in artifactAction
+	err := decode(w, r, &in)
+	var out struct {
+		Saved bool `json:"saved"`
+		Job   *Job `json:"job,omitempty"`
+	}
+	if err == nil {
+		out.Job, err = s.changeArtifact(r, owner, id, in)
+	}
+	out.Saved = err == nil
+	result(w, out, err)
+}
+
+// changeArtifact returns the job a follow-up started, otherwise nil.
+func (s *Service) changeArtifact(r *http.Request, owner, id string, in artifactAction) (*Job, error) {
+	var started *Job
+	err := s.edit(owner, func(w *workspace) error {
 		a := w.Artifacts[id]
 		if a == nil {
 			return errNotFound
@@ -645,7 +686,6 @@ func (s *Service) changeArtifact(r *http.Request, owner, id string, in artifactA
 		if in.Version < 1 || in.Version > len(a.Versions) {
 			return errNotFound
 		}
-		v := a.Versions[in.Version-1]
 		switch in.Action {
 		case "approve":
 			if in.Expected != a.Approved {
@@ -661,42 +701,74 @@ func (s *Service) changeArtifact(r *http.Request, owner, id string, in artifactA
 			}
 			a.Shares[in.Account] = in.Version
 		case "revise", "handoff":
-			if strings.TrimSpace(in.Text) == "" || len(in.Text) > 4000 {
-				return errors.New("describe the work in 4,000 characters or fewer")
-			}
-			b := a.Bot
-			if in.Action == "handoff" {
-				b = in.Bot
-			}
-			producer := w.Jobs[v.Job]
-			localOnly := v.LocalOnly || (producer != nil && producer.IsLocalOnly())
-			j := Job{ID: newID(), Created: time.Now().UTC(), State: "queued", Origin: in.Action + ":" + id, Title: a.Title, Outcome: in.Text, Bot: b, Team: a.Team, Context: trimBytes(v.Text, 20000), LocalOnly: localOnly}
-			for _, f := range v.Files {
-				if f.Format == "pdf" || f.Format == "csv" || f.Format == "md" {
-					j.Formats = append(j.Formats, f.Format)
-				}
-			}
-			if in.Action == "revise" {
-				j.Artifact = id
-				j.Base = in.Version
-				for _, prior := range w.Jobs {
-					if prior.Artifact == id && !terminal(prior.State) {
-						return errConflict
-					}
-				}
-			} else {
-				j.Title = "Follow-up: " + a.Title
-			}
-			if err := s.validateJob(r.Context(), owner, j.JobInput); err != nil {
+			job, repeated, err := s.followUp(r.Context(), w, owner, id, in)
+			if err != nil {
 				return err
 			}
-			return queue(w, j)
+			started = job
+			if repeated {
+				return errNoChange
+			}
 		default:
 			return errors.New("unknown artifact action")
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return started, nil
 }
+
+// followUp queues new work on a version, or finds the job a repeat already started.
+func (s *Service) followUp(ctx context.Context, w *workspace, owner, id string, in artifactAction) (job *Job, repeated bool, err error) {
+	a := w.Artifacts[id]
+	v := a.Versions[in.Version-1]
+	if strings.TrimSpace(in.Text) == "" || len(in.Text) > 4000 {
+		return nil, false, errors.New("describe the work in 4,000 characters or fewer")
+	}
+	b := a.Bot
+	if in.Action == "handoff" {
+		b = in.Bot
+	}
+	producer := w.Jobs[v.Job]
+	localOnly := v.LocalOnly || (producer != nil && producer.IsLocalOnly())
+	origin := in.Action + ":" + id
+	j := Job{ID: followUpID(origin, in.Version, b, in.Text), Created: time.Now().UTC(), State: "queued", Origin: origin, Title: a.Title, Outcome: in.Text, Bot: b, Team: a.Team, Context: trimBytes(v.Text, 20000), LocalOnly: localOnly, Request: in.Request}
+	for _, f := range v.Files {
+		if f.Format == "pdf" || f.Format == "csv" || f.Format == "md" {
+			j.Formats = append(j.Formats, f.Format)
+		}
+	}
+	if in.Action == "revise" {
+		j.Artifact, j.Base = id, in.Version
+	}
+	// Asked before validation, as the hob may have gone off duty since.
+	prior, err := followedUp(w, j)
+	if err != nil {
+		return nil, false, err
+	}
+	if prior != nil {
+		return prior, true, nil
+	}
+	if in.Action == "revise" {
+		for _, prior := range w.Jobs {
+			if prior.Artifact == id && !terminal(prior.State) {
+				return nil, false, errConflict
+			}
+		}
+	} else {
+		j.Title = "Follow-up: " + a.Title
+	}
+	if err := s.validateJob(ctx, owner, j.JobInput); err != nil {
+		return nil, false, err
+	}
+	if err := queue(w, j); err != nil {
+		return nil, false, err
+	}
+	return w.Jobs[j.ID], false, nil
+}
+
 func trimBytes(v string, n int) string {
 	if len(v) <= n {
 		return v

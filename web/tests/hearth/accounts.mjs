@@ -10,7 +10,8 @@ await workshop(async ({ browser, origin }) => {
   const shared = async () => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
     const world = { who: "user:ann", next: "user:ben", down: false };
-    await context.route("**/v1/session", route => {
+    await context.route("**/v1/session", async route => {
+      if (route.request().method() === "GET") await world.wait;
       if (route.request().method() === "POST") world.who = world.next;
       else if (world.down) return route.fulfill({ status: 500, json: { error: "down" } });
       return world.who ? route.fulfill({ json: { user_id: world.who } }) : route.fulfill({ status: 401, json: { error: "unauthorized" } });
@@ -146,6 +147,48 @@ await workshop(async ({ browser, origin }) => {
     await signIn(page);
     await inside(page);
     assert.equal(await told.count(), 0, "the last account's answer was shown to the next");
+    await context.close();
+  });
+
+  await step("a change still queued is refused before the switch is noticed", async () => {
+    const { context, world, page } = await shared(), sent = [], saves = gate(), looks = gate();
+    // The gateway refuses a page whose account isn't the one signed in.
+    await context.route("**/v1/hearth/preferences", async route => {
+      const as = decodeURIComponent(route.request().headers()["x-hob-account"] ?? ""), took = as === world.who;
+      sent.push({ as, took, change: Object.keys(route.request().postDataJSON()) });
+      await saves.held;
+      await route.fulfill(took ? { json: { saved: true } } : { status: 412, json: { error: "another account is signed in here now" } });
+    });
+    await page.goto(`${origin}/settings/delivery`);
+    await page.getByRole("switch", { name: "Delivery sound" }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    await page.getByRole("switch", { name: "Quiet hours" }).click();
+    await mark(page);
+    world.who = "user:ben";
+    world.wait = looks.held;
+    await Promise.all([page.waitForRequest("**/v1/session"), back(page)]);
+    saves.release();
+    await expect.poll(() => sent.length).toBe(2);
+    assert.deepEqual(sent.map(({ as, took }) => [as, took]), [["user:ann", true], ["user:ann", false]]);
+    assert.notDeepEqual(sent[0].change, sent[1].change);
+    looks.release();
+    await reloaded(page);
+    await inside(page);
+    assert.equal(sent.length, 2);
+    await context.close();
+  });
+
+  await step("an old page hears of the switch from the server's refusal", async () => {
+    const { context, world, page } = await shared();
+    await context.route("**/v1/hearth", route => route.request().headers()["x-hob-account"] === encodeURIComponent(world.who)
+      ? route.continue() : route.fulfill({ status: 412, json: { error: "another account is signed in here now" } }));
+    await page.goto(`${origin}/jobs`);
+    await inside(page);
+    await mark(page);
+    world.who = "user:ben";
+    // No focus, message or network change: only the page's own next read.
+    await expect.poll(() => page.evaluate(() => window.sameLoad ?? false).catch(() => true), { timeout: 15_000 }).toBe(false);
+    await inside(page);
     await context.close();
   });
 

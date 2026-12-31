@@ -1,6 +1,6 @@
 import { useActionState, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ApiError, api, endRequests, type SessionInfo } from "../api";
+import { ApiError, api, belongsTo, endRequests, type SessionInfo } from "../api";
 import { Opening, Unreachable } from "../frame/gates";
 import { Stage } from "../frame/Stage";
 import { GatePage } from "../templates/gate-page";
@@ -35,6 +35,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
     asked.current++;
     const changed = !!owner.current && owner.current !== id;
     owner.current = id;
+    if (!changed) belongsTo(id);
     flushSync(() => {
       setUserId(changed ? null : id);
       setNeedLogin(false);
@@ -47,7 +48,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
   }, []);
   const leave = useCallback(() => {
     asked.current++;
-    if (owner.current) void clearLocalPush().catch(() => {});
+    if (owner.current) void clearLocalPush(owner.current).catch(() => {});
     setNeedLogin(true);
     setUserId(null);
     setError(null);
@@ -74,12 +75,14 @@ export function LoginGate({ children }: { children: ReactNode }) {
     window.addEventListener("focus", back);
     document.addEventListener("visibilitychange", back);
     window.addEventListener("lobslaw:unauthorized", leave);
+    window.addEventListener("lobslaw:account-changed", refresh);
     return () => {
       channel.close();
       window.removeEventListener("online", refresh);
       window.removeEventListener("focus", back);
       document.removeEventListener("visibilitychange", back);
       window.removeEventListener("lobslaw:unauthorized", leave);
+      window.removeEventListener("lobslaw:account-changed", refresh);
     };
   }, [refresh, enter, leave]);
   const signedIn = ({ user_id: id }: SessionInfo) => {

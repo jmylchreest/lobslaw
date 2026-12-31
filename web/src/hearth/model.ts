@@ -8,6 +8,8 @@ export interface Delivery { id:string; title:string; kind:string; text:string; b
 export interface FileInfo { name:string; format:string; size:number }
 export interface Version { number:number; text:string; date:string; job:string; base?:number; files:FileInfo[] }
 export interface Artifact { id:string; title:string; bot:string; team:string; approved?:number; versions:Version[]; shares?:Record<string,number> }
+/** All that someone given access may read of a report. */
+export interface SharedArtifact { id:string; title:string; versions:Pick<Version,"number"|"text"|"files">[] }
 export type Cadence = "quick" | "daily" | "weekdays" | "weekly" | "once" | "custom";
 export interface Routine extends JobInput { id:string; request?:string; cadence:Cadence; time:string; timezone:string; date?:string; days?:number[]; paused:boolean; next:string; last?:string; status?:string; completed?:string; history?: RoutineOccurrence[] }
 export interface RoutineOccurrence { at:string; outcome:string; manual?:boolean; job?:string; inbox?:string; task?:string; execution?:string; approval?:string; delivery?:string }
@@ -30,7 +32,7 @@ export type AgendaReason = "not_configured" | "no_calendars" | "partial";
 export interface DailyEvent { title:string; start:string; allDay:boolean; calendar:string; link?:string }
 export interface DailyAgenda { events:DailyEvent[]; complete:boolean; warning?:string; reason?:AgendaReason; timezone:string }
 export interface Prefs { sound:boolean; quietStart:string; quietEnd:string; timezone:string; checksPaused:boolean }
-export interface Snapshot { jobs:Job[]|null; artifacts:Artifact[]|null; deliveries:Delivery[]|null; schedules:Routine[]|null; monitors:Monitor[]|null; notes:Record<string,string>|null; prefs:Prefs; last:string; demo:boolean; chatExample?:string; chatStarted?:boolean; hosts?:string[]; canSaveSkill?:boolean; savesOnce?:boolean; checksNotes?:boolean; revision?:string; progress?:Progress[]; now:string }
+export interface Snapshot { jobs:Job[]|null; artifacts:Artifact[]|null; deliveries:Delivery[]|null; schedules:Routine[]|null; monitors:Monitor[]|null; notes:Record<string,string>|null; prefs:Prefs; last:string; demo:boolean; chatExample?:string; chatStarted?:boolean; hosts?:string[]; canSaveSkill?:boolean; savesOnce?:boolean; followsOnce?:boolean; checksNotes?:boolean; revision?:string; progress?:Progress[]; now:string }
 
 export const hearthApi = {
   get: <T>(path = "", signal?: AbortSignal) => request<T>(`/v1/hearth${path ? `/${path}` : ""}`, { signal }),

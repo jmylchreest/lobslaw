@@ -41,7 +41,7 @@ export function PushControls({ userId, labelledBy }: { userId: string; labelledB
       const binding = await api.subscribePush(sub.toJSON());
       if (!live || version !== operation.current) return;
       if (binding.user_id !== userId) throw new Error("Your sign-in changed; reload Lobslaw.");
-      if (!await savePushBinding(binding.binding_id, binding.expires_at, epoch)) return;
+      if (!await savePushBinding(binding.binding_id, binding.expires_at, epoch, userId, sub.endpoint)) return;
       setEnabled(true);
       void cacheAgentIcons().catch(() => {});
     }
@@ -65,7 +65,7 @@ export function PushControls({ userId, labelledBy }: { userId: string; labelledB
       const reg = await navigator.serviceWorker.ready;
       let sub = await reg.pushManager.getSubscription();
       if (enabled) {
-        await clearLocalPush();
+        await clearLocalPush(userId);
         setEnabled(false);
         if (sub) await api.unsubscribePush(sub.endpoint);
       } else {
@@ -76,8 +76,9 @@ export function PushControls({ userId, labelledBy }: { userId: string; labelledB
         const binding = await api.subscribePush(sub.toJSON());
         if (version !== operation.current) return;
         if (binding.user_id !== userId) throw new Error("Your sign-in changed; reload Lobslaw.");
-        if (!await savePushBinding(binding.binding_id, binding.expires_at, epoch)) return;
-        localStorage.setItem("lobslaw:push-owner", userId);
+        if (!await savePushBinding(binding.binding_id, binding.expires_at, epoch, userId, sub.endpoint)) {
+          throw new Error("Notifications were turned off meanwhile. Try again.");
+        }
         setEnabled(true);
         void cacheAgentIcons().catch(() => {});
       }

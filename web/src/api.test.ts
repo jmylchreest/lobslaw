@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api, isUnavailable, streamBotChat, streamChat, cancelActiveStreams } from "./api";
+import { ApiError, api, isUnavailable, streamBotChat, streamChat, cancelActiveStreams, belongsTo, request } from "./api";
 
 afterEach(() => { cancelActiveStreams(); vi.unstubAllGlobals(); });
 
@@ -139,4 +139,17 @@ describe("REST revision compatibility", () => {
   await api.renameGroup("team","renamed",revision);
   expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({revision,name:"renamed"});
  });
+});
+
+describe("the account a page belongs to", () => {
+  it("is named on everything but asking who is signed in", async () => {
+    const fetch = vi.fn().mockImplementation(() => Promise.resolve(new Response("{}")));
+    vi.stubGlobal("fetch", fetch);
+    belongsTo("user:zoë");
+    await api.session();
+    await api.updateBot("worker", { revision: 1 });
+    await request("/v1/session", { method: "DELETE" });
+    belongsTo("");
+    expect(fetch.mock.calls.map(([, init]) => init.headers["X-Hob-Account"])).toEqual([undefined, "user%3Azo%C3%AB", "user%3Azo%C3%AB"]);
+  });
 });
