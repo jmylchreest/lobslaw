@@ -18,7 +18,8 @@ import (
 )
 
 func learnedReviewProto(r LearnedReview) *pb.ConsoleLearnedReview {
-	out := &pb.ConsoleLearnedReview{Id: r.ID, Author: r.Author, Name: r.Name, Description: r.Description, Body: r.Body, Files: r.Files, Revision: r.Revision, Digest: r.Digest, TurnId: r.TurnID, Active: r.Active}
+	out := &pb.ConsoleLearnedReview{Id: r.ID, Author: r.Author, Name: r.Name, Description: r.Description, Body: r.Body, Files: r.Files, Revision: r.Revision, Digest: r.Digest, TurnId: r.TurnID, Active: r.Active,
+		Warnings: r.Warnings, OutsideContent: r.OutsideContent, Origin: r.Origin}
 	if p := r.Pending; p != nil {
 		out.Pending = &pb.ConsoleLearnedChange{Description: p.Description, Body: p.Body, Files: p.Files, Rationale: p.Rationale, TurnId: p.TurnID}
 	}

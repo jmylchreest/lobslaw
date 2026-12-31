@@ -109,6 +109,7 @@ func (s *SelfTaughtStore) Rollback(ctx context.Context, id string, version uint3
 	restored.Body = target.Body
 	restored.Files = target.Files
 	restored.Description = target.Description
+	restored.OutsideContent = target.OutsideContent
 	restored.Embedding = target.Embedding
 	// A new version number rather than the old one. Reusing it would
 	// make two different records share a version, and the history
