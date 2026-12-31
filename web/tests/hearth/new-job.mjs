@@ -57,8 +57,8 @@ await workshop(async ({ browser, origin, snapshot }) => {
       await route.fetch();
       await route.abort();
     });
-    await page.goto(origin + "/hobs");
-    await page.getByRole("button", { name: "Give Pip a job", exact: true }).click();
+    await page.goto(origin + "/hobs/pip");
+    await page.getByRole("button", { name: "Give a job", exact: true }).click();
     await page.waitForURL(origin + "/jobs/new");
     const { text, who, button } = parts(page);
     await expect(text).toBeFocused();

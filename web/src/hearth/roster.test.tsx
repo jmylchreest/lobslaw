@@ -30,58 +30,59 @@ function render(route: string, state: string, extra: Partial<Snapshot> = {}, tas
   snapshot.now = extra.now ?? "";
   harness.index = 0;
   harness.values = [false, approvals, [], snapshot, [{ id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }],
-    [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
+    [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", "", { workspace: true, hobs: true, approvals: true, activity: true }];
   return renderToStaticMarkup(<MemoryRouter initialEntries={[route]}><Hearth pages={pages}/></MemoryRouter>);
 }
 
 const home = (state: string, extra?: Partial<Snapshot>, task?: string) => render("/", state, extra, task).match(/<article class="hb-request-card"[^>]*>(.*?)<\/article>/s)![1];
-const roster = (state: string, extra?: Partial<Snapshot>, task?: string) => render("/hobs", state, extra, task).match(/<article class="hb-team-card[^"]*"[^>]*>(.*?)<\/article>/s)![0];
+const card = (html: string, hob = "fern") => html.match(new RegExp(`<article class="hb-hob-card"[^>]*aria-labelledby="hob-${hob}">(.*?)</article>`, "s"))![0];
+const roster = (state: string, extra?: Partial<Snapshot>, task?: string) => card(render("/hobs", state, extra, task));
 
 const review = /<button type="button" class="hb-btn primary" aria-haspopup="dialog" aria-describedby="[^"]+">Review<\/button>/;
 
 it("offers a real task's request for review in the drawer, never in one click", () => {
-  const card = home("waiting");
-  expect(card).toMatch(/<h2 id="[^"]+">Fern needs your approval<\/h2>/);
-  expect(card).toContain("<p>Pricing scan is paused until you decide.</p>");
-  expect(card).toMatch(review);
-  expect(card).not.toContain("Approve once");
-  expect(card).not.toContain(">Deny<");
+  const asked = home("waiting");
+  expect(asked).toMatch(/<h2 id="[^"]+">Fern needs your approval<\/h2>/);
+  expect(asked).toContain("<p>Pricing scan is paused until you decide.</p>");
+  expect(asked).toMatch(review);
+  expect(asked).not.toContain("Approve once");
+  expect(asked).not.toContain(">Deny<");
 });
 
 it("answers the sample workshop's request in one click, worded as everywhere else", () => {
-  const card = home("waiting", { demo: true }, "sample");
-  expect(card).toContain("Fern wants to open Sample notebook");
-  expect(card).toContain("Read-only, for Pricing scan only. The job is paused.");
+  const asked = home("waiting", { demo: true }, "sample");
+  expect(asked).toContain("Fern wants to open Sample notebook");
+  expect(asked).toContain("Read-only, for Pricing scan only. The job is paused.");
   // Until the visitor has sent a message, trying the example outranks a request they never started.
-  expect(card).toMatch(/<button type="button" class="hb-btn" aria-describedby="[^"]+">Approve once<\/button><button type="button" class="hb-btn" aria-describedby="[^"]+">Deny<\/button>/);
+  expect(asked).toMatch(/<button type="button" class="hb-btn" aria-describedby="[^"]+">Approve once<\/button><button type="button" class="hb-btn" aria-describedby="[^"]+">Deny<\/button>/);
   expect(home("waiting", { demo: true, chatStarted: true }, "sample")).toMatch(/<button type="button" class="hb-btn primary" aria-describedby="[^"]+">Approve once<\/button>/);
-  expect(card).not.toContain("aria-haspopup");
-  // The same request, the same words and the same actions, on the Team roster.
+  expect(asked).not.toContain("aria-haspopup");
+  // The same request, the same words and the same actions, on the hob cards.
   const row = roster("waiting", { demo: true }, "sample");
   expect(row).toContain("Fern wants to open Sample notebook");
   expect(row).toContain(">Approve once</button>");
 });
 
-it("shows a task approval with no job behind it on the hob's Team card, for review", () => {
+it("shows a task approval with no job behind it on the hob's card, for review", () => {
   const approval = { id: "task-9", actor: "bot:fern", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: "2026-12-06T12:00:00Z",
     operation: { action: "tool:web_fetch", resource: "https://example.com/prices", summary: "Open the pricing page" } };
-  const row = render("/hobs", "done", {}, "", [approval]).match(/<article class="hb-team-card[^"]*"[^>]*>(.*?)<\/article>/s)![0];
-  expect(row).toContain('<article class="hb-team-card asks"');
-  expect(row).toContain('<p class="hb-team-title">Open the pricing page</p><p class="hb-team-meta">Paused ');
-  expect(row).toContain('<p class="hb-team-question" id="request-fern">Fern needs your approval</p>');
+  const row = card(render("/hobs", "done", {}, "", [approval]));
+  expect(row).toContain('data-status="Needs you"');
+  expect(row).toContain("Open the pricing page, paused ");
+  const [, question] = row.match(/<p class="hb-now-line" id="([^"]+)">Fern needs your approval<\/p>/)!;
   // The same request, under the same words, on Home.
   expect(render("/", "done", {}, "", [approval])).toContain(">Fern needs your approval</h2>");
-  expect(row).toMatch(/<button type="button" class="hb-btn primary" aria-haspopup="dialog" aria-describedby="request-fern">Review<\/button>/);
+  expect(row).toContain(`<button type="button" class="hb-btn primary" aria-haspopup="dialog" aria-describedby="${question}">Review</button>`);
   expect(row).not.toContain("Approve once");
 });
 
 it("sends an uncertain job to review what happened, not to an answer", () => {
-  const card = home("uncertain");
-  expect(card).toContain("Fern’s last step may have run");
-  expect(card).toContain("Check what happened to Pricing scan before running it again.");
-  expect(card).toMatch(review);
-  expect(card).not.toContain("Answer");
-  expect(card).not.toContain("Approve once");
+  const asked = home("uncertain");
+  expect(asked).toContain("Fern’s last step may have run");
+  expect(asked).toContain("Check what happened to Pricing scan before running it again.");
+  expect(asked).toMatch(review);
+  expect(asked).not.toContain("Answer");
+  expect(asked).not.toContain("Approve once");
   // Without a task record, the job page is where recovery happens.
   expect(home("uncertain", {}, "")).toMatch(/href="\/jobs\/scan"[^>]*>Review<\/a>/);
 });
@@ -101,8 +102,8 @@ it("offers review, not an answer or a new job, for a hob whose job is uncertain"
 
 it("sums up as many hobs needing you as there are needs-you cards, an uncertain outcome included", () => {
   const page = render("/hobs", "uncertain");
-  expect(page.match(/<article class="hb-team-card asks"/g)).toHaveLength(1);
-  expect(page).toContain("<h1>Your team</h1><p>One hob needs you.</p>");
+  expect(page.match(/<article class="hb-hob-card" data-status="Needs you"/g)).toHaveLength(1);
+  expect(page).toContain('<p class="hb-page-intro">One hob needs you.</p>');
 });
 
 it("opens the thread of work the lead handed a hob in chat from its working card", () => {
@@ -112,7 +113,8 @@ it("opens the thread of work the lead handed a hob in chat from its working card
   harness.index = 0;
   harness.values = [false, [], work, snapshot, bots, [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
   const page = renderToStaticMarkup(<MemoryRouter initialEntries={["/hobs"]}><Hearth pages={pages}/></MemoryRouter>);
-  const pip = page.match(/<article class="hb-team-card working" aria-labelledby="team-pip">(.*?)<\/article>/s)![0];
+  const pip = card(page, "pip");
+  expect(pip).toContain('data-status="Working"');
   expect(pip).toMatch(/href="\/threads\/turn-1"[^>]*>Open job thread</);
   expect(pip).not.toContain("Watch");
 });
@@ -135,22 +137,22 @@ const report = (approved?: number, read = true) => ({
 
 it("shows what each hob is doing now, then the team's activity", () => {
   const working = render("/hobs", "working");
-  expect(working).toContain("<h1>Your team</h1><p>Fern is working.</p>");
-  const busy = working.match(/<article class="hb-team-card working"[^>]*>(.*?)<\/article>/s)![0];
+  expect(working).toContain('<h1 class="hb-page-title" tabindex="-1">One hob lives here</h1><p class="hb-page-intro">Fern is working.</p>');
+  const busy = card(working);
   // Without a progress report there is no bar: the card names the work and when it started.
   expect(busy).not.toContain('role="progressbar"');
-  expect(busy).toContain('<p class="hb-team-title"><span class="hb-team-number">HOB-142</span>Pricing scan</p><div class="hb-work-progress"><p class="hb-work-progress-meta">In progress · started ');
-  expect(busy).toContain('<span class="hb-team-chip working">Working</span>');
+  expect(busy).toContain('<p class="hb-now-line"><span class="hb-now-number">HOB-142 </span>Pricing scan</p><div class="hb-work-progress"><p class="hb-work-progress-meta">In progress · started ');
+  expect(busy).toContain('data-status="Working"');
   expect(busy).toMatch(/href="\/threads\/scan"[^>]*>Open job thread</);
   const free = render("/hobs", "delivered", { ...report(), schedules: [{ id: "daily", bot: "fern", title: "Daily pricing check", next: "2099-01-05T06:30:00Z", paused: false }] } as unknown as Partial<Snapshot>);
-  const card = free.match(/<article class="hb-team-card available"[^>]*>(.*?)<\/article>/s)![0];
-  expect(card).toContain('<span class="hb-team-label">Last delivered</span>');
-  expect(card).toMatch(/href="\/inbox\/support-report"[^>]*>What people keep asking us/);
-  expect(card).toMatch(/<time class="hb-team-time" dateTime="2099-01-05T06:30:00Z">\d{1,2}:\d\d( [AP]M)?<\/time><span class="grow">Daily pricing check<\/span><span class="hb-team-day">[^<]+<\/span>/);
-  expect(card).toMatch(/>Give (<!-- -->)?Fern(<!-- -->)? a job<\/button>/);
-  expect(free).toContain('<h2 id="team-activity">Activity</h2>');
-  expect(free).toMatch(/<aside class="hb-team-activity" aria-labelledby="team-activity">/);
-  expect(free).toMatch(/<strong>Fern<\/strong> (<!-- -->)?delivered(<!-- -->)? <a href="\/inbox\/support-report"[^>]*>What people keep asking us<\/a><\/p><span class="hb-team-tag delivered">Delivered<\/span>/);
+  const resting = card(free);
+  expect(resting).toContain(">Ready for a job</p>");
+  expect(resting).toContain(">Last delivered </span>");
+  expect(resting).toMatch(/href="\/inbox\/support-report"[^>]*>What people keep asking us/);
+  expect(resting).toMatch(/<time dateTime="2099-01-05T06:30:00Z">\d{1,2}:\d\d( [AP]M)?(<!-- -->)?, /);
+  expect(resting).toContain("Daily pricing check");
+  expect(free).toMatch(/<h2 id="[^"]+">(Today|Activity)<\/h2>/);
+  expect(free).toMatch(/<strong>Fern<\/strong> (<!-- -->)?delivered(<!-- -->)? <a href="\/inbox\/support-report"[^>]*>What people keep asking us<\/a><\/p><span class="hb-activity-tag">Delivered<\/span>/);
 });
 
 it("links a moved hob's roster row to its result in this workshop", () => {
@@ -166,28 +168,28 @@ const reported = (seconds: number, percent?: number) => ({
   now: "2026-12-09T12:00:00Z",
   progress: [{ task: "task-1", job: "scan", bot: "fern", team: "ours", step: "Comparing \u202Ethree pricing pages", percent, updated: new Date(Date.parse("2026-12-09T12:00:00Z") - seconds * 1000).toISOString() }],
 }) as Partial<Snapshot>;
-const workingCard = (extra: Partial<Snapshot>) => render("/hobs", "working", extra).match(/<article class="hb-team-card working"[^>]*>(.*?)<\/article>/s)![0];
+const workingCard = (extra: Partial<Snapshot>) => card(render("/hobs", "working", extra));
 
-it("shows a working hob's reported percent, bar and step on its Team card", () => {
-  const card = workingCard(reported(12, 60));
-  expect(card).toContain('<p class="hb-team-title"><span class="hb-team-number">HOB-142</span>Pricing scan<span class="hb-team-percent">60%</span></p>');
-  expect(card).toMatch(/<span class="hb-progress-bar" role="progressbar" aria-label="Fern&#x27;s progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60"><i style="width:60%"><\/i><\/span>/);
+it("shows a working hob's reported percent, bar and step on its card", () => {
+  const busy = workingCard(reported(12, 60));
+  expect(busy).toContain('<span class="hb-now-percent"> 60%</span>');
+  expect(busy).toMatch(/<span class="hb-progress-bar" role="progressbar" aria-label="Fern&#x27;s progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60"><i style="width:60%"><\/i><\/span>/);
   // The hob's words are plain text and isolated; the card already names the hob.
-  expect(card).toMatch(/<span class="hb-progress-note"><bdi>Comparing \u202Ethree pricing pages<\/bdi> <span class="hb-progress-age">· updated 12s ago<\/span><\/span>/);
+  expect(busy).toMatch(/<span class="hb-progress-note"><bdi>Comparing \u202Ethree pricing pages<\/bdi> <span class="hb-progress-age">· updated 12s ago<\/span><\/span>/);
 });
 
 it("shows the step without a bar when the hob gives no percent", () => {
-  const card = workingCard(reported(40));
-  expect(card).not.toContain('role="progressbar"');
-  expect(card).not.toContain("hb-team-percent");
-  expect(card).toContain("<bdi>Comparing \u202Ethree pricing pages</bdi>");
+  const busy = workingCard(reported(40));
+  expect(busy).not.toContain('role="progressbar"');
+  expect(busy).not.toContain("hb-now-percent");
+  expect(busy).toContain("<bdi>Comparing \u202Ethree pricing pages</bdi>");
 });
 
 it("drops a stale report's percent and says how long the hob has been quiet", () => {
-  const card = workingCard(reported(6 * 60, 60));
-  expect(card).not.toContain('role="progressbar"');
-  expect(card).not.toContain("hb-team-percent");
-  expect(card).toMatch(/<span class="hb-progress-note stale">.*no update for 6m<\/span>/s);
+  const busy = workingCard(reported(6 * 60, 60));
+  expect(busy).not.toContain('role="progressbar"');
+  expect(busy).not.toContain("hb-now-percent");
+  expect(busy).toMatch(/<span class="hb-progress-note stale">.*no update for 6m<\/span>/s);
 });
 
 it("puts a working hob's fresh report under its name in the hob list", () => {
@@ -201,7 +203,7 @@ it("puts a working hob's fresh report under its name in the hob list", () => {
   }
 });
 
-it("lists job threads under the hobs in the channel list, which Inbox, Team and Schedules leave out", () => {
+it("lists job threads under the hobs in the channel list, which Inbox, Hobs and Schedules leave out", () => {
   const list = render("/bots/bracken", "waiting").replaceAll(" data-discover=\"true\"", "").match(/<nav class="hb-channel-list"[^>]*>(.*?)<\/nav>/s)![1];
   expect(list).toMatch(/<div class="hb-thread-group" role="group" aria-labelledby="([^"]+)"><div class="hb-eyebrow" id="\1">Job threads<\/div>/);
   expect(list).toContain('<a class="hb-thread-row attention" href="/threads/scan"><span class="hb-thread-number">HOB-142</span><span class="hb-thread-title"><bdi dir="auto">Pricing scan</bdi></span><span class="sr-only">, needs you, 1 request</span>');

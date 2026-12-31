@@ -310,7 +310,7 @@ func openLocal(dir string, opts Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{dir: dir, key: aead, opts: opts, state: map[string]*workspace{}}
+	s := &Service{dir: dir, key: aead, opts: opts, state: map[string]*workspace{}, revision: map[string]uint64{}}
 	b, err := os.ReadFile(filepath.Join(dir, "workspace.enc"))
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -372,6 +372,7 @@ func (s *Service) edit(owner string, fn func(*workspace) error) error {
 		}
 		return err
 	}
+	s.revision[owner]++
 	return nil
 }
 

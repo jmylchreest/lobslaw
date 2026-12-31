@@ -162,7 +162,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(sections.getByRole("link", { name: "Jobs", exact: true }).and(phonePage.locator('.active[aria-current="true"]')), "a job names no section").toBeVisible();
     assert.ok(await phonePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "a job scrolls sideways on a phone");
     await assertTapArea("Review", jobPage.locator(".hb-job-board-record").getByRole("link", { name: "Review request", exact: true }));
-    // The bottom bar reaches Files and Schedules; More reaches Team, Settings and Search.
+    // The bar reaches Files and Schedules; More has Hobs, Settings and Search.
     for (const [tab, path, heading] of [["Files", "/artifacts", "Files"], ["Schedules", "/schedules", "Schedules"]]) {
       await sections.getByRole("link", { name: tab, exact: true }).click();
       await phonePage.waitForURL(origin + path);
@@ -171,7 +171,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     }
     const more = sections.getByRole("button", { name: "More", exact: true });
     const sheet = phonePage.getByRole("dialog", { name: "More", exact: true });
-    for (const [name, path, heading] of [["Team", "/hobs", "Your team"], ["Settings", "/settings/delivery", "Settings"]]) {
+    for (const [name, path, heading] of [["Hobs", "/hobs", "Hobs"], ["Settings", "/settings/delivery", "Settings"]]) {
       await more.click();
       await assertTapArea(`More's ${name}`, sheet.getByRole("link", { name, exact: true }));
       await sheet.getByRole("link", { name, exact: true }).click();

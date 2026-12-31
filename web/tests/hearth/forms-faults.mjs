@@ -198,9 +198,9 @@ await workshop(async ({ browser, origin, snapshot }) => {
   });
 
   await check("10 New job buttons announce no dialog", async ({ page }) => {
-    await page.goto(origin + "/hobs");
-    await expect(page.getByRole("button", { name: /^Give .+ a job$/ }).first()).toBeVisible();
-    assert.equal(await page.getByRole("button", { name: /^(New job|Give .+ a job)$/ }).and(page.locator("[aria-haspopup]")).count(), 0);
+    await page.goto(origin + "/hobs/pip");
+    await expect(page.getByRole("button", { name: "Give a job", exact: true })).toBeVisible();
+    assert.equal(await page.getByRole("button", { name: /^(New job|Give a job)$/ }).and(page.locator("[aria-haspopup]")).count(), 0);
     await page.goto(origin + "/board");
     await expect(page.getByRole("button", { name: "New job", exact: true }).first()).toBeVisible();
     assert.equal(await page.getByRole("button", { name: "New job", exact: true }).and(page.locator("[aria-haspopup]")).count(), 0);

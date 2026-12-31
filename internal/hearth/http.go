@@ -3,6 +3,7 @@ package hearth
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -15,7 +16,9 @@ import (
 
 type Snapshot struct {
 	CanSaveSkill bool              `json:"canSaveSkill,omitempty"`
-	SavesOnce    bool              `json:"savesOnce"` // schedules and monitors accept a request ID
+	SavesOnce    bool              `json:"savesOnce"`       // schedules and monitors accept a request ID
+	ChecksNotes  bool              `json:"checksNotes"`     // notes accept the text they replace
+	Revision     uint64            `json:"revision,string"` // rises with each save by this owner
 	ChatExample  string            `json:"chatExample,omitempty"`
 	ChatStarted  bool              `json:"chatStarted,omitempty"` // sample only: the visitor has sent a message
 	Jobs         []Job             `json:"jobs"`
@@ -43,7 +46,7 @@ func (s *Service) snapshot(owner string) Snapshot {
 	defer s.mu.Unlock()
 	out := Snapshot{Last: s.last, Demo: s.opts.Sample, Hosts: s.opts.AllowedHosts}
 	out.CanSaveSkill = s.opts.ProposeSkill != nil
-	out.SavesOnce = true
+	out.SavesOnce, out.ChecksNotes, out.Revision = true, true, s.revision[owner]
 	if s.opts.Sample {
 		out.ChatExample = sampleChatExample
 	}
@@ -319,10 +322,43 @@ func (s *Service) postCollection(w http.ResponseWriter, r *http.Request, owner, 
 	case "monitors", "test-monitor":
 		s.createMonitor(w, r, owner, path == "test-monitor")
 		return
+	case "notes":
+		s.saveNote(w, r, owner)
+		return
 	default:
 		err = s.updateSettings(w, r, owner, path)
 	}
 	result(w, map[string]bool{"saved": err == nil}, err)
+}
+
+// saveNote answers with its revision, so a page knows which note is newer.
+func (s *Service) saveNote(w http.ResponseWriter, r *http.Request, owner string) {
+	var in struct {
+		Bot, Team, Text string
+		From            *string // the note this one was written over
+	}
+	err := decode(w, r, &in)
+	if err == nil {
+		err = s.validateJob(r.Context(), owner, JobInput{Title: "Hob notes", Outcome: "Save notes", Bot: in.Bot, Team: in.Team})
+	}
+	if len(in.Text) > 4000 {
+		err = errors.New("note is too long")
+	}
+	var saved struct {
+		Saved    bool   `json:"saved"`
+		Revision uint64 `json:"revision,string"`
+	}
+	if err == nil {
+		err = s.edit(owner, func(w *workspace) error {
+			if now := w.Notes[in.Bot]; in.From != nil && now != *in.From && now != in.Text {
+				return fmt.Errorf("%w: the saved note changed elsewhere", errConflict)
+			}
+			w.Notes[in.Bot] = in.Text
+			saved.Saved, saved.Revision = true, s.revision[owner]+1
+			return nil
+		})
+	}
+	result(w, saved, err)
 }
 
 func (s *Service) createSchedule(w http.ResponseWriter, r *http.Request, owner string, preview bool) {
@@ -497,17 +533,6 @@ func (s *Service) updateSettings(w http.ResponseWriter, r *http.Request, owner, 
 		var in preferencesPatch
 		if err = decode(w, r, &in); err == nil {
 			err = s.edit(owner, func(w *workspace) error { return in.apply(&w.Prefs) })
-		}
-	case "notes":
-		var in struct{ Bot, Team, Text string }
-		if err = decode(w, r, &in); err == nil {
-			err = s.validateJob(r.Context(), owner, JobInput{Title: "Hob notes", Outcome: "Save notes", Bot: in.Bot, Team: in.Team})
-			if len(in.Text) > 4000 {
-				err = errors.New("note is too long")
-			}
-			if err == nil {
-				err = s.edit(owner, func(w *workspace) error { w.Notes[in.Bot] = in.Text; return nil })
-			}
 		}
 	case "heartbeat":
 		var in struct{ Paused bool }

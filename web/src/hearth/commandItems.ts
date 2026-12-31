@@ -54,7 +54,7 @@ function actions(hobsOnDuty: boolean, demo: boolean, theme: Theme): CommandOptio
   return [
     { kind: "job", key: "act-job", label: "New job", icon: "plus", meta: needsHob, disabled: needsHob },
     { kind: "go", key: "act-schedule", label: "New schedule", icon: "clock", to: "/schedules/new", meta: needsHob, disabled: needsHob },
-    { kind: "go", key: "act-monitor", label: "Add a monitor", icon: "pulse", to: "/schedules/monitor", meta: needsHob, disabled: needsHob },
+    { kind: "go", key: "act-monitor", label: "Watch for a change", icon: "pulse", to: "/schedules/monitor", meta: needsHob, disabled: needsHob },
     ...(demo ? [] : [{ kind: "go", key: "act-hob", label: "Add a hob", icon: "plus", to: "/bots/new" } as const]),
     { kind: "theme", key: "act-theme", label: `Switch to ${other} theme`, icon: "theme", theme: other },
   ];

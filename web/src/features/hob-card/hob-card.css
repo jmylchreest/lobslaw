@@ -1,0 +1,24 @@
+.hb-scene-cards > .hb-keep-focus > .hb-hob-cards, .hb .hb-hob-cards { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.hb-hob-cards > li { display: grid; min-width: 0; }
+.hb-hob-card { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); overflow-wrap: anywhere; }
+.hb-hob-card-body { display: flex; flex: 1; flex-direction: column; gap: 14px; min-width: 0; padding: 18px 22px 22px; }
+.hb .hb-hob-card h2 { margin: 0; font: 600 30px/1.15 var(--hb-sans); letter-spacing: -.02em; }
+.hb .hb-hob-card h2 a { color: var(--hb-ink); text-decoration: none; }
+.hb .hb-hob-card h2 a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.hb .hb-hob-card p { margin: 0; }
+.hb .hb-hob-card .hb-hob-card-role, .hb .hb-hob-card .hb-hob-card-tools { color: var(--hb-muted); }
+.hb-hob-card-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; }
+@media (forced-colors: active) { .hb-hob-card { border: 1px solid CanvasText; } }
+@media (max-width: 660px) {
+  .hb .hb-hob-cards { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .hb-hob-card { flex-direction: row; }
+  .hb-hob-card .hb-hob-art { flex: none; align-items: center; width: 112px; height: auto; align-self: stretch; }
+  .hb-hob-card .hb-hob-art img { max-width: 100%; }
+  .hb-hob-card-body { gap: 8px; padding: 14px 16px; }
+  .hb .hb-hob-card h2 { font-size: 22px; }
+  .hb .hb-hob-card h2 a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+  .hb-hob-card .hb-hob-card-tools, .hb-hob-card-actions { display: none; }
+  /* The whole card opens the hob; links inside stay on top. */
+  .hb .hb-hob-card h2 a::after { content: ""; position: absolute; inset: 0; }
+  .hb-hob-card .hb-now :is(a, button) { position: relative; z-index: 1; }
+}

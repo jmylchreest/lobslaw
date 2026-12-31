@@ -58,6 +58,8 @@ export default defineConfig({
       // Only the public app shell is cached. Chats, credentials, API responses
       // and mutations always go to the server; nothing is queued for replay.
       globPatterns: ["**/*.{js,css,html,png,webp,ico,webmanifest,woff2}"],
+      // The hob paintings load only when a page shows them.
+      globIgnores: ["assets/{ask,key,work}-*.webp"],
       navigateFallback: "/index.html",
       navigateFallbackDenylist: [/^\/v1(?:\/|$)/, /^\/(?:healthz|readyz)(?:\/|$)/],
       cleanupOutdatedCaches: true,

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef,
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toolDisplayName } from "../toolNames";
-import { api, type Bot, type InboxItem, type ReportReference, type TaskApproval, type TranscriptMessage } from "../api";
+import { api, ApiError, type Bot, type InboxItem, type ReportReference, type TaskApproval, type TranscriptMessage } from "../api";
 import { InboxSummaryNotice } from "../components/InboxSummaryNotice";
 import { TaskEvidence } from "../components/TaskEvidence";
 import { Markdown } from "../components/Markdown";
@@ -27,6 +27,8 @@ import type { Progress } from "../hearth/model";
 import { jobCommand } from "../hearth/newJobDraft";
 import { clock } from "../hearth/presentation";
 import { placeAt, placedLine, type Place } from "../lib/place";
+import { everyTool } from "../lib/hobTools";
+import { moveFocus } from "../lib/focus";
 
 /** One bot, one room.
  *
@@ -152,7 +154,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // box and leaves the send to you. An action that fires a turn on
   // navigation is one you cannot change your mind about, and this is
   // the manager's question — you should get to word it.
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
   const firstTask = location.state?.firstTask;
@@ -194,7 +196,14 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // runner writes it and reads it back, so the bot remembers too —
   // and not showing it made a refresh look like the conversation had
   // been thrown away.
-  useEffect(() => { setSettings(false); setVisitedSettings(false); }, [botId]);
+  const asksSettings = params.has("settings") && !presentation?.demo;
+  const visitedFor = useRef(botId);
+  useEffect(() => {
+    const same = visitedFor.current === botId;
+    visitedFor.current = botId;
+    setSettings(asksSettings);
+    setVisitedSettings(seen => asksSettings || (same && seen));
+  }, [botId, asksSettings]);
   useStoredConversation(botId, history);
 
   // The queue moves without you. Polling keeps the thread honest
@@ -350,7 +359,11 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
 
   const actions = <div className="room-actions">
     {presentation?.headerActions}
-    {!presentation?.demo && <button className={presentation ? "hb-btn hb-head-btn" : "btn ghost sm"} aria-expanded={settings} aria-controls="bot-settings" onClick={() => { setSettings((v) => !v); setVisitedSettings(true); }}>
+    {!presentation?.demo && <button className={presentation ? "hb-btn hb-head-btn" : "btn ghost sm"} aria-expanded={settings} aria-controls="bot-settings" onClick={() => {
+      setSettings((v) => !v);
+      setVisitedSettings(true);
+      if (settings && params.has("settings")) setParams(now => { now.delete("settings"); return now; }, { replace: true, state: { ...location.state, firstTask: undefined } });
+    }}>
       {settings ? "Close" : "Settings"}
     </button>}
   </div>;
@@ -399,7 +412,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
           }}>
           <Collapse open={settings} id="bot-settings">
             {visitedSettings && <div className="col gap-lg" key={bot.id}>
-              <Settings bot={bot} onSaved={() => { reload(); onChanged(); notify("Bot settings saved"); }} />
+              <Settings bot={bot} focus={asksSettings} onConflict={reload} onSaved={() => { reload(); onChanged(); notify("Bot settings saved"); }} />
               <Routines botId={bot.id} active={settings} controls={!!presentation} />
               <Knows botId={bot.id} />
             </div>}
@@ -1122,7 +1135,14 @@ export function modelRolePatch(saved: string | undefined, chosen: string): { mod
   return chosen === (saved ?? "") ? {} : { model_role: chosen };
 }
 
-function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
+function Settings({ bot, focus, onConflict, onSaved }: { bot: Bot; focus: boolean; onConflict: () => Promise<void>; onSaved: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The page itself may hold focus after arriving here.
+  useEffect(() => { if (focus) moveFocus(document.getElementById("hearth-main"), heading.current); }, [focus]);
+  const [emptying, setEmptying] = useState(false);
+  const keepEditing = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (emptying) keepEditing.current?.focus(); }, [emptying]);
   const [f, setF] = useState({
     display_name: bot.display_name,
     description: bot.description,
@@ -1140,6 +1160,7 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
   const [saved, setSaved] = useState(false);
   useEffect(() => {
     setSaved(false);
+    setEmptying(false);
   }, [f, tools, edges, ceilings, modelRole]);
   useEffect(() => {
     if (!saved) return;
@@ -1147,8 +1168,11 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
     return () => clearTimeout(timer);
   }, [saved]);
 
-  function save(patch?: Partial<Bot>) {
+  function save(patch?: Partial<Bot>, sure = false) {
     if (busy) return;
+    // An empty list allows more, so ask before sending one.
+    if (!patch && !sure && bot.tools?.length && !tools.length) return setEmptying(true);
+    setEmptying(false);
     setSaved(false);
     setError(null);
     run(() => updateSettings(patch));
@@ -1171,12 +1195,27 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
       setSaved(!patch);
       onSaved();
     } catch (e) {
-      setError(e as Error);
+      const now = e instanceof ApiError && e.status === 409 ? await api.getBot(bot.id).catch(() => undefined) : undefined;
+      if (!now || now.revision === bot.revision) return setError(e as Error);
+      // Fields left alone take the new values; edits are kept.
+      const merge = <T,>(before: T, after: T) => (mine: T) => JSON.stringify(mine) === JSON.stringify(before) ? after : mine;
+      setF((mine) => ({
+        display_name: merge(bot.display_name, now.display_name)(mine.display_name),
+        description: merge(bot.description, now.description)(mine.description),
+        instructions: merge(bot.instructions, now.instructions)(mine.instructions),
+      }));
+      setTools(merge(bot.tools, now.tools));
+      setEdges(merge(bot.may_message, now.may_message));
+      setCeilings(merge(bot.message_ceilings ?? {}, now.message_ceilings ?? {}));
+      setModelRole(merge(bot.model_role ?? "", now.model_role ?? ""));
+      await onConflict();
+      setError(new Error(`Someone else changed ${bot.display_name || bot.id} while you were editing. Your changes are still here. Check them, then try again.`));
     }
   }
 
   return (
     <div className="card pad col gap-lg">
+      <h2 ref={heading} tabIndex={-1} style={{ alignSelf: "flex-start" }}>Settings</h2>
       <div className="field">
         <label htmlFor="bot-display-name">Display name</label>
         <input
@@ -1225,7 +1264,7 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
         value={tools}
         onChange={setTools}
         placeholder="Search tools…"
-        hint="Empty means every tool this node has. A tool left out is one this bot is never even shown — that is how you limit what it can do."
+        hint={`Empty means ${everyTool(bot)}. A tool left out is one this bot is never even shown. That is how you limit what it can do. Changes apply from the next turn.`}
       />
       {bot.is_coordinator ? (
         <div className="field">
@@ -1272,8 +1311,15 @@ function Settings({ bot, onSaved }: { bot: Bot; onSaved: () => void }) {
         </div>
       ))}
       {error && <Err error={error} />}
+      {emptying && <div className="col gap-sm" role="group" aria-label="Allow every tool?">
+        <p role="alert">With no tools chosen, {bot.display_name || bot.id} may use {everyTool(bot)}.</p>
+        <div className="row gap-sm">
+          <button className="btn" onClick={() => save(undefined, true)}>Save with every tool</button>
+          <button ref={keepEditing} className="btn ghost" onClick={() => { setEmptying(false); saveButton.current?.focus(); }}>Keep editing</button>
+        </div>
+      </div>}
       <div className="row gap-sm settings-actions">
-        <button className={`btn primary${saved ? " action-saved" : ""}`} onClick={() => save()} disabled={busy}>
+        <button ref={saveButton} className={`btn primary${saved ? " action-saved" : ""}`} onClick={() => save()} disabled={busy}>
           {busy ? (
             "Saving…"
           ) : saved ? (

@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { useChatAsks } from "../components/ChatSessions";
@@ -12,6 +12,7 @@ import type { Saving } from "../hearth/sent";
 import { blankWatch, type WatchFields, type WatchMemory } from "../hearth/watchFields";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
+import { keepChanging, laterNote, notesRead, stillHere, type ReadNote } from "../lib/hobChanges";
 import { approvalReader } from "../lib/approvalReader";
 import { inTime, whyNot } from "../lib/inTime";
 import { ACTIVITY_LIMIT, reachesBack, type Reads } from "../lib/standing";
@@ -52,6 +53,8 @@ export interface Desk {
   reload: () => Promise<void>;
   reloadTeam: () => Promise<void>;
   setRoster: (update: (bots: Bot[]) => Bot[]) => void;
+  /** Shows a saved note, unless the page has read a later one. */
+  showNote: (bot: string, saved: ReadNote, over: string | undefined) => void;
   mutate: <T = unknown>(path: string, value: unknown, signal?: AbortSignal) => Promise<T>;
   setMessage: (value: string) => void;
   newJob: (job?: Partial<JobDraft>) => void;
@@ -137,6 +140,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       const data = await hearthApi.get<Snapshot>("", inTime());
       if (turn < shown.current) return;
       shown.current = turn;
+      lastRead.current = Date.now();
       setState(data);
       setLoadError("");
       mark("workspace", true);
@@ -151,17 +155,30 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     }
   }, [mark]);
 
-  const acceptPrefs = useCallback((patch: PrefPatch) => {
+  // Shows what the server took; an older read can't undo it.
+  const accept = useCallback((change: (now: Snapshot) => Partial<Snapshot>) => {
     shown.current = ++asked.current;
-    setState(now => now && { ...now, prefs: { ...now.prefs, ...patch } });
+    setState(now => now && { ...now, ...change(now) });
   }, []);
+  const acceptPrefs = useCallback((patch: PrefPatch) => accept(now => ({ prefs: { ...now.prefs, ...patch } })), [accept]);
+  const showNote = useCallback((bot: string, saved: ReadNote, over: string | undefined) =>
+    accept(({ notes, revision }) => ({ notes: { ...notes, [bot]: laterNote({ note: notes?.[bot] || "", revision }, saved, over) } })), [accept]);
+  useLayoutEffect(() => { if (state) notesRead(user, state.notes ?? {}); }, [state, user]);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
+  const listAsked = useRef(0);
+  const listShown = useRef(0);
+  // When the workshop was last read, to tell an old answer apart.
+  const lastRead = useRef(0);
   const loadContext = useCallback(async () => {
+    const turn = ++listAsked.current;
     const epoch = rosterEpoch.current;
     try {
       const [bots, teams, session] = await Promise.all([api.listBots(inTime()), api.listGroups(inTime()), api.session(inTime())]);
-      if (epoch === rosterEpoch.current) setRoster(bots);
+      if (epoch === rosterEpoch.current && turn > listShown.current) {
+        listShown.current = turn;
+        setRoster(old => keepChanging(bots, old));
+      }
       setGroups(teams);
       setUser(session.user_id);
       setUserName(sessionName(session));
@@ -215,7 +232,13 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     void refresh();
     const poll = () => { if (!document.hidden) void refresh(); };
     const interval = setInterval(poll, 7000);
-    const back = () => { if (!document.hidden) { void load(); void refresh(); } };
+    const back = () => {
+      if (document.hidden) return;
+      // After a minute away, nothing read before says who is free.
+      if (lastRead.current && Date.now() - lastRead.current > 60_000) setRead(now => ({ hobs: now.hobs }));
+      void load();
+      void refresh();
+    };
     const completed = () => {
       void refresh(true);
       void loadContext();
@@ -258,7 +281,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const error = loadError || contextError;
   const team = groups.find(g => g.id === group) || groups.find(g => g.is_default) || groups[0];
-  const bots = roster.filter(b => !team || b.group_id === team.id);
+  const bots = roster.filter(b => stillHere(b) && (!team || b.group_id === team.id));
   const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
   const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
   // Work started in chat belongs to the lead.
@@ -269,7 +292,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const desk = {
     state, user, team, bots, roster, jobStops, restarting, setRestarting, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
-    reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob, jobForm, watchForm,
+    reload: load, reloadTeam: loadContext, setRoster: updateRoster, showNote, mutate, setMessage, newJob, jobForm, watchForm,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
   };

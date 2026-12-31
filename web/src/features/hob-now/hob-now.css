@@ -1,0 +1,10 @@
+.hb-now { display: grid; justify-items: start; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.hb .hb-now p { margin: 0; color: var(--hb-body); }
+.hb .hb-now .hb-now-line { color: var(--hb-ink); font-weight: 600; }
+.hb .hb-now .hb-now-quiet, .hb .hb-now .hb-now-quiet a, .hb .hb-now time { color: var(--hb-muted); }
+.hb-now-number, .hb-now-percent { font-variant-numeric: tabular-nums; }
+.hb .hb-now a:not(.hb-btn) { color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }
+.hb .hb-now a.hb-now-link { display: inline-flex; align-items: center; min-height: 32px; }
+.hb-now .hb-work-progress { justify-self: stretch; }
+.hb-now .hb-request-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 660px) { .hb .hb-now a { display: inline-flex; align-items: center; min-height: 44px; } }

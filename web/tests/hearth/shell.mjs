@@ -23,7 +23,7 @@ async function assertShellControls(page, phone, needsYou) {
     assert.equal(await decisions.getAttribute("href"), "/");
   }
   const sections = page.getByRole("navigation", { name: "Sections", exact: true });
-  for (const name of phone ? ["Home", "Jobs", "Schedules", "Files"] : ["Home", "Jobs", "Schedules", "Files", "Team"]) {
+  for (const name of phone ? ["Home", "Jobs", "Schedules", "Files"] : ["Home", "Jobs", "Schedules", "Files", "Hobs"]) {
     await onScreen(sections.getByRole("link", { name, exact: true }), `the ${name} section`);
   }
   if (phone) {
@@ -67,8 +67,8 @@ await workshop(async ({ browser, origin }) => {
   await page.goto(origin);
   await onHome.first().waitFor();
   const workspaceNav = page.getByRole("navigation", { name: "Sections", exact: true });
-  const hobsLink = workspaceNav.getByRole("link", { name: "Team", exact: true });
-  assert.ok(await hobsLink.isVisible(), "desktop header is missing Team");
+  const hobsLink = workspaceNav.getByRole("link", { name: "Hobs", exact: true });
+  assert.ok(await hobsLink.isVisible(), "desktop header is missing Hobs");
   assert.equal(await hobsLink.getAttribute("href"), "/hobs");
   // Counts describe their tabs rather than renaming them: Home carries the decisions waiting, Files what is unread.
   const homeLink = workspaceNav.getByRole("link", { name: "Home", exact: true }), filesLink = workspaceNav.getByRole("link", { name: "Files", exact: true });
@@ -83,7 +83,7 @@ await workshop(async ({ browser, origin }) => {
   assert.equal(await unreadMeta.textContent(), `${unread} unread`);
   await expect(homeLink).toHaveAccessibleDescription(`${needsYou} ${needsYou === 1 ? "needs" : "need"} you`);
   await expect(filesLink).toHaveAccessibleDescription(`${unread} unread`);
-  assert.equal(await hobsLink.locator(".hb-tab-count").count(), 0, "Team still carries a count");
+  assert.equal(await hobsLink.locator(".hb-tab-count").count(), 0, "Hobs still carries a count");
   await expect(page).toHaveTitle(`(${needsYou}) Home · Hob`);
   // Home shows the decisions themselves, so no pill repeats them.
   await expect(onHome).toHaveCount(needsYou);
@@ -118,12 +118,12 @@ await workshop(async ({ browser, origin }) => {
     const fitPage = await fitContext.newPage();
     const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
     // Only full chats list the hobs; other pages fill the width.
-    for (const [tab, path, heading, hobs] of [["Home", "/", /\.$/, 0], ["Jobs", "/jobs", "Jobs", 0], ["Jobs", "/jobs/pricing-scan", "Competitor pricing scan", 0], ["Jobs", "/jobs/new", "New job", 0], ["Files", "/inbox/morning-note", "Your morning brief", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Schedules", "/schedules/monitor", "Watch for a change", 0], ["Files", "/artifacts", "Files", 0], ["Team", "/hobs", "Your team", 0]]) {
+    for (const [tab, path, heading, hobs] of [["Home", "/", /\.$/, 0], ["Jobs", "/jobs", "Jobs", 0], ["Jobs", "/jobs/pricing-scan", "Competitor pricing scan", 0], ["Jobs", "/jobs/new", "New job", 0], ["Files", "/inbox/morning-note", "Your morning brief", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Schedules", "/schedules/monitor", "Watch for a change", 0], ["Files", "/artifacts", "Files", 0], ["Hobs", "/hobs", "Three hobs live here", 0], ["Hobs", "/hobs/fern", "Fern", 0]]) {
       await fitPage.setViewportSize({ width: 1440, height: 950 });
       await fitPage.goto(origin + path);
       await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
       // A page inside a section lights its tab without being it.
-      const lit = ["/inbox/morning-note", "/jobs/pricing-scan", "/jobs/new", "/schedules/monitor"].includes(path) ? "true" : "page";
+      const lit = ["/inbox/morning-note", "/hobs/fern", "/jobs/pricing-scan", "/jobs/new", "/schedules/monitor"].includes(path) ? "true" : "page";
       await fitSections.getByRole("link", { name: tab, exact: true }).and(fitPage.locator(`.active[aria-current="${lit}"]`)).waitFor();
       const wide = await shellFit(fitPage);
       assert.deepEqual(wide.problems, [], `the shell overflowed on ${path} at 1440px`);
@@ -285,7 +285,7 @@ await workshop(async ({ browser, origin }) => {
   await expect(workspace.locator("[aria-current]"), "a section tab claimed Settings").toHaveCount(0);
   await expect(conversations).toHaveCount(0);
   // Every other page fills the width under the header; the hob list steps aside and comes back unchanged.
-  for (const [name, path] of [["Files", "/artifacts"], ["Home", "/"], ["Team", "/hobs"], ["Schedules", "/schedules"]]) {
+  for (const [name, path] of [["Files", "/artifacts"], ["Home", "/"], ["Hobs", "/hobs"], ["Schedules", "/schedules"]]) {
     const tab = workspace.getByRole("link", { name, exact: true });
     await tab.click();
     await page.waitForURL(origin + path);

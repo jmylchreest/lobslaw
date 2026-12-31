@@ -7,7 +7,7 @@ const title = (pathname: string, needsYou = 0, name?: string) => pageTitle(match
 
 it("names the page, as the router matches it", () => {
   expect(["/", "/jobs", "/Jobs/", "/inbox/d1", "/jobs/new", "/schedules/monitor", "/artifacts/a1", "/hobs", "/threads/scan", "/settings/delivery", "/no-such-page"].map(path => title(path)))
-    .toEqual(["Home · Hob", "Jobs · Hob", "Jobs · Hob", "Files · Hob", "New job · Hob", "Watch for a change · Hob", "Files · Hob", "Team · Hob", "Jobs · Hob", "Settings · Hob", "Hob"]);
+    .toEqual(["Home · Hob", "Jobs · Hob", "Jobs · Hob", "Files · Hob", "New job · Hob", "Watch for a change · Hob", "Files · Hob", "Hobs · Hob", "Jobs · Hob", "Settings · Hob", "Hob"]);
 });
 
 it("names no page for a path the router does not know", () => {

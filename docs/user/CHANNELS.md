@@ -192,7 +192,7 @@ next four runs, or the single run of a **Once** schedule. Schedules saved before
 Hobs can show what they are doing with the `post_hob_progress` tool. It takes
 `step`, one line of up to 120 characters, and an optional `percent`, a whole number
 from 0 to 100. The console shows it on the job card, under the hob in the channel
-list, in **Underway** and on **Team**. Only a named hob acting for its owner can
+list, in **Underway** and on **Hobs**. Only a named hob acting for its owner can
 call it, for its current task or its private conversation with the owner. Step
 text with control characters, bidi marks or line separators is refused. The tool
 needs no confirmation.
