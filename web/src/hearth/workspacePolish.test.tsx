@@ -62,7 +62,7 @@ it("keeps Settings, Help, the sample label and the workshop switcher in the acco
   const menu = (demo: boolean) => {
     harness.index = 0;
     harness.values = [true];
-    return renderToStaticMarkup(<MemoryRouter><AccountMenu name="James" demo={demo} groups={[{ id: "ours", name: "Hollow Lane workshop" }, { id: "theirs", name: "Mill workshop" }] as never} team={{ id: "ours", name: "Hollow Lane workshop" } as never} onGroupChange={vi.fn()}/></MemoryRouter>);
+    return renderToStaticMarkup(<MemoryRouter><AccountMenu settled={async () => {}} name="James" demo={demo} groups={[{ id: "ours", name: "Hollow Lane workshop" }, { id: "theirs", name: "Mill workshop" }] as never} team={{ id: "ours", name: "Hollow Lane workshop" } as never} onGroupChange={vi.fn()}/></MemoryRouter>);
   };
   const sample = menu(true);
   expect(sample).toContain('aria-expanded="true"');
@@ -210,7 +210,7 @@ it("shows a schedule's run history newest first, links its job and marks runs by
     { at: "2026-12-05T08:00:00Z", outcome: "Skipped; the previous run is still running", manual: true },
     { at: "2026-12-04T08:00:00Z", outcome: "Queued", job: "job-pruned" },
   ]);
-  const rows = html.match(/<details class="hb-schedule-history">.*?<\/details>/s)![0];
+  const rows = html.match(/<details class="hb-run-history">.*?<\/details>/s)![0];
   expect(rows).toContain("Run history");
   expect(rows).toContain("Queued");
   expect(rows).toContain("Skipped; the previous run is still running");

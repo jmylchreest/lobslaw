@@ -152,14 +152,23 @@
 }
 /* Forced colours drop fills, so selected controls keep an outline. */
 @media (forced-colors: active) {
-  .hb :is(.hb-tabs a.active, .hb-tabbar > .active, .hb-more-sheet a.active, .hb-chips > a.active, .hb-chip[aria-pressed=true], .hb-segments button[aria-pressed=true], .hb-segmented label:has(:checked), .hb-sb-option:has(:checked), .hb-sb-option[aria-pressed=true]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .hb :is(.hb-tabs a.active, .hb-tabbar > .active, .hb-more-sheet a.active, .hb-chips > a.active, .hb-chip[aria-pressed=true], .hb-segments button[aria-pressed=true], .hb-sb-option:has(:checked), .hb-sb-option[aria-pressed=true]) { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 /* The switch, and older console controls Hob still shows. */
 .hb .switch { width: 58px; }
 .hb .switch > span { width: 50px; height: 28px; border-radius: var(--hb-radius-pill); background: var(--hb-control); }
 .hb .switch > span::before { width: 22px; height: 22px; }
 .hb .switch[aria-checked=true] > span { background: var(--hb-moss); }
+.hb .switch[aria-disabled="true"] { cursor: wait; }
+.hb .switch[aria-disabled="true"] > span { opacity: .55; }
 .hb .switch[aria-checked=true] > span::before { transform: translateX(22px); }
+/* Forced colours drop fills, so the switch is drawn in system colours. */
+@media (forced-colors: active) {
+  .hb .switch > span { padding: 2px; border: 1px solid ButtonText; background: Canvas; }
+  .hb .switch > span::before { background: ButtonText; }
+  .hb .switch[aria-checked=true] > span { border-color: Highlight; background: Highlight; }
+  .hb .switch[aria-checked=true] > span::before { background: HighlightText; }
+}
 .hb .wrap :is(.btn, .chip) { min-height: 36px; padding: 0 14px; border: 1px solid transparent; border-radius: var(--hb-radius-pill); background: var(--hb-tonal); color: var(--hb-ink); font: 600 var(--hb-text-control)/1.3 var(--hb-sans); box-shadow: none; }
 .hb .wrap > .btn { margin: 14px 0; }
 .hb .wrap :is(.btn.primary, .chip.on) { background: var(--hb-button); color: var(--primary-ink); }
@@ -238,7 +247,7 @@
 .hb-files a { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 6px 12px; border: 1px solid transparent; background: var(--hb-ground); border-radius: var(--hb-radius); color: var(--hb-moss); font: var(--hb-text-small)/1.4 var(--hb-sans); }
 .hb-files a:hover { border-color: var(--hb-moss); }
 .hb-files strong { margin-left: auto; white-space: nowrap; }
-.hb-files small,.hb-table small { display: block; color: var(--hb-muted); }
+.hb-files small { display: block; color: var(--hb-muted); }
 .hb-reader-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 21px; padding-top: 14px; border-top: 1px solid var(--hb-soft-rule); }
 .hb-reader-detail-link { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; color: var(--hb-moss); font-size: var(--hb-text-small); }
 .hb-reader-detail-link:hover { text-decoration: underline; }
@@ -277,11 +286,6 @@
 .hb-job-permission { background: var(--hb-amber); }
 .hb-job-details summary { color: var(--hb-muted); cursor: pointer; }
 
-.hb-table { border-top: 1px solid var(--hb-rule); }
-.hb-table-row,.hb-table-head { display: grid; grid-template-columns: minmax(0,2fr) minmax(112px,1fr) auto; align-items: center; gap: 14px; padding: 14px 12px; border-bottom: 1px solid var(--hb-rule); }
-.hb-table > :last-child { border-bottom: 0; }
-.hb-table-head { font-size: var(--hb-text-small); color: var(--hb-muted); font-weight: 650; }
-.hb-table-row .hb-actions { margin: 0; }
 .hb-form-narrow { max-width: 760px; }
 .hb label,.hb legend { font-size: var(--hb-text-small); font-weight: 650; }
 .hb label:not(.hb-check) { display: block; }
@@ -299,53 +303,12 @@
 .hb-receipt button { border: 0; background: none; padding: 0 7px; }
 .hb-layout > main > :is(.hb-notice, .hb-receipt) { margin: 16px 16px 0; }
 .hb-layout > main:has(> :is(.hb-conversation.with-today, .hb-board-layout.docked, .hb-team-page)) > :is(.hb-notice, .hb-receipt) { margin: 0 0 var(--hb-gap); }
-.hb-empty,.hb-loading { padding: 18px 21px; color: var(--hb-muted); }
+.hb-empty { padding: 18px 21px; color: var(--hb-muted); }
 .hb-empty > p,.hb-empty > .hb-btn { margin-top: 8px; }
 
-.hb-form-aside { padding: 22px 23px; border-radius: var(--hb-radius); background: var(--hb-ground); color: var(--hb-muted); }
-.hb-form-aside h2 { margin-bottom: 17px; }
-.hb-form-aside dt { margin-top: 16px; color: var(--hb-ink); font-weight: 650; }
-.hb-form-aside dd { margin: 5px 0 0; }
-.hb-form-aside > p + p { margin-top: 10px; }
 
-.hb-version-label { color: var(--hb-moss); }
-
-
-.hb-schedule-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin: 18px 0 13px; }
-.hb-schedule-toolbar > p { color: var(--hb-muted); }
-.hb-schedule-table .hb-table-row,.hb-schedule-table .hb-table-head { grid-template-columns: minmax(0,1.4fr) minmax(105px,.75fr) minmax(100px,.7fr) minmax(65px,.5fr) minmax(135px,1fr); }
-.hb-schedule-table .hb-table-row { min-height: 66px; }
-.hb-schedule-table .hb-actions { justify-content: flex-end; }
-.hb-schedule-table .hb-actions .hb-btn { min-height: 32px; padding: 4px 8px; font-size: var(--hb-text-small); }
-.hb-schedule-table .hb-schedule-history { grid-column: 1/-1; }
-.hb-schedule-spread,.hb-settings-spread { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); align-items: start; gap: clamp(20px,3.5vw,56px); margin-top: 21px; }
-.hb-schedule-spread { align-items: stretch; }
-.hb-schedule-quiet { padding: 19px 0; color: var(--hb-muted); }
-.hb-schedule-quiet p { margin: 13px 0; }
-.hb-schedule-examples { margin-top: 21px; }
-.hb-schedule-examples ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap: 14px; margin: 12px 0 0; padding: 0; list-style: none; }
-.hb-schedule-examples li { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 18px; border-radius: var(--hb-radius); background: var(--hb-ground); }
-.hb-schedule-examples li p { flex: 1; margin: 0; color: var(--hb-muted); }
-.hb-schedule-about { margin-top: 21px; }
-.hb-schedule-about > summary { width: fit-content; padding: 12px 0; line-height: 20px; color: var(--hb-ink); font-weight: 600; cursor: pointer; }
-.hb-health { color: var(--hb-moss); }
-.hb-monitor-heading { border-bottom: 1px solid var(--hb-rule); padding-bottom: 9px; margin-top: 24px; }
-.hb-settings-spread { grid-template-columns: minmax(0,1.5fr) minmax(230px,1fr); }
 .hb-pref-line { min-height: 70px; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--hb-rule); }
-.hb-pref-line p,.hb-account-section p { color: var(--hb-muted); margin-top: 3px; font-size: var(--hb-text-body); }
-.hb .hb-timezone-line :is(select, input:not([type=checkbox])) { flex: 0 1 260px; width: auto; min-width: 0; }
-.hb-quiet-fields { margin-top: 14px; padding: 14px 16px; }
-.hb-quiet-fields .hb-toolbar { margin-top: 0; }
-.hb-quiet-fields .hb-toolbar > label { min-width: 0; }
-.hb-account-section { padding-top: 10px; }
-.hb-account-section .hb-schedule-toolbar { margin-block: 10px 5px; }
-.hb-delivery-preview { padding: 19px 23px; }
-.hb-delivery-preview .hb-eyebrow { color: var(--hb-moss); }
-.hb-delivery-preview ul { list-style: none; }
-.hb-delivery-preview li { border-bottom: 1px solid var(--hb-rule); padding: 11px 0; }
-.hb-delivery-preview li a { text-decoration: none; }
-.hb-delivery-preview li a:hover { text-decoration: underline; }
-.hb-delivery-preview li small { display: block; color: var(--hb-muted); margin-top: 4px; }
+.hb-pref-line p { color: var(--hb-muted); margin-top: 3px; font-size: var(--hb-text-body); }
 
 @media (max-width: 875px) {
   .hb-inbox { grid-template-columns: minmax(210px, .9fr) minmax(0,1.5fr); }
@@ -370,10 +333,6 @@
   .hb-paper h2 { font-size: clamp(25px, 7vw, 29px); }
   .hb-reading .md { font-size: 17px; }
   .hb-reader-actions .hb-btn, .hb-reader-detail-link { min-height: 44px; }
-  .hb-table-row { grid-template-columns: minmax(0,1fr) auto; padding-inline: 12px; }
-  .hb-table-head { display: none; }
-  .hb-table-row > .hb-actions { grid-column: 1/-1; }
-  .hb-table-row .hb-btn { min-height: 36px; }
   .hb-card { padding: 14px; }
   .hb-job-layout { display: block; min-height: auto; }
   .hb-job-person,.hb-work-record > .hb-breadcrumb { padding-inline: var(--hb-margin); }
@@ -382,10 +341,6 @@
   .hb-job-index a { min-width: max-content; font-size: var(--hb-text-small); padding: 5px; }
   .hb-job-index > .hb-eyebrow,.hb-job-index > .hb-text-btn { display: none; }
   .hb-job-record { padding: 17px var(--hb-margin); }
-  .hb-schedule-table .hb-table-row { grid-template-columns: minmax(0,1fr) auto; }
-  .hb-schedule-table .hb-schedule-frequency { grid-row: 2; }
-  .hb-schedule-table .hb-version-label { grid-column: 2; grid-row: 2; }
-  .hb-schedule-spread,.hb-settings-spread { display: block; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hb-portrait,.hb-spinner { animation: none !important; }
@@ -418,20 +373,9 @@
 .hb-schedule-receipt-meta .hb-eyebrow { color: var(--hb-moss); }
 .hb-schedule-receipt small { display: block; margin-top: 5px; color: var(--hb-ember); }
 .hb-schedule-receipt > button { flex: none; }
-.hb .hb-chat-preference { display: flex; min-height: 44px; margin: 12px 0 0; }
-.hb-chat-preference small { display: block; color: var(--hb-muted); font-size: var(--hb-text-small); font-weight: 400; }
-.hb .hb-appearance { display: grid; gap: 4px; justify-items: start; margin: 14px 0 0; padding: 0; border: 0; }
-.hb-appearance legend { padding: 0; font-weight: 600; }
-.hb-appearance small { color: var(--hb-muted); }
 /* Segmented control: native radios carry the semantics, the label carries the look and the focus ring. */
-.hb-segmented { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-.hb .hb-segmented label { position: relative; display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: var(--hb-radius-pill); background-color: var(--hb-tonal); color: var(--hb-ink); font: 600 var(--hb-text-control)/1.3 var(--hb-sans); cursor: pointer; transition: background-color var(--hb-quick) var(--hb-ease); }
-.hb .hb-segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-.hb-segmented label:hover { background-color: var(--hb-tonal-hover); }
-.hb-segmented label:has(:checked) { background-color: var(--hb-button); box-shadow: inset 0 0 0 1px var(--hb-control); color: var(--primary-ink); }
-.hb-segmented label:has(:focus-visible) { outline: 2px solid var(--hb-focus); outline-offset: 2px; }
 /* The label draws the ring; the radio itself is hidden. */
-.hb :is(.hb-segmented, .hb-sb-option) input:checked:focus-visible { outline-color: var(--primary-ink); }
+.hb .hb-sb-option input:checked:focus-visible { outline-color: var(--primary-ink); }
 @media (max-width: 660px) {
   .hb-chat-workspace .hb-layout > main { height: 100%; }
   .hb-chat-handoff { margin-left: 0; width: 100%; }

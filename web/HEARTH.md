@@ -19,17 +19,21 @@ The header holds the tabs **Chat**, **Board**, **Inbox**, **Schedules**, **Files
 5. Open **Board** to see jobs under **Needs you**, **In progress** and **Finished**, filtered by time and by hob. Finished jobs say whether they were done, denied, stopped or failed. Select a card to open its thread in the chat dock. **⌘J** (Ctrl+J) shows or hides the dock, and **Open job** opens the full thread. **New job**, here, on **Team**, in **⌘K** or as `/job` in chat, starts a job now with the hob you pick; **Schedule for later** takes it to the schedule form instead.
 6. Press **⌘K** (Ctrl+K), or select the jump field, to go to a page, switch theme, or search jobs, files and schedules. **Ask Bracken** puts what you typed into the main chat’s message box.
 7. In **Inbox**, filter by **All**, **Needs you**, **Unread** or **Archived**. Open Pip’s report to ask Pip about it, share it or approve the version. **Files** shows each saved file and note by day, with **All**, **Unread** and **Archived**, search, and filters for type, hob and order. Archiving keeps files, but a note has no file, so a full Inbox (500 entries) clears the oldest archived ones. A report whose entry is cleared stays under **Archived** and cannot be restored. Reopen the report there (under **Archived** if you archived it). Opening it marks it read, and **More actions** holds **Mark unread**, **Archive** and **Restore**. Choose **Ask for changes** under the report, **Compare** the two versions and **Keep it**. A kept version can be shared: choose **Share**, give `reviewer` access and copy the link. **Stop sharing** takes access away. Switch accounts in **Settings** to open the link.
-8. Under **Schedules**, choose **New schedule**. Describe the job, pick a hob or **Auto**, then **Once** (a date within a year), **Daily**, **Weekdays**, **Weekly** or **Custom** days, and a time. The time zone is your browser’s until you choose **Change**. The Summary says in plain words when the job runs and lists the next runs. Use **Preview first run** to try it, then **Create schedule**. The workshop also offers **Every 30 seconds · test**, and **Run now** runs a saved schedule straight away. For a monitor, use **Fill sample connection**, test the read, then optionally enable the fix. Save, simulate a failure, and use **Check now**.
+8. Under **Schedules**, choose **New schedule**. Describe the job, pick a hob or **Auto**, then **Once** (a date within a year), **Daily**, **Weekdays**, **Weekly** or **Custom** days, and a time. The time zone is your browser’s until you choose **Change**. The Summary says in plain words when the job runs and lists the next runs. Use **Preview first run** to try it, then **Create schedule**. The workshop also offers **Every 30 seconds · test**. On the Schedules page, open a schedule and choose **Run now** to run it straight away. For a monitor, choose **Watch something**, use **Fill sample connection**, test the read, then optionally enable the fix. Save, choose **Simulate a failure**, then open the watch and use **Check now**.
 
 ## Chat beside a page
 
-On **Files** and on a report, a hob’s chat sits to the left of the page when the window is at least 1180px wide. Files opens the lead’s chat and a report opens its hob’s. The small portraits switch hob, and your choice holds until you open a page that belongs to another hob. Moving between these pages keeps the draft, the scroll position, attachments and any reply on its way.
+On **Files**, **Schedules** and a report, a hob’s chat sits to the left of the page when the window is at least 1180px wide. Files and Schedules open the lead’s chat and a report opens its hob’s. The small portraits switch hob, and your choice holds until you open a page that belongs to another hob. Moving between these pages keeps the draft, the scroll position, attachments and any reply on its way.
 
 **Close chat** leaves a **Chat** button in the header, and this browser remembers the choice. **⌘J** (Ctrl+J) shows or hides the panel. **Widen chat** opens the hob’s full chat page; **Put chat back beside the page** returns to where you were. On a report, **Ask** puts that report in the panel’s message box. It stays with that hob’s draft, here and in the full chat, until you remove it. **Settings** and **Today** stay on the full chat page. In a narrower window, **Chat** opens the full page instead. Phones have no panel.
 
 **Team** shows each hob’s status and current work: a request waiting on you, its progress, or its last delivery. An Activity timeline lists recent steps, pauses and deliveries. Hobs show their configured role description on Team; idle hobs are **Available**, including after a delivery.
 
-**Schedules** also lists your bot routines beside Hearth schedules. Expand **Run history** for recent dispatches, skips, execution and pending approvals. **Stored in Inbox** is workspace evidence; **Delivery: unknown** means there is no delivery evidence for that occurrence.
+**Schedules** starts with the week ahead: seven days on your workspace’s clock, with paused schedules marked. Phones show one day at a time. Below it, **On repeat** lists your schedules; the switch pauses or resumes one, and opening it gives **Run now**, **Last job** and **Run history**. **Keeping watch** lists your monitors, with **Check now**, **Remove**, the saved procedure and check history, the last heartbeat, quiet hours and **Pause all watches**. Pausing watches stops automatic source checks; schedules still run.
+
+Your bot routines are listed under **Bot routines**. The week shows only their next run. Expand **Run history** for recent dispatches, skips, execution and pending approvals. **Stored in Inbox** is workspace evidence; **Delivery: unknown** means there is no delivery evidence for that occurrence.
+
+**Settings** saves each change as you make it and says **Saved.** once the server has accepted it. A refused change goes back, with the reason, and leaving the page does not stop a save. Only what you change is sent, so changes made in two places at once are both kept; if they are to the same preference, the later save wins. Under **How hard they work** are the cluster-wide limits on each turn. These wait for **Save**, show who last changed them, and only an operator can change them. **System settings** lists what still needs `config.toml` and a restart.
 
 **Appearance** in Settings switches between **System**, **Light** and **Dark**. System follows the device; the choice is saved in this browser. The lane behind each page follows your clock, with a rough sunrise and sunset for your time zone. Turn off **Follow my time of day** to keep it daytime, or **Let the house move** to keep it still.
 
@@ -41,7 +45,7 @@ On a phone, the header has a **Chat** and **Board** switch and a row of hobs and
 
 ![A new custom schedule on Mondays and Thursdays, with its plain-English summary and next four runs.](../docs/images/hob/new-schedule.png)
 
-Run the workshop browser test after building the web assets:
+Run the workshop browser tests after building the web assets:
 
 ```sh
 go build -o /absolute/path/to/hob-preview ./cmd/hob-preview
@@ -50,6 +54,8 @@ HOB_PREVIEW_BIN=/absolute/path/to/hob-preview npm --prefix web run test:hearth
 ```
 
 Set `CHROME_BIN` to use an already installed Chromium or Chrome. CI builds the binary and runs this target with Playwright's Chromium.
+
+The checks are in `web/tests/hearth`, one script per page or feature, each with its own workshop and sample data. They need Linux or macOS. They run three at a time, and one that runs past four minutes is stopped with everything it started, and reported. Name some to run only those, such as `npm --prefix web run test:hearth -- board today`, or run one on its own with `node web/tests/hearth/board.mjs`.
 
 ## Enable on a node
 

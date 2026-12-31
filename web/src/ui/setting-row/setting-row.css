@@ -1,0 +1,17 @@
+/* Rows and forms may sit one level down. */
+.hb-section:has(> .hb-setting-row, > * > .hb-setting-row, > form) { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; }
+.hb-section:has(> .hb-setting-row, > * > .hb-setting-row, > form) > h2 { padding-bottom: 8px; }
+.hb .hb-section:has(> .hb-setting-row, > * > .hb-setting-row, > form) > p { margin: 0; padding: 8px 0; }
+.hb-setting-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; padding: 10px 0; border-top: 1px solid var(--hb-rule); }
+.hb-setting-text { flex: 1 1 190px; min-width: 0; overflow-wrap: anywhere; }
+.hb .hb-setting-label, .hb .hb-setting-hint { margin: 0; }
+.hb .hb-setting-label { font-weight: 600; }
+.hb .hb-setting-hint { color: var(--hb-muted); }
+.hb-setting-label a { display: inline-block; padding-block: 2px; color: inherit; }
+.hb-setting-more { display: flex; flex-basis: 100%; flex-wrap: wrap; align-items: end; gap: 10px; min-width: 0; }
+.hb-setting-more:empty { display: none; }
+.hb-save-status { flex-basis: 100%; font-size: var(--hb-text-small); }
+.hb-save-status:not(:has(span:not(:empty))) { position: absolute; }
+.hb-save-status [role="status"] { color: var(--hb-muted); }
+.hb-save-status [role="alert"] { color: var(--hb-danger); }
+@media (max-width: 660px) { .hb-setting-label a { display: flex; align-items: center; min-height: 44px; } }

@@ -1,0 +1,2 @@
+.hb .hb-run-history ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; color: var(--hb-muted); overflow-wrap: anywhere; }
+.hb-run-history a { display: inline-block; min-width: 44px; padding: 12px 4px; margin: -12px 0; }
