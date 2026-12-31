@@ -57,8 +57,8 @@ export interface Desk {
   reload: () => Promise<void>;
   reloadTeam: () => Promise<void>;
   setRoster: (update: (bots: Bot[]) => Bot[]) => void;
-  /** Shows a note the server has saved. */
-  showNote: (bot: string, note: string) => void;
+  /** Changes the note shown for a hob, until it is next read. */
+  showNote: (bot: string, change: (shown: string) => string) => void;
   mutate: <T = unknown>(path: string, value: unknown, signal?: AbortSignal) => Promise<T>;
   setMessage: (value: string) => void;
   newJob: (job?: Partial<JobDraft>) => void;
@@ -171,7 +171,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     setState(now => now && { ...now, ...change(now) });
   }, []);
   const acceptPrefs = useCallback((patch: PrefPatch) => accept(now => ({ prefs: { ...now.prefs, ...patch } })), [accept]);
-  const showNote = useCallback((bot: string, note: string) => accept(now => ({ notes: { ...now.notes, [bot]: note } })), [accept]);
+  const showNote = useCallback((bot: string, change: (shown: string) => string) => accept(({ notes }) => ({ notes: { ...notes, [bot]: change(notes?.[bot] || "") } })), [accept]);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
   const listAsked = useRef(0);
