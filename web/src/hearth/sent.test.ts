@@ -18,6 +18,7 @@ describe("startedAs", () => {
   it("finds the job a request started, and nothing without one", () => {
     const jobs = [{ id: "j", request: "r1" }, { id: "k" }] as Job[];
     expect(startedAs(jobs, "r1")?.id).toBe("j");
+    expect(startedAs([{ id: "copy", request: "r1", origin: "retry:j" }, ...jobs] as Job[], "r1")?.id).toBe("j");
     expect(startedAs(jobs, "r2")).toBeUndefined();
     expect(startedAs(jobs, undefined)).toBeUndefined();
   });

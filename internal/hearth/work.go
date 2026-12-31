@@ -189,10 +189,10 @@ func accepted(w *workspace, request string, in JobInput, now time.Time) (*Job, e
 		return nil, err
 	}
 	for _, prior := range w.Jobs {
-		if prior.Origin == "" && prior.Request == request {
+		if prior.asked() && prior.Request == request {
 			a, _ := json.Marshal(prior.JobInput)
 			b, _ := json.Marshal(in)
-			if !bytes.Equal(a, b) {
+			if prior.Origin != "" || !bytes.Equal(a, b) {
 				return nil, fmt.Errorf("%w: this request already started HOB-%d", errConflict, prior.Number)
 			}
 			return prior, nil

@@ -5,8 +5,8 @@ import { OTHER_VERSION } from "./prefQueue";
 /** A refusal is an answer; anything else leaves it unknown whether the server acted. */
 export const replyLost = (error: unknown) => !(error instanceof ApiError && error.status < 500);
 
-/** The job a pending request ID started, once the snapshot shows it. */
-export const startedAs = (jobs: Job[] | null | undefined, request: string | undefined) => request ? jobs?.find(job => job.request === request) : undefined;
+/** The job a request started, not one Start again copied. */
+export const startedAs = (jobs: Job[] | null | undefined, request: string | undefined) => request ? jobs?.find(job => job.request === request && !job.origin?.startsWith("retry:")) : undefined;
 
 /** A save's request ID, and whether a reply to it was ever lost. */
 export interface Saving { save?: string; unsure?: boolean }

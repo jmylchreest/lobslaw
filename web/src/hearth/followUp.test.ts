@@ -10,8 +10,8 @@ const refuse = (status: number, message: string) => () => Promise.reject(new Api
 function setup(text = "Check the totals", target = "cedar") {
   const form = kept<FollowUp>({ ...noFollowUp, text, target }), sent: Record<string, unknown>[] = [];
   const now = (jobs: Partial<Job>[] = [], followsOnce = true) => async () => ({ jobs, followsOnce }) as Snapshot;
-  const run = (answer: () => Promise<unknown>, { read = now(), once = true, version = 1 } = {}) => sendFollowUp(form, {
-    version, once, read, post: async body => { sent.push(body as Record<string, unknown>); return await answer() as { job?: Job }; },
+  const run = (answer: () => Promise<unknown>, { read = now(), once = true, version = 1, shows = () => version as number | undefined } = {}) => sendFollowUp(form, {
+    version, once, read, shows, post: async body => { sent.push(body as Record<string, unknown>); return await answer() as { job?: Job }; },
   });
   const said = (version = 1) => attemptFor(form.get(), version)?.said;
   return { form, sent, run, now, said };
@@ -80,14 +80,58 @@ describe("sendFollowUp", () => {
     await run(lose);
     await run(refuse(400, "invalid or oversized request"), { once: false, read: now([], false) });
     expect(sent[1].request).toBe(sent[0].request);
-    expect(said()).toBe("Your earlier try may have started, so check Jobs first. This one was refused: this node has just changed version.");
+    expect(said()).toBe("Your earlier try may have started, so check Jobs first. This one was refused: an older node answered.");
     await run(started, { once: false });
     expect(sent[2]).not.toHaveProperty("request");
   });
 
   it("says when a node put back a version refused the request itself", async () => {
     const { run, now } = setup();
-    expect(await run(refuse(400, "invalid or oversized request"), { read: now([], false) })).toBe("Not sent, because this node has just changed version. Press Hand off again.");
+    expect(await run(refuse(400, "invalid or oversized request"), { read: now([], false) })).toBe("Not sent, because an older node answered. Press Hand off again.");
+  });
+
+  it("knows an older node's refusal even when a newer one answers the read", async () => {
+    const { run, said } = setup();
+    expect(await run(refuse(400, "invalid or oversized request"))).toBe("Not sent, because an older node answered. Press Hand off again.");
+    await run(lose);
+    await run(refuse(400, "invalid or oversized request"));
+    expect(said()).toContain("This one was refused: an older node answered.");
+  });
+
+  it("never calls a repeat safe once a try went without its request", async () => {
+    const { run, said } = setup();
+    await run(lose, { once: false });
+    await run(lose);
+    expect(said()).toBe("No reply, so it may have started. Check Jobs before pressing Hand off again.");
+    await run(refuse(409, "the record changed"));
+    await run(lose);
+    expect(said()).toContain("Check Jobs before");
+  });
+
+  it("names a lost follow-up aloud when its note is out of sight", async () => {
+    const aloud = "No clear answer to “Check the totals”, so check Jobs before sending it again.";
+    for (const away of ["words", "hob", "version", "page"]) {
+      const { form, run, said } = setup();
+      const shows = () => away === "version" ? 2 : away === "page" ? undefined : 1;
+      const edited = (answer: () => Promise<unknown>) => () => {
+        if (away === "words") form.set(now => ({ ...now, text: "Second thought" }));
+        if (away === "hob") form.set(now => ({ ...now, target: "fern" }));
+        return answer();
+      };
+      const back = () => form.set(now => ({ ...now, text: "Check the totals", target: "cedar" }));
+      expect(await run(edited(lose), { shows }), away).toBe(aloud);
+      back();
+      expect(said()).toContain("Pressing Hand off again is safe.");
+      expect(await run(edited(refuse(400, "the hob is away")), { shows }), away).toBe(`${aloud} The last try was refused: the hob is away.`);
+      back();
+      expect(said()).toContain("This one was refused: the hob is away.");
+    }
+  });
+
+  it("names a refused follow-up whose words have gone, shortened", async () => {
+    const { form, run } = setup(`${"Check every total twice. ".repeat(4)}`);
+    const said = await run(() => { form.set(now => ({ ...now, text: "Second thought" })); return refuse(409, "the hob is away")(); });
+    expect(said).toBe("“Check every total twice. Check every total twice.…” was refused: the hob is away.");
   });
 
   it("keeps anything typed while it was sent", async () => {
@@ -95,6 +139,14 @@ describe("sendFollowUp", () => {
     await run(async () => { form.set(now => ({ ...now, text: "Typed since" })); return started(); });
     expect(form.get()).toMatchObject({ text: "Typed since", sending: false });
   });
+});
+
+it("names every lost follow-up found at once", async () => {
+  const { form, run, sent } = setup();
+  await run(lose);
+  await run(lose, { version: 2 });
+  const jobs = sent.map(({ request }, i) => ({ request, number: i + 3 })) as Job[];
+  expect(settleStarted(form, jobs)).toBe("Your request has started as HOB-3. Your request has started as HOB-4.");
 });
 
 it("settles a lost follow-up once its job shows, and only then", async () => {

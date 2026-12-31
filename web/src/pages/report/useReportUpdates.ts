@@ -1,31 +1,33 @@
-import { useActionState, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useActionState, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useAsyncAction } from "../../components/ui";
 import { useDesk } from "../../frame/DeskProvider";
 import { attemptFor, sendFollowUp, settleStarted } from "../../hearth/followUp";
 import { hearthApi, type Artifact, type Job, type Snapshot, type Version } from "../../hearth/model";
 import { replyLost } from "../../hearth/sent";
 import { inTime } from "../../lib/inTime";
+import { useOpenPage } from "../../lib/openPage";
 
 /** What to say of a change, and how to tell it landed. */
 interface Change { done: string; unsure: string; landed: (now: Artifact) => boolean }
 
 /** Every change to a report, one at a time. */
-export function useReportUpdates(artifactId: string, artifact: Artifact | undefined, version: Version | undefined) {
+export function useReportUpdates(artifactId: string, artifact: Artifact | undefined, version: Version | undefined, formShown: boolean) {
   const { state, mutate, reload, setMessage, keptFollowUp } = useDesk();
   const form = keptFollowUp(artifactId);
   const followUpForm = useSyncExternalStore(form.subscribe, form.get, form.get);
   const { text, target, sending = false } = followUpForm;
   const [account, setAccount] = useState("");
   const running = useRef(false);
-  const live = useRef(true);
-  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const open = useOpenPage();
+  const onForm = formShown ? version?.number : undefined;
+  const formVersion = useRef(onForm);
+  useLayoutEffect(() => { formVersion.current = onForm; }, [onForm]);
   const { pending: updating, run } = useAsyncAction();
   const [, followUp, followingUp] = useActionState(async () => {
     try {
       if (!artifact || !version) return;
-      const said = await sendFollowUp(form, { version: version.number, once: !!state.followsOnce, post, read });
+      const said = await sendFollowUp(form, { version: version.number, once: !!state.followsOnce, shows: () => open() ? formVersion.current : undefined, post, read });
       if (said) setMessage(said);
-      else if (!live.current) setMessage(`No clear answer to your request about “${artifact.title}”. Open the report to check.`);
     } finally {
       running.current = false;
     }

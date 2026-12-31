@@ -188,6 +188,45 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     assert.equal((await asked("Refused in between")).length, 1);
   });
 
+  for (const [change, edit] of [
+    ["words", page => words(page).fill("Second thought")],
+    ["hob", page => page.getByLabel("Who should take it?").selectOption("bracken")],
+    ["page", page => page.getByRole("link", { name: "Schedules", exact: true }).first().click()],
+  ]) await check(`a lost reply is still said after changing the ${change}`, async ({ page, main, button }) => {
+    await page.goto(origin + path);
+    let free;
+    const held = new Promise(resolve => { free = resolve; });
+    let posts = 0;
+    await page.route("**/v1/hearth/artifacts/support-report", async route => { posts++; await held; await route.abort(); });
+    const first = `First words, then another ${change}`;
+    await handOff(page, first);
+    await button("Hand off").click();
+    await expect.poll(() => posts).toBe(1);
+    await edit(page);
+    // The address changes before this page is taken down.
+    if (change === "page") await page.waitForURL("**/schedules");
+    free();
+    await expect(page.getByRole("status").filter({ hasText: `No clear answer to “${first}”, so check Jobs before sending it again.` })).toBeVisible();
+    if (change === "page") {
+      await expect(words(page)).toHaveCount(0);
+      await page.goBack();
+    }
+    else await handOff(page, first);
+    await expect(alert(main), "the note went with the edit").toHaveText("No reply, so it may have started. Pressing Hand off again is safe.");
+  });
+
+  await check("a lost handoff is named by its own job, not a copy", async ({ page, main, button }) => {
+    await page.goto(origin + path);
+    const line = await breakLine(page);
+    await handOff(page, "Copied since");
+    await button("Hand off").click();
+    await expect(alert(main)).toContainText("it may have started");
+    const [first] = await asked("Copied since");
+    for (const action of ["cancel", "retry"]) await post(`/v1/hearth/jobs/${first.id}`, { action });
+    line.down = false;
+    await expect(page.getByRole("status").filter({ hasText: `Your request has started as HOB-${first.number}.` })).toBeVisible();
+  });
+
   await check("an older server is sent no request and nothing is called safe", async ({ page, main, button }) => {
     await page.route(/\/v1\/hearth$/, async route => {
       const response = await route.fetch(), { followsOnce, ...older } = await response.json();
@@ -215,6 +254,22 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await button("Keep it").click();
     await expect(page.getByRole("status").filter({ hasText: "Version 1 kept." })).toBeVisible();
     await expect(picker.getByRole("option", { name: "Version 1, kept" })).toBeAttached();
+    // Sharing is checked the same way, both on and off.
+    await button("Share").click();
+    const account = page.getByLabel(/^Their Hob account/), status = text => page.getByRole("status").filter({ hasText: text });
+    await account.fill("reviewer");
+    arrives = false;
+    await button("Give access").click();
+    await expect(status("No reply, so access may have been given. Pressing Give access again is safe.")).toBeVisible();
+    arrives = true;
+    await button("Give access").click();
+    await expect(status("Access granted. Send them the link.")).toBeVisible();
+    arrives = false;
+    await button("Stop sharing").click();
+    await expect(status("No reply, so sharing may not have stopped. Pressing Stop sharing again is safe.")).toBeVisible();
+    arrives = true;
+    await button("Stop sharing").click();
+    await expect(status("Sharing stopped.")).toBeVisible();
   });
 
   await check("a revision whose reply is lost starts one job", async ({ page, main, button }) => {

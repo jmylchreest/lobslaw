@@ -39,13 +39,13 @@ export function ReportView({ artifactId }: { artifactId: string }) {
   const visit = numbers?.length ? reportVisit(was, params.get("version"), numbers) : undefined;
   if (visit && visit !== was) setWas(visit);
   const version = a?.versions.find(x => x.number === visit?.shown);
-  const updates = useReportUpdates(artifactId, a, version);
   const delivery = useReportDeliveries(a?.id, version?.number);
   const [comparing, setComparing] = useState<number>();
   // Choosing another version closes the comparison.
   if (comparing && comparing !== version?.number) setComparing(undefined);
   const base = version && (a?.versions.find(x => x.number === version.base) || a?.versions.find(x => x.number === version.number - 1));
   const compare = !!base && comparing === version.number;
+  const updates = useReportUpdates(artifactId, a, version, !compare);
   const section = params.get("section");
   const shareButton = useRef<HTMLButtonElement>(null);
   const compareButton = useRef<HTMLButtonElement>(null);

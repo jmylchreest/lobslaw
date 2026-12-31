@@ -230,3 +230,46 @@ func TestSharedReportCarriesOnlyWhatItsPageShows(t *testing.T) {
 		t.Fatalf("the owner's report changed: %s", after)
 	}
 }
+
+func TestFollowUpRequestIsForOnePieceOfWork(t *testing.T) {
+	for _, tc := range []struct{ name, first, path, second string }{
+		{"another report", handoffBody, "artifacts/twin", handoffBody},
+		{"another action", `"action":"handoff","version":1,"text":"Add a next step","bot":"fern"`, "artifacts/report", reviseBody},
+		{"another version saying the same", reviseBody, "artifacts/report", strings.Replace(reviseBody, `"version":1`, `"version":2`, 1)},
+		{"a new job", handoffBody, "jobs", `"title":"Follow-up: Compare plans","outcome":"Check the totals","bot":"pip","team":"hollow","context":"First findings","formats":null`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := Open(t.TempDir(), Options{Sample: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			addReport(t, s)
+			if err := s.edit(testOwner, func(w *workspace) error {
+				a := w.Artifacts["report"]
+				a.Versions[1].Text, a.Versions[1].Files = a.Versions[0].Text, nil
+				twin := *a
+				twin.ID = "twin"
+				w.Artifacts["twin"] = &twin
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			first := `{` + tc.first + `,"request":"request-1"}`
+			_, got := postHearth(t, s, "artifacts/report", first)
+			started := startedJob(t, got)
+			jobs, revision := len(s.state[testOwner].Jobs), getSnapshot(t, s, testOwner).Revision
+			if code, got := postHearth(t, s, tc.path, `{`+tc.second+`,"request":"request-1"}`); code != http.StatusConflict || !strings.Contains(got, "already started HOB-") {
+				t.Fatalf("reused request = %d: %s, want a conflict naming its job", code, got)
+			}
+			if _, got := postHearth(t, s, "artifacts/report", first); startedJob(t, got).ID != started.ID {
+				t.Fatalf("repeat = %s, want the first job", got)
+			}
+			if n := len(s.state[testOwner].Jobs); n != jobs {
+				t.Fatalf("%d jobs, want %d", n, jobs)
+			}
+			if now := getSnapshot(t, s, testOwner).Revision; now != revision {
+				t.Fatalf("a repeat was saved again: revision %d, want %d", now, revision)
+			}
+		})
+	}
+}

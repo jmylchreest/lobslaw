@@ -517,6 +517,13 @@ func TestPrunedJobRequestSurvivesRestart(t *testing.T) {
 }
 
 func TestPruningDoesNotEvictUnexpiredReceiptsAtCapacity(t *testing.T) {
+	for _, origin := range []string{"", "handoff:report", "revise:report"} {
+		t.Run(origin, func(t *testing.T) { testPruningAtCapacity(t, origin) })
+	}
+}
+
+func testPruningAtCapacity(t *testing.T, origin string) {
+	t.Helper()
 	w := newWorkspace()
 	now := time.Now()
 	w.JobReceipts = make(map[string]jobReceipt)
@@ -529,7 +536,7 @@ func TestPruningDoesNotEvictUnexpiredReceiptsAtCapacity(t *testing.T) {
 		w.Jobs[id] = &Job{ID: id, State: "working"}
 	}
 	prior := w.Jobs["job-000"]
-	prior.State, prior.Request = "delivered", "old-request"
+	prior.State, prior.Request, prior.Origin = "delivered", "old-request", origin
 	if err := pruneJobs(w, now); err == nil || w.Jobs[prior.ID] == nil || len(w.JobReceipts) != jobReceiptLimit {
 		t.Fatal("pruning dropped a request while all receipt slots were protected")
 	}

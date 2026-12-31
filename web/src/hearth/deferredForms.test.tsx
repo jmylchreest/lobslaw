@@ -91,6 +91,7 @@ vi.mock("../frame/DeskProvider", () => ({
     setDebug: vi.fn(),
   }),
 }));
+vi.mock("../lib/openPage", () => ({ useOpenPage: () => () => true }));
 vi.mock("../ui/button", () => ({
   Button: ({ children, onClick }: { children: React.ReactNode; onClick: () => void }) => (
     <button type="button" onClick={onClick}>
@@ -208,10 +209,18 @@ it("keeps handoff text and recipient in the selected artifact version", async ()
   expect(harness.form.get()).toMatchObject({ text: "", attempts: {} });
 });
 
+it("won't send again while a form left earlier is still sending", () => {
+  harness.form.set(now => ({ ...now, sending: true }));
+  renderToStaticMarkup(<Report />);
+  const preventDefault = vi.fn();
+  harness.forms[0].onSubmit!({ preventDefault });
+  expect(preventDefault).toHaveBeenCalledOnce();
+});
+
 it("normalises the sharing account without clearing the follow-up draft", async () => {
   harness.search = "section=share";
   harness.form.set(now => ({ ...now, text: "Keep this draft" }));
-  harness.values[1] = " user:reviewer ";
+  harness.values[3] = " user:reviewer ";
   renderToStaticMarkup(<Report />);
   await harness.actions[1]();
   expect(harness.mutate).toHaveBeenCalledExactlyOnceWith("artifacts/report%2Fwith%3Fparts", {
