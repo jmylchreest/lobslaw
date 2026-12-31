@@ -64,7 +64,7 @@ export interface Desk {
   reloadTeam: () => Promise<void>;
   setRoster: (update: (bots: Bot[]) => Bot[]) => void;
   /** Shows a saved note, unless the page has read a later one. */
-  showNote: (bot: string, saved: ReadNote, over: string) => void;
+  showNote: (bot: string, saved: ReadNote, over: string | undefined) => void;
   mutate: <T = unknown>(path: string, value: unknown, signal?: AbortSignal) => Promise<T>;
   setMessage: (value: string) => void;
   newJob: (job?: Partial<JobDraft>) => void;
@@ -184,7 +184,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     setState(now => now && { ...now, ...change(now) });
   }, []);
   const acceptPrefs = useCallback((patch: PrefPatch) => accept(now => ({ prefs: { ...now.prefs, ...patch } })), [accept]);
-  const showNote = useCallback((bot: string, saved: ReadNote, over: string) =>
+  const showNote = useCallback((bot: string, saved: ReadNote, over: string | undefined) =>
     accept(({ notes, revision }) => ({ notes: { ...notes, [bot]: laterNote({ note: notes?.[bot] || "", revision }, saved, over) } })), [accept]);
   useLayoutEffect(() => { if (state) notesRead(user, state.notes ?? {}); }, [state, user]);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);

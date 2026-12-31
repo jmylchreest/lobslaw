@@ -24,7 +24,7 @@ export interface AddState {
   refusals: Record<string, string>;
   /** By card: a hob that landed late, not as asked. */
   arrivals: Record<string, { id: string; name: string; message: string }>;
-  /** Every send with no clear answer. One ID can have several texts. */
+  /** Every send with no clear answer. One ID can have several versions. */
   sent: KeptSend[];
   /** The card being sent. */
   sending?: string;
@@ -45,11 +45,18 @@ export const asSent = (draft: HobDraft): HobDraft => ({
 export const sameText = (a: HobDraft, b: HobDraft) => a.id === b.id && a.display_name === b.display_name
   && a.description === b.description && a.instructions === b.instructions;
 
-const sameHob = (bot: Bot, hob: NewHob) => sameText(bot, hob) && (!hob.group_id || bot.group_id === hob.group_id);
+/** Whether two lists allow the same tools. An empty list allows every one. */
+export function sameTools(a: readonly string[] = [], b: readonly string[] = []) {
+  const allowed = new Set(b);
+  return new Set(a).size === allowed.size && a.every(name => allowed.has(name));
+}
 
-/** Remembers a send without forgetting other texts sent under its ID. */
+const sameHob = (hob: NewHob | Bot, sent: NewHob) => sameText(hob, sent) && sameTools(hob.tools, sent.tools)
+  && (!sent.group_id || hob.group_id === sent.group_id);
+
+/** Remembers a send without forgetting other versions sent under its ID. */
 export const keepSend = (sent: KeptSend[], next: KeptSend) => [
-  ...sent.filter(send => !sameText(send.hob, next.hob)).map(send => send.hob.id === next.hob.id ? { ...send, state: next.state } : send), next,
+  ...sent.filter(send => !sameHob(send.hob, next.hob)).map(send => send.hob.id === next.hob.id ? { ...send, state: next.state } : send), next,
 ];
 
 async function look(id: string, wanted: NewHob[]): Promise<Extract<Added, { kind: "made" }> | "other" | "absent" | "unknown"> {
@@ -98,4 +105,4 @@ export async function addHob(hob: NewHob, sent: Sent[] = []): Promise<Added> {
 }
 
 const taken = (id: string) => `The ID ${id} is already taken. Change the name or the ID.`;
-const changed = (id: string) => `You now have a hob with the ID ${id}, but not with the text sent. Look at it on Hobs before adding another.`;
+const changed = (id: string) => `You now have a hob with the ID ${id}, but not as you sent it. Look at it on Hobs before adding another.`;

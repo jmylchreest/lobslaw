@@ -1,6 +1,5 @@
 import { createContext, useCallback, use, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { onAccountLeft } from "../lib/account";
 
 const motionQuery = "(prefers-reduced-motion: reduce)";
 
@@ -153,7 +152,11 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(() => setFeedback(null), 3000);
     return () => window.clearTimeout(timer);
   }, [feedback]);
-  useEffect(() => onAccountLeft(() => setFeedback(null)), []);
+  useEffect(() => {
+    const clear = () => setFeedback(null);
+    window.addEventListener("lobslaw:unauthorized", clear);
+    return () => window.removeEventListener("lobslaw:unauthorized", clear);
+  }, []);
   return <FeedbackContext value={notify}>
     {children}
     <div className="feedback-region" role="status" aria-live="polite">
