@@ -7,6 +7,8 @@ import { instructionBytes, reusableJobSteps, TeachOnce } from "./TeachOnce";
 const state = vi.hoisted(() => ({
   action: undefined as (() => Promise<string>) | undefined,
   navigate: vi.fn(),
+  notify: vi.fn(),
+  here: true,
 }));
 vi.mock("react", async importOriginal => ({
   ...await importOriginal<typeof import("react")>(),
@@ -19,10 +21,17 @@ vi.mock("react-router-dom", async importOriginal => ({
   ...await importOriginal<typeof import("react-router-dom")>(),
   useNavigate: () => state.navigate,
 }));
+vi.mock("../lib/openPage", () => ({ useOpenPage: () => () => state.here }));
+vi.mock("../components/Motion", async importOriginal => ({
+  ...await importOriginal<typeof import("../components/Motion")>(),
+  useFeedback: () => state.notify,
+}));
 
 beforeEach(() => {
   vi.restoreAllMocks();
   state.navigate.mockReset();
+  state.notify.mockReset();
+  state.here = true;
 });
 
 const job = { id: "job/with?parts", title: "Weekly Report", outcome: "Review this week [sample approval]" } as Job;
@@ -51,6 +60,15 @@ describe("skill-draft action", () => {
     expect(state.navigate).not.toHaveBeenCalled();
     expect(await action()).toBe("");
     expect(state.navigate).toHaveBeenCalledOnce();
+  });
+
+  it("only says so when the page has been left", async () => {
+    vi.spyOn(hearthApi, "post").mockResolvedValue({ reviewPath: "/learned" });
+    const { action } = render();
+    state.here = false;
+    expect(await action()).toBe("");
+    expect(state.navigate).not.toHaveBeenCalled();
+    expect(state.notify).toHaveBeenCalledExactlyOnceWith("Draft saved. Open Learned proposals to review it.");
   });
 
   it("preserves the existing restriction on server-provided navigation", async () => {
