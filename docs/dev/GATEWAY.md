@@ -228,7 +228,10 @@ own records and proposals authored by their own live bots; an operator role does
 not grant cross-owner review.
 
 The inspection response includes full current and pending content, reference
-files, rationale, source turns, revision and digest. Decisions carry only the
+files, rationale, source turns, revision and digest. It also carries `warnings`,
+fixed sentences from a scan of the text not yet in use, `outside_content`, true when
+that text is known to draw on outside content, and `origin` (`review`, `job` or
+`unknown`). Lists do not scan, so they leave `warnings` empty. Decisions carry only the
 inspected revision/digest and explicit approve/reject choice; identity never
 comes from the body. This API uses generated protobuf JSON names and decimal
 string revisions like task approvals. Digest/revision conflicts return 409 and

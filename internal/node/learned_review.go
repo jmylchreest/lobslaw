@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	"github.com/jmylchreest/lobslaw/internal/skills"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -76,7 +78,9 @@ func (r learnedReviews) Get(ctx context.Context, claims *types.Claims, id string
 	if rec.State != lobslawv1.SelfTaughtState_SELF_TAUGHT_STATE_PROPOSED && rec.Pending == nil {
 		return gateway.LearnedReview{}, gateway.ErrLearnedReviewConflict
 	}
-	return learnedReviewView(rec), nil
+	review := learnedReviewView(rec)
+	review.Warnings = learnedWarnings(memory.SelfTaughtReviewFindings(rec))
+	return review, nil
 }
 
 func (r learnedReviews) Decide(ctx context.Context, claims *types.Claims, id string, revision uint64, digest string, approve bool) (string, error) {
@@ -118,11 +122,51 @@ func (r learnedReviews) Decide(ctx context.Context, claims *types.Claims, id str
 }
 
 func learnedReviewView(rec *lobslawv1.SelfTaughtRecord) gateway.LearnedReview {
-	out := gateway.LearnedReview{ID: rec.Id, Author: rec.Owner, Name: rec.Name, Description: rec.Description, Body: rec.Body, Files: rec.Files, Revision: rec.Revision, Digest: memory.SelfTaughtReviewDigest(rec), TurnID: rec.TurnId, Active: rec.State == lobslawv1.SelfTaughtState_SELF_TAUGHT_STATE_ACTIVE}
+	out := gateway.LearnedReview{ID: rec.Id, Author: rec.Owner, Name: rec.Name, Description: rec.Description, Body: rec.Body, Files: rec.Files, Revision: rec.Revision, Digest: memory.SelfTaughtReviewDigest(rec), TurnID: rec.TurnId, Active: rec.State == lobslawv1.SelfTaughtState_SELF_TAUGHT_STATE_ACTIVE,
+		OutsideContent: memory.SelfTaughtReviewOutsideContent(rec), Origin: learnedOrigin(rec)}
 	if p := rec.Pending; p != nil {
 		out.Pending = &gateway.LearnedChange{Description: p.Description, Body: p.Body, Files: p.Files, Rationale: p.Rationale, TurnID: p.TurnId}
 	}
 	return out
+}
+
+func learnedOrigin(rec *lobslawv1.SelfTaughtRecord) string {
+	switch {
+	case rec.Pending != nil:
+		return "unknown" // the record says who wrote it, not who amended it
+	case rec.Origin == lobslawv1.SelfTaughtOrigin_SELF_TAUGHT_ORIGIN_REVIEW_FORK:
+		return "review"
+	case rec.Origin == lobslawv1.SelfTaughtOrigin_SELF_TAUGHT_ORIGIN_USER_DIRECTED:
+		return "job"
+	default:
+		return "unknown"
+	}
+}
+
+// learnedWarnings gives one sentence per kind of finding, never the matched text.
+func learnedWarnings(findings []promptguard.Finding) []string {
+	var warnings []string
+	for _, finding := range findings {
+		if warning := learnedWarning(finding.Detector); !slices.Contains(warnings, warning) {
+			warnings = append(warnings, warning)
+		}
+	}
+	return warnings
+}
+
+func learnedWarning(detector promptguard.Detector) string {
+	switch detector {
+	case promptguard.DetectorInvisible:
+		return "Some characters are hidden or change the order the text is shown in."
+	case promptguard.DetectorDelimiter:
+		return "Some text looks like markers the system uses internally."
+	case promptguard.DetectorInstruction:
+		return "Some wording tries to override other instructions."
+	case promptguard.DetectorExfil:
+		return "A web address appears in the same text as a password, key or secret file."
+	default:
+		return "The server's checks found something unusual in the text."
+	}
 }
 
 func reviewedSkillInstalled(skill *skills.Skill, rec *lobslawv1.SelfTaughtRecord) bool {

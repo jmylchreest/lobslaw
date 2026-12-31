@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { ReviewContent } from "./LearnedReviews";
+import { ReviewContent, ReviewWarnings } from "./LearnedReviews";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -13,6 +13,14 @@ describe("learned proposal review", () => {
     expect(html).toContain("first file");
     expect(html).toContain("second file");
     expect(html.indexOf("a.txt")).toBeLessThan(html.indexOf("b.txt"));
+  });
+
+  it("says what the server's checks found, and nothing when they found nothing", () => {
+    const outside = "This drew on outside content, such as a web page.";
+    const html = renderToStaticMarkup(<ReviewWarnings review={{ warnings: ["Some characters are hidden."], outsideContent: true }} />);
+    expect(html).toContain(`<li>Some characters are hidden.</li><li>${outside}</li>`);
+    expect(renderToStaticMarkup(<ReviewWarnings review={{ warnings: ["Some characters are hidden."] }} />)).not.toContain(outside);
+    expect(renderToStaticMarkup(<ReviewWarnings review={{}} />)).toBe("");
   });
 
   it("submits only the inspected revision, digest and explicit rejection", async () => {

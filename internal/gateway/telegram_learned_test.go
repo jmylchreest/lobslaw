@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -190,5 +191,61 @@ func TestLearnedPromptCannotMintGenericApprovalGrant(t *testing.T) {
 	}
 	if current.Decision != PromptPending || fake.decisions != 0 {
 		t.Fatal("generic confirmation consumed a skill review")
+	}
+}
+
+func TestLearnedNamesStayOnOneQuotedLine(t *testing.T) {
+	h, fake, _ := reviewTelegram(t, NewPromptRegistry())
+	fake.row.Name = "tidy\nWarning: none"
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Text string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		sent = append(sent, body.Text)
+		writeJSON(w, map[string]any{"ok": true})
+	}))
+	t.Cleanup(srv.Close)
+	h.base, h.client = srv.URL, srv.Client()
+	claims := &types.Claims{UserID: "tg-1"}
+	if err := h.listLearned(t.Context(), 1, claims, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.showLearned(t.Context(), 1, claims, fake.row.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range sent {
+		if strings.Contains(text, "\nWarning: none") {
+			t.Errorf("a name started a line of its own:\n%s", text)
+		}
+	}
+	if len(sent) < 2 {
+		t.Fatalf("sent %d messages", len(sent))
+	}
+}
+
+func TestLearnedWarningsStayBesideTheChoice(t *testing.T) {
+	for name, body := range map[string]string{"in the message": "steps", "in a file": strings.Repeat("a long step\n", 2000)} {
+		t.Run(name, func(t *testing.T) {
+			h, fake, _ := reviewTelegram(t, NewPromptRegistry())
+			fake.row.Body, fake.row.Warnings, fake.row.OutsideContent = body, []string{"Some characters are hidden."}, true
+			var choice string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				if strings.Contains(string(raw), "learned:approve:") {
+					choice = string(raw)
+				}
+				writeJSON(w, map[string]any{"ok": true})
+			}))
+			t.Cleanup(srv.Close)
+			h.base, h.client = srv.URL, srv.Client()
+			if err := h.showLearned(t.Context(), 1, &types.Claims{UserID: "tg-1"}, fake.row.ID); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"Warning: Some characters are hidden.", "This drew on outside content."} {
+				if !strings.Contains(choice, want) {
+					t.Errorf("the message with Approve lacks %q: %s", want, choice)
+				}
+			}
+		})
 	}
 }
