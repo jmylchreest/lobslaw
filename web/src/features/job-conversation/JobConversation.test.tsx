@@ -6,7 +6,7 @@ import type { Job } from "../../hearth/model";
 import { JobConversation } from ".";
 
 const session = vi.hoisted(() => ({ value: { messages: [], busy: false } as { messages: object[]; busy: boolean; turnId?: string; ask?: object; asides?: object; error?: Error } }));
-vi.mock("../../components/ChatSessions", () => ({ useBotChat: () => ({ session: session.value, send: vi.fn(), stop: vi.fn(), history: vi.fn(), showsReplies: () => undefined }) }));
+vi.mock("../../components/ChatSessions", () => ({ UNCONFIRMED_SEND: "Couldn't confirm this was sent.", useBotChat: () => ({ session: session.value, send: vi.fn(), stop: vi.fn(), history: vi.fn(), showsReplies: () => undefined }) }));
 vi.mock("../../components/Composer", () => ({ Composer: ({ label, busyHint, context }: { label: string; busyHint?: string; context?: import("react").ReactNode }) => <>{context}<textarea aria-label={label} title={busyHint} /></> }));
 
 const job = { id: "scan", number: 2, title: "Scan", outcome: "Compare them", bot: "fern", team: "hollow", context: "", formats: [], created: "2026-12-30T09:00:00Z", state: "working" } as Job;
@@ -48,6 +48,11 @@ it("shows why a reply to this job failed", () => {
   expect(render()).toContain("The reply was interrupted.");
   session.value = { ...session.value, turnId: "other" };
   expect(render()).not.toContain("The reply was interrupted.");
+});
+
+it("doesn't put a main chat send in doubt in the hob's mouth", () => {
+  session.value = { ...session.value, messages: [{ kind: "said", id: "message-c1", from: "me", text: "Which?", at: 2, job: "scan" }], turnId: "c1", error: new Error("Couldn't confirm this was sent.") };
+  expect(render()).not.toContain("confirm this was sent");
 });
 
 it("offers no chat link for a hob this workshop cannot open", () => {
