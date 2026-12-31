@@ -1,4 +1,4 @@
-// The hob pages after a change that failed, was lost or was overtaken, and what they show.
+// The hob pages after a change that failed, was lost or overtaken.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { workshop } from "./workshop.mjs";
