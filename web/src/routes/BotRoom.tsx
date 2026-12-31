@@ -170,10 +170,13 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // When the draft was dropped in for you (Ask Bracken, a new hob's starter), the Composer holds off Enter-to-send briefly.
   const [seededAt, setSeededAt] = useState<number>();
   useEffect(() => {
-    if (presentation && typeof firstTask === "string" && !draft.trim()) {
+    if (!presentation || typeof firstTask !== "string") return;
+    if (!draft.trim()) {
       setDraft(firstTask);
       setSeededAt(Date.now());
     }
+    // Offered once, so going back never brings the words again.
+    navigate(location, { replace: true, state: { ...location.state, firstTask: undefined } });
   }, [botId, firstTask, location.key]);
   const [settings, setSettings] = useState(false);
   const [visitedSettings, setVisitedSettings] = useState(false);

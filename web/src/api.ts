@@ -174,6 +174,7 @@ export const consoleSessionID = "console";
 const httpUnavailable = 503;
 const httpNotFound = 404;
 const httpAccepted = 202;
+export const ACCOUNT_CHANGED = 412;
 
 const activeStreams = new Set<AbortController>();
 
@@ -190,7 +191,23 @@ export function isUnavailable(err: unknown): boolean {
   return false;
 }
 
+let account = "", ended = false;
+// Work left running stops here, neither done nor failed.
+const unanswered = () => new Promise<never>(() => {});
+
+/** Names the account this page belongs to, on everything it sends. */
+export const belongsTo = (id: string) => { account = id; };
+/** Lets the server refuse the page once another account signs in. */
+export const accountHeader = (): Record<string, string> => account ? { "X-Hob-Account": encodeURIComponent(account) } : {};
+
+/** Lets nothing more be sent from a page whose account has gone. */
+export function endRequests(): void {
+  ended = true;
+  cancelActiveStreams();
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  if (ended) return unanswered();
   let res: Response;
   try {
     res = await fetch(path, {
@@ -198,12 +215,15 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: {
         "Content-Type": "application/json",
+        // Asking who is signed in, or signing in, is for any account.
+        ...(path === "/v1/session" && init?.method !== "DELETE" ? {} : accountHeader()),
         ...(init?.headers ?? {}),
       },
     });
   } catch (err) {
     throw err instanceof Error ? err : new TypeError("network error");
   }
+  if (ended) return unanswered();
   if (res.status === 204) {
     return undefined as T;
   }
@@ -214,6 +234,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // than rendering "missing bearer token" at the user.
     window.dispatchEvent(new Event("lobslaw:unauthorized"));
   }
+  if (res.status === ACCOUNT_CHANGED) window.dispatchEvent(new Event("lobslaw:account-changed"));
   const text = await res.text();
   if (!res.ok) {
     // The API's error body is {"error": "..."}. Falling back to the raw
@@ -292,7 +313,8 @@ export const api = {
 
   logout: async () => {
     cancelActiveStreams();
-    await clearLocalPush();
+    // This page may be old, and the server refuse it.
+    await clearLocalPush(account);
     return request<{ status: string }>("/v1/session", { method: "DELETE" });
   },
 
