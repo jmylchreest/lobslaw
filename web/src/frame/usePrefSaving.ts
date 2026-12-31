@@ -11,7 +11,7 @@ export function usePrefSaving(accept: (patch: PrefPatch) => void, report: (messa
   const watchers = useRef(0);
   const [queue] = useState(() => prefQueue({
     read: async () => (await hearthApi.get<Snapshot>("", inTime())).prefs,
-    write: patch => hearthApi.post("settings", patch, inTime()),
+    write: patch => hearthApi.post("preferences", patch, inTime()),
     accept,
     unsaved: setPending,
     say: (group, answer) => {

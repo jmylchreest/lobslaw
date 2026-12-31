@@ -20,6 +20,8 @@ const slowAfter = 1_000;
 
 const refusal = (error: unknown) => {
   if (!(error instanceof ApiError)) return "This may not be saved. Could not reach this node. Try again in a moment.";
+  // A node put back to an older version has no such address.
+  if (error.status === 404) return "Not saved. This page and this node are on different versions. Reload the page and try again.";
   return `Not saved. ${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}`;
 };
 
