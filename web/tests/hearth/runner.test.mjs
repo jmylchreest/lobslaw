@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -26,7 +26,10 @@ beforeEach(() => {
   // Gone before the runner first looks, leaving a browser behind.
   part("hasty", `${modern} const child = ${start(hold, { stdio: "ignore", detached: true })}; require("node:fs").writeFileSync(${JSON.stringify(join(folder, "pids"))}, child.pid + "\\n"); process.exit();`);
 });
-afterEach(() => rmSync(folder, { recursive: true, force: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(folder, { recursive: true, force: true });
+});
 
 it("ends a part that will not stop, names it, and still runs the rest", async () => {
   const said = [];
@@ -57,6 +60,10 @@ it("does not wait on something a part left running", async () => {
 });
 
 it("ends a browser left by a part it never looked at", async () => {
+  // ps escapes a tab, so what marks a part can't be a path.
+  const odd = join(folder, "a\tb");
+  mkdirSync(odd);
+  vi.stubEnv("TMPDIR", odd);
   const { finished } = runParts({ folder, names: ["hasty"], every: 60_000, log: () => {} });
   expect(await finished).toEqual([]);
   await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]));
