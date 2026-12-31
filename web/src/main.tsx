@@ -9,7 +9,8 @@ import "./styles.css";
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Viewport />
-    <BrowserRouter>
+    {/* Otherwise a form still sending holds back the next page. */}
+    <BrowserRouter useTransitions={false}>
       <PwaProvider><App /></PwaProvider>
     </BrowserRouter>
   </StrictMode>,

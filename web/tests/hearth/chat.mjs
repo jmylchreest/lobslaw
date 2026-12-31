@@ -225,4 +225,43 @@ await workshop(async ({ browser, origin }) => {
   assert.equal(await routine.locator("time").count(), 0);
   assert.ok(await routine.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
   await receiptPage.close();
+
+  // Zoomed in, the page scrolls so the message box has room above the menu.
+  for (const viewport of [{ width: 320, height: 256 }, { width: 360, height: 225 }, { width: 844, height: 170 }]) {
+    const size = `${viewport.width}x${viewport.height}`;
+    const short = await browser.newPage({ viewport, serviceWorkers: "block", timezoneId: "UTC" });
+    await short.goto(origin + "/bots/bracken");
+    const box = short.getByRole("main").getByRole("textbox");
+    await box.focus();
+    await short.keyboard.type("hello");
+    const send = short.getByRole("button", { name: "Send", exact: true });
+    const inSight = control => control.evaluate(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return [.2, .8].every(down => el.contains(document.elementFromPoint(x + width / 2, y + height * down)));
+    });
+    await expect.poll(() => inSight(box), `the message box is covered at ${size}`).toBe(true);
+    await send.focus();
+    await expect.poll(() => inSight(send), `Send is covered at ${size}`).toBe(true);
+    const room = await short.locator(".thread").evaluate(el => el.clientHeight);
+    assert.ok(room >= 120, `messages get ${room}px at ${size}`);
+    await short.close();
+  }
+
+  // A keyboard that shrinks the page leaves the box in sight.
+  {
+    const typing = await browser.newPage({ viewport: { width: 360, height: 740 }, serviceWorkers: "block", timezoneId: "UTC", hasTouch: true, isMobile: true });
+    await typing.goto(origin + "/bots/bracken");
+    const box = typing.getByRole("main").getByRole("textbox");
+    await box.tap();
+    for (const height of [420, 330, 300]) {
+      await typing.setViewportSize({ width: 360, height: 740 });
+      await typing.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await typing.setViewportSize({ width: 360, height });
+      await expect.poll(async () => {
+        const [field, bar] = [await box.boundingBox(), await typing.locator(".hb-tabbar").boundingBox()];
+        return field.y >= 0 && field.y + field.height <= bar.y + 1;
+      }, `the box is covered with ${height}px left`).toBe(true);
+    }
+    await typing.close();
+  }
 });

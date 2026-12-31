@@ -13,6 +13,7 @@ import { NeedsYouBanner, PhoneChips } from "../hearth/PhoneBar";
 import { botName, clock } from "../hearth/presentation";
 import { usePhoneLayout, WorkspaceHeader } from "../hearth/WorkspaceHeader";
 import { AccountMenu, HomeWordmark, WorkspaceIdentity } from "../hearth/WorkspaceIdentity";
+import { moveFocus, pageHeading } from "../lib/focus";
 import { Button } from "../ui/button";
 import { Beside } from "./beside";
 import { useFrameDesk } from "./DeskProvider";
@@ -22,6 +23,7 @@ import { Menu } from "./Menu";
 import { matchPage, type Page } from "./page";
 import { Stage } from "./Stage";
 import { useChatBeside } from "./useChatBeside";
+import { useLanding } from "./useLanding";
 
 const applePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -31,6 +33,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
   const onSchedules = !!useMatch({ path: "/schedules", end: true });
   const [commandOpen, setCommandOpen] = useState(false);
   const location = useLocation();
+  useLanding(location.pathname);
   const match = matchPage(pages, location);
   const page = match?.page;
   const searchable = !page?.bare;
@@ -97,7 +100,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
             {/* Only phones show this. Elsewhere it is under the hob list. */}
             {state.prefs.checksPaused && !onSchedules && <p className="hb-notice hb-paused-note">Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
             <DecisionNotices />
-            {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
+            {message && <div className="hb-receipt" role="status">{message}<button onClick={event => { moveFocus(event.currentTarget, pageHeading()); setMessage(""); }} aria-label="Dismiss message">×</button></div>}
             {phone && chat && <NeedsYouBanner />}
             {routes}
           </main>

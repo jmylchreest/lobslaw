@@ -208,6 +208,17 @@ await workshop(async ({ browser, origin }) => {
     }
   });
 
+  await step("sending is said once, in a region already there", async () => {
+    const { page, world } = await open([proposal("first")]);
+    const go = held(world), regions = await page.getByRole("status").count();
+    await approve(page);
+    await expect(news(page, "Sending “Good idea, keep it”…")).toHaveCount(1);
+    assert.equal(await page.getByRole("status").count(), regions, "the message came with its own region");
+    assert.equal(await page.getByText("Sending “Good idea, keep it”…").count(), 1);
+    go();
+    await news(page, "“first”: Approval recorded.").waitFor();
+  });
+
   done();
 });
 console.log("Learned answers: versions, lost, late and refused replies, and leaving part way passed.");

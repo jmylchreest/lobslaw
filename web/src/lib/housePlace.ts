@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useLayoutEffect, type RefObject } from "react";
 
 /** Where the house stands, down the scenery's 900-unit drawing. */
 const HOUSE_BASE = 656 / 900;
@@ -7,7 +7,8 @@ const HOUSE_HEIGHT = 170 / 900;
 
 /** Slides the scenery so the house stands at the foot of this element. */
 export function useHousePlace(ground: RefObject<HTMLElement | null>, longTitle = false) {
-  useEffect(() => {
+  // Placed before the first paint, and let go before the page does.
+  useLayoutEffect(() => {
     const element = ground.current, main = element?.closest("main"), root = document.documentElement;
     if (!element || !main) return;
     function place() {
@@ -37,6 +38,7 @@ export function useHousePlace(ground: RefObject<HTMLElement | null>, longTitle =
     const added = new MutationObserver(() => { watch(); place(); });
     added.observe(main, { childList: true, subtree: true });
     watch();
+    place();
     window.addEventListener("resize", place);
     return () => {
       sizes.disconnect();

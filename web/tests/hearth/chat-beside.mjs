@@ -129,4 +129,16 @@ await workshop(async ({ browser, origin }) => {
     assert.equal(await chatPage.getByRole("button", { name: "Put chat back beside the page" }).count(), 0);
     await chatPage.close();
   }
+
+  // Twice the text size still leaves Send whole.
+  {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
+    await page.goto(origin + "/");
+    const panel = page.locator(".hb-chat-panel"), send = panel.getByRole("button", { name: "Send", exact: true });
+    await send.waitFor();
+    await panel.locator(".composer-tools").evaluate(el => { for (const each of el.querySelectorAll("*")) each.style.fontSize = `${parseFloat(getComputedStyle(each).fontSize) * 2}px`; });
+    const [button, box] = [await send.boundingBox(), await panel.locator(".composer-in").boundingBox()];
+    assert.ok(button.x >= box.x && button.x + button.width <= box.x + box.width, `Send ends ${button.x + button.width - box.x - box.width}px past its box`);
+    await page.close();
+  }
 });

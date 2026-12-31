@@ -341,6 +341,7 @@ export function NewJob() {
             )}
           </Stack>
           <JobSummary bot={taker} sentence={sentence} status={status} statusId={statusId}
+            sending={busy ? when === "now" || doing === "try" ? "Starting the job…" : "Saving the schedule…" : undefined}
             runs={current?.runs?.map((at, i, all) => ({ at, label: runLabel(at, zone, timing.cadence, all[i - 1]) }))}
             note={`${who || "Your hob"} asks before opening a source for the first time or taking an action that needs approval.`}>
             {current?.error && <Toolbar><Button onClick={() => {

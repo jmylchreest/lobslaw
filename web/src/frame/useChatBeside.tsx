@@ -142,6 +142,8 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
         navigate(chatPath(hob.id), { state: { ...from, panelScroll: window.scrollY } });
       }}>
       <HobChat bot={hob} panel />
-    </ChatPanel> : undefined,
+    </ChatPanel>
+      // Holds the space until the hobs are known, so the page stays put.
+      : chat && !hob && fits && open && desk.read.hobs === undefined ? <div className="hb-chat-panel" aria-hidden="true" /> : undefined,
   };
 }

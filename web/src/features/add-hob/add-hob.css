@@ -5,7 +5,7 @@
 .hb .hb-add-hob-card { display: flex; flex-direction: column; min-width: 0; padding: 0; overflow: hidden; border: 3px solid transparent; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); color: var(--hb-ink); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .hb .hb-add-hob-card:hover { border-color: var(--hb-control); }
 .hb .hb-add-hob-card[aria-pressed="true"] { border-color: #ffd873; }
-.hb .hb-add-hob-card:focus-visible { outline: 3px solid var(--hb-focus); outline-offset: 2px; }
+.hb .hb-add-hob-card:focus-visible { box-shadow: 0 0 0 6px var(--hb-card), var(--hb-shadow-card); }
 .hb-add-hob-band { display: flex; flex: none; justify-content: center; align-items: flex-end; height: 125px; }
 .hb-add-hob-band[data-tint="green"] { background: #dbe8cf; }
 .hb-add-hob-band[data-tint="peach"] { background: #fbdccb; }

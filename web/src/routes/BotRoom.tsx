@@ -379,7 +379,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
         {portrait?.(bot.id, 24, ask ? "waiting" : busy || (work ?? []).some(item => item.status === "claimed") ? "working" : undefined) ?? <Mascot id={bot.id} size={30} dim={!bot.enabled} working={busy || (work ?? []).some((item) => item.status === "claimed")} />}
         <div className="grow">
           <div className="room-nm">
-            {presentation ? <h1>{name}</h1> : name}
+            {presentation ? <h1 tabIndex={-1}>{name}</h1> : name}
             {bot.is_coordinator && !presentation && <span className="tag brand">coordinator</span>}
             {!bot.enabled && <span className="tag warn">disabled</span>}
           </div>

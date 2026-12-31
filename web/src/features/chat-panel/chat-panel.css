@@ -31,6 +31,8 @@
 .hb-chat-panel .hb-room .composer { padding: 8px 14px 14px; }
 .hb-chat-panel .hb-room .composer-in.docked .ta { padding: 12px 16px 4px; }
 .hb-chat-panel .hb-room .composer-tools .composer-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Large text takes a second row. */
+.hb-chat-panel .composer-tools { flex-wrap: wrap; }
 .hb-chat-panel .composer-tools .composer-send, .hb-chat-panel .composer-tools .composer-stop { margin-left: auto; }
 .hb-chat-panel .queue-line, .hb-chat-panel .chat-reconnecting { padding-inline: 18px; }
 

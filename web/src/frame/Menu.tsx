@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { Icon } from "../hearth/Icon";
 import { MoreTab } from "../hearth/MoreSheet";
@@ -12,9 +12,17 @@ export function Menu({ pages, page, phone, onSearch }: { pages: readonly Page[];
   // Counted as Files counts them.
   const unreadFiles = state ? fileGroups(state, team?.id, { show: "all", search: "", format: "", bot: "", sort: "newest" }).unread : 0;
   const navIds = useId();
+  const bar = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const element = bar.current, { style } = document.documentElement;
+    if (!phone || !element) return;
+    const sizes = new ResizeObserver(() => style.setProperty("--hb-phone-bar", `${element.offsetHeight}px`));
+    sizes.observe(element);
+    return () => { sizes.disconnect(); style.removeProperty("--hb-phone-bar"); };
+  }, [phone]);
   const sections = phone ? phoneTabs(pages) : headerTabs(pages);
   return (
-    <nav className={phone ? "hb-tabbar" : "hb-tabs"} aria-label="Sections">
+    <nav ref={bar} className={phone ? "hb-tabbar" : "hb-tabs"} aria-label="Sections">
       {sections.map(({ path: to, menu: { icon, label } }, index) => {
         // Screen readers hear the counts after the name.
         const needs = to === "/" ? summary.needsYou : 0;
