@@ -66,4 +66,4 @@ Anything new to look at goes in its own folder under `ui/` or `features/`, with 
 - a page uses another page's parts
 - a folder imports from one above it
 
-The browser checks are one file per page or journey in `web/tests/hearth`. Run them with `npm --prefix web run test:browser`, or name the ones you want: `npm --prefix web run test:hearth -- jobs files`.
+The browser checks are one file per page or journey in `web/tests/hearth`. Run them all with `npm --prefix web run test:hearth`, or name the ones you want: `npm --prefix web run test:hearth -- jobs files`.
