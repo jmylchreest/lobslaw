@@ -28,7 +28,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 function render() {
   const onIn = vi.fn();
-  const html = renderToStaticMarkup(<SignIn onIn={onIn} onClearError={() => {}} error={null} />);
+  const html = renderToStaticMarkup(<SignIn onIn={onIn} />);
   return { html, onIn, action: state.action! };
 }
 

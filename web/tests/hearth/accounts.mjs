@@ -25,6 +25,12 @@ await workshop(async ({ browser, origin }) => {
     await code(page).fill("1234567890123456");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
   };
+  /** Makes the next page slow, so the old one has time to act. */
+  const slowly = async context => {
+    const left = gate(), next = gate();
+    await context.route(`${origin}/`, async route => { left.release(); await next.held; await route.continue(); });
+    return { left, next };
+  };
   const back = page => page.evaluate(() => window.dispatchEvent(new Event("focus")));
   /** A mark that only a new page load removes. */
   const mark = page => page.evaluate(() => { window.sameLoad = true; });
@@ -40,7 +46,12 @@ await workshop(async ({ browser, origin }) => {
     world.who = "user:ben";
     // Ben has already turned alerts on here.
     await page.evaluate(() => localStorage.setItem("lobslaw:push-owner", "user:ben"));
+    const { left, next } = await slowly(context);
     await back(page);
+    await left.held;
+    // Long enough for the old page to undo them.
+    await new Promise(resolve => setTimeout(resolve, 500));
+    next.release();
     await reloaded(page);
     await page.waitForURL(`${origin}/`);
     await inside(page);
@@ -60,6 +71,38 @@ await workshop(async ({ browser, origin }) => {
     await inside(page);
     assert.equal(page.url(), `${origin}/jobs`);
     assert.equal(await page.evaluate(() => window.sameLoad), true);
+    await context.close();
+  });
+
+  await step("a refused read shows sign-in, and an old answer never undoes it", async () => {
+    const { context, world, page } = await shared();
+    await page.goto(`${origin}/jobs`);
+    await inside(page);
+    await page.evaluate(() => localStorage.setItem("lobslaw:push-owner", "user:ann"));
+    world.who = "";
+    world.next = "user:ann";
+    await context.route("**/v1/hearth", route => world.who ? route.continue() : route.fulfill({ status: 401, json: { error: "unauthorized" } }));
+    await code(page).waitFor({ timeout: 15_000 });
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("lobslaw:push-owner"))).toBe(null);
+    // Trouble asking who is signed in is not theirs to read here.
+    world.down = true;
+    await Promise.all([page.waitForResponse("**/v1/session"), back(page)]);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    world.down = false;
+    const { held, release } = gate();
+    await context.route("**/v1/session", async route => {
+      if (route.request().method() === "POST") return route.fallback();
+      await held;
+      await route.fulfill({ status: 401, json: { error: "unauthorized" } });
+    });
+    const asked = page.waitForRequest("**/v1/session");
+    await back(page);
+    await asked;
+    await signIn(page);
+    await inside(page);
+    await Promise.all([page.waitForResponse("**/v1/session"), release()]);
+    await expect(code(page)).toHaveCount(0);
+    await inside(page);
     await context.close();
   });
 
@@ -108,12 +151,6 @@ await workshop(async ({ browser, origin }) => {
 
   await step("work still being sent stops with its account", async () => {
     const { context, world, page } = await shared(), sent = [], saves = gate(), chats = gate();
-    // The new page is slow, so the old one has time to act.
-    const next = gate(), left = gate();
-    await context.route(`${origin}/`, async route => {
-      if (world.who === "user:ben") { left.release(); await next.held; }
-      await route.continue();
-    });
     await context.route("**/v1/hearth/preferences", async route => {
       sent.push([world.who, "preference"]);
       await saves.held;
@@ -136,6 +173,7 @@ await workshop(async ({ browser, origin }) => {
     await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect.poll(() => sent.length).toBe(2);
     world.who = "user:ben";
+    const { left, next } = await slowly(context);
     await back(page);
     await left.held;
     saves.release();
