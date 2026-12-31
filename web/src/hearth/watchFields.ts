@@ -1,3 +1,5 @@
+import type { Saving } from "./sent";
+
 export interface WatchFields {
   name: string; bot: string; url: string; header: string; protocol: string; readAction: string; fixAction: string;
   investigation: string; identifier: string; field: string; match: string; key: string; fixUrl: string; fixBody: string;
@@ -11,10 +13,9 @@ export const blankWatch: WatchFields = {
 };
 
 /** What outlives the Watch page. */
-export interface WatchMemory {
+export interface WatchMemory extends Saving {
   draft: WatchFields;
-  /** The request ID of a watch not yet known to have saved, and the draft it first carried. */
-  save?: string;
+  /** The draft a save not yet settled first carried. */
   sent?: WatchFields;
   /** Set when a key was typed, then left behind. */
   secret?: boolean;
