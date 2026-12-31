@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { use } from "react";
-import { HobPortrait, PortraitSlots } from "../../hearth/HobPortrait";
-import { fileTime, type FileItem } from "../../hearth/presentation";
+import { HobPortrait, PortraitSlots } from "../hob-portrait";
+import { fileTime, type FileItem } from "../../lib/presentation";
 import "./file-card.css";
 
 // In the order of the drawn hobs: Bracken, Fern, Pip.

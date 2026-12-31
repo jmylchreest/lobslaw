@@ -237,7 +237,7 @@ func TestChatRefusesLocalOnlyReportVersion(t *testing.T) {
 }
 
 func TestJobReplyRequestMatchesTheContractFixture(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "hearth", "contracts.fixture.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "contracts.fixture.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

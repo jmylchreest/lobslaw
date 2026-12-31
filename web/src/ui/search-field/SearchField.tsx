@@ -1,4 +1,4 @@
-import { Icon } from "../../hearth/Icon";
+import { Icon } from "../icon";
 import "./search-field.css";
 
 export function SearchField({ label, placeholder, value, onChange }: {

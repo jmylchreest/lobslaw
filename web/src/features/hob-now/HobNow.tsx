@@ -1,9 +1,9 @@
 import { useId } from "react";
 import { Link } from "react-router-dom";
-import { WorkProgress } from "../../hearth/HobProgress";
-import { threadPath } from "../../hearth/jobThreads";
-import { age, listTime, nextRunParts, requestCopy } from "../../hearth/presentation";
-import { RequestActions } from "../../hearth/requestActions";
+import { WorkProgress } from "../hob-progress";
+import { threadPath } from "../../lib/jobThreads";
+import { age, listTime, nextRunParts, requestCopy } from "../../lib/presentation";
+import { RequestActions } from "../request-actions";
 import { oneLine } from "../../lib/hiddenText";
 import type { HobNowView } from "../../lib/hobNow";
 import "./hob-now.css";

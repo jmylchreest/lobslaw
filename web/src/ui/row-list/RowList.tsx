@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { Icon } from "../../hearth/Icon";
+import { Icon } from "../icon";
 import "./row-list.css";
 
 export function RowList({ children }: { children: ReactNode }) {

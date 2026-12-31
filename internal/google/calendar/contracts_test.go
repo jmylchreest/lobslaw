@@ -13,7 +13,7 @@ import (
 
 // Each dailyAgenda example in the shared fixture is rebuilt here and must match exactly.
 func TestDailyAgendaContractFixture(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "web", "src", "hearth", "contracts.fixture.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "web", "src", "lib", "contracts.fixture.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

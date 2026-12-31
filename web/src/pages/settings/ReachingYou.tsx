@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { PushControls } from "../../components/PushControls";
 import { useAsyncAction } from "../../components/ui";
 import { useDesk } from "../../frame/DeskProvider";
-import { timeZoneOrBrowser } from "../../hearth/timezone";
+import { timeZoneOrBrowser } from "../../lib/timezone";
 import { chime } from "../../lib/chime";
 import { Button } from "../../ui/button";
 import { Field } from "../../ui/field";

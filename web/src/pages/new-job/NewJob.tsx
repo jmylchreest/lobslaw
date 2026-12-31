@@ -4,18 +4,18 @@ import { ApiError } from "../../api";
 import { JobSummary } from "../../features/job-summary";
 import { StartKind } from "../../features/start-kind";
 import { useDesk } from "../../frame/DeskProvider";
-import { HobPortrait } from "../../hearth/HobPortrait";
-import { jobTaker } from "../../hearth/jobTaker";
-import { threadPath } from "../../hearth/jobThreads";
-import { hearthApi, previewSchedule, type Job, type ScheduleRequest, type Snapshot } from "../../hearth/model";
-import { arrival, asRepeat, attemptKey, emptyDraft, jobRequest, openingDraft, type FormDraft } from "../../hearth/newJobDraft";
-import { botName } from "../../hearth/presentation";
+import { HobPortrait } from "../../features/hob-portrait";
+import { jobTaker } from "../../lib/jobTaker";
+import { threadPath } from "../../lib/jobThreads";
+import { hearthApi, previewSchedule, type Job, type ScheduleRequest, type Snapshot } from "../../lib/model";
+import { arrival, asRepeat, attemptKey, emptyDraft, jobRequest, openingDraft, type FormDraft } from "../../lib/newJobDraft";
+import { botName } from "../../lib/presentation";
 import {
   cadenceOptions, deliveryFormats, nowSentence, ONCE_MAX_DAYS, runLabel, scheduleSentence, scheduleSuggestions,
   weekdays, zoneDate, zoneOptions,
-} from "../../hearth/schedule";
-import { saveOnce, startedAs } from "../../hearth/sent";
-import { browserTimeZone, isTimeZone } from "../../hearth/timezone";
+} from "../../lib/schedule";
+import { saveOnce, startedAs } from "../../lib/sent";
+import { browserTimeZone, isTimeZone } from "../../lib/timezone";
 import { moveFocus } from "../../lib/focus";
 import { inTime } from "../../lib/inTime";
 import { useOpenPage } from "../../lib/openPage";

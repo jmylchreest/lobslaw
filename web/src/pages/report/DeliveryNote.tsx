@@ -3,7 +3,7 @@ import { useParams } from "react-router-dom";
 import { ReportDocument, WorkRecord } from "../../features/report-document";
 import { Beside } from "../../frame/beside";
 import { useDesk } from "../../frame/DeskProvider";
-import { botName, deliveryKind } from "../../hearth/presentation";
+import { botName, deliveryKind } from "../../lib/presentation";
 import { ReaderPage } from "../../templates/reader-page";
 import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";

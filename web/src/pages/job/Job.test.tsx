@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Hearth } from "../../hearth/Hearth";
-import type { Snapshot } from "../../hearth/model";
+import { Hearth } from "../../frame/Hearth";
+import type { Snapshot } from "../../lib/model";
 import { pages } from "../../pages";
 
 const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[] }));

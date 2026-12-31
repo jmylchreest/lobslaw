@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { hobRole } from "../../hearth/presentation";
+import { hobRole } from "../../lib/presentation";
 import type { HobNowView } from "../../lib/hobNow";
 import { toolsSummary } from "../../lib/hobTools";
 import { ButtonLink } from "../../ui/button-link";

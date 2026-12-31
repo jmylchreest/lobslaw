@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
-import { emptyDraft, type FormDraft } from "../../hearth/newJobDraft";
+import { emptyDraft, type FormDraft } from "../../lib/newJobDraft";
 import { NewJob } from "./NewJob";
 
 const desk = vi.hoisted(() => ({ memory: undefined as unknown, sending: false }));

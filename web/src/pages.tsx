@@ -1,8 +1,8 @@
 import { Navigate, useLocation, useParams } from "react-router-dom";
 import { useDesk } from "./frame/DeskProvider";
 import type { Page } from "./frame/page";
-import { Conversation, NotFound } from "./hearth/Hearth";
-import { chatPath } from "./hearth/presentation";
+import { Conversation, NotFound } from "./frame/Hearth";
+import { chatPath } from "./lib/presentation";
 import { inboxAddress, isOldChatLink, jobsAddress } from "./lib/oldAddresses";
 import { AddHobPage } from "./pages/add-hob/AddHobPage";
 import { Learned } from "./pages/learned/Learned";

@@ -1,6 +1,6 @@
 import type { TaskApproval } from "../api";
-import type { Job } from "../hearth/model";
-import { isSampleRequest, type InboxSummary } from "../hearth/presentation";
+import type { Job } from "./model";
+import { isSampleRequest, type InboxSummary } from "./presentation";
 
 /** One thing waiting on the reader, as a Home card shows it. */
 export interface HomeRequest { key: string; bot: string; job?: Job; approval?: TaskApproval; question?: string }

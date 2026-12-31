@@ -1,6 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
-import { HobPortrait } from "../../hearth/HobPortrait";
+import { HobPortrait } from "../hob-portrait";
 import { Button } from "../../ui/button";
 import { focusComposer } from "./focus";
 import "./chat-panel.css";

@@ -2,8 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { matchPage } from "../../frame/page";
-import { Hearth } from "../../hearth/Hearth";
-import type { Snapshot } from "../../hearth/model";
+import { Hearth } from "../../frame/Hearth";
+import type { Snapshot } from "../../lib/model";
 import type { Reads } from "../../lib/standing";
 import { pages } from "../../pages";
 
@@ -17,7 +17,7 @@ vi.mock("react", async original => ({
   },
 }));
 vi.mock("../../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: harness.sessions, draft: () => {} }), useChatAsks: () => ({}), useChatReports: () => ({ reports: {}, attach: () => {} }) }));
-vi.mock("../../hearth/WorkspaceHeader", async original => ({ ...await original<typeof import("../../hearth/WorkspaceHeader")>(), usePhoneLayout: () => harness.phone }));
+vi.mock("../../frame/WorkspaceHeader", async original => ({ ...await original<typeof import("../../frame/WorkspaceHeader")>(), usePhoneLayout: () => harness.phone }));
 
 beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
 afterEach(() => { harness.phone = false; harness.sessions = {}; vi.unstubAllGlobals(); });

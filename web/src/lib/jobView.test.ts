@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { jobThreads } from "../hearth/jobThreads";
-import type { Delivery, Job } from "../hearth/model";
+import { jobThreads } from "./jobThreads";
+import type { Delivery, Job } from "./model";
 import { jobIntro, jobSource, recordRows, threadEntries } from "./jobView";
 
 const job = (fields: Partial<Job> = {}): Job => ({ id: "scan", number: 2, title: "Scan", outcome: "Compare them [sample approval]", bot: "fern", team: "hollow", context: "", formats: [], created: "2026-12-30T09:00:00Z", state: "working", ...fields });

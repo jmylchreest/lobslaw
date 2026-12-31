@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Icon, type IconName } from "../../hearth/Icon";
+import { Icon, type IconName } from "../icon";
 import { Button } from "../button";
 import "./menu.css";
 

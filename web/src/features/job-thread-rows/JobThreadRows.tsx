@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { ALL_JOBS_PATH, threadLabel, threadPath, type JobThread } from "../../hearth/jobThreads";
+import { ALL_JOBS_PATH, threadLabel, threadPath, type JobThread } from "../../lib/jobThreads";
 import "./job-thread-rows.css";
 
 /** One job in a list of threads: its number coloured by state, its title, and the state and request count in words. */

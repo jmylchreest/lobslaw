@@ -2,10 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { menuPages, morePages, type Page } from "./frame/page";
-import { commandGroups, commandKey } from "./hearth/commandItems";
-import { Hearth } from "./hearth/Hearth";
-import { MoreSheet } from "./hearth/MoreSheet";
-import type { Snapshot } from "./hearth/model";
+import { commandGroups, commandKey } from "./frame/commandItems";
+import { Hearth } from "./frame/Hearth";
+import { MoreSheet } from "./frame/MoreSheet";
+import type { Snapshot } from "./lib/model";
 import { pages } from "./pages";
 import { PanelPage } from "./templates/panel-page";
 
@@ -19,7 +19,7 @@ vi.mock("react", async original => ({
   },
 }));
 vi.mock("./components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {} }), useChatAsks: () => ({}), useChatReports: () => ({ reports: {}, attach: () => {} }) }));
-vi.mock("./hearth/WorkspaceHeader", async original => ({ ...await original<typeof import("./hearth/WorkspaceHeader")>(), usePhoneLayout: () => harness.phone }));
+vi.mock("./frame/WorkspaceHeader", async original => ({ ...await original<typeof import("./frame/WorkspaceHeader")>(), usePhoneLayout: () => harness.phone }));
 
 const sample: Page = { path: "/sample-page", title: "Sample page", menu: { icon: "files", label: "Sample page", tab: 7 }, element: <h1>Sample page body</h1> };
 const withSample = [...pages, sample];

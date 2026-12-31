@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { hearthApi, type Snapshot } from "../hearth/model";
-import { prefQueue, type PrefGroup, type PrefPatch } from "../hearth/prefQueue";
+import { hearthApi, type Snapshot } from "../lib/model";
+import { prefQueue, type PrefGroup, type PrefPatch } from "../lib/prefQueue";
 import { inTime } from "../lib/inTime";
 import type { Status } from "../ui/setting-row";
 

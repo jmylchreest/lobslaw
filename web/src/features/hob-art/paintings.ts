@@ -2,7 +2,7 @@ import askClay from "../../../design/hob/art/ask-clay.webp";
 import askIndigo from "../../../design/hob/art/ask-indigo.webp";
 import keyClay from "../../../design/hob/art/key-clay.webp";
 import key from "../../../design/hob/art/key.webp";
-import type { hobStarters } from "../../hearth/hobStarters";
+import type { hobStarters } from "../../lib/hobStarters";
 // Imported, so a build without them fails.
 import fernWorking from "/hob/fern-working.webp";
 import pipWorking from "/hob/pip-working.webp";

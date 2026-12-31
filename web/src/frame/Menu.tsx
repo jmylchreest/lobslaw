@@ -1,8 +1,8 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import { Link } from "react-router-dom";
-import { Icon } from "../hearth/Icon";
-import { MoreTab } from "../hearth/MoreSheet";
-import { fileGroups } from "../hearth/presentation";
+import { Icon } from "../ui/icon";
+import { MoreTab } from "./MoreSheet";
+import { fileGroups } from "../lib/presentation";
 import { useFrameDesk } from "./DeskProvider";
 import { currentMark, headerTabs, litPath, morePages, phoneTabs, type Page } from "./page";
 

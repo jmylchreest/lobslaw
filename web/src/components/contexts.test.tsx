@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { BotDirectory, useBotName } from "./BotDirectory";
 import { ChatSessionsProvider, useChatSessions } from "./ChatSessions";
 import { UploadsProvider, useUploads } from "./Uploads";
-import { HobPortrait, PortraitSlots } from "../hearth/HobPortrait";
+import { HobPortrait, PortraitSlots } from "../features/hob-portrait";
 
 function Name({ id }: { id: string }) {
   return <span>{useBotName(id)}</span>;

@@ -17,7 +17,7 @@ import (
 )
 
 // contractsFixture is shared with the web contract tests, so Go and TypeScript check the same sample.
-var contractsFixture = filepath.Join("..", "..", "web", "src", "hearth", "contracts.fixture.json")
+var contractsFixture = filepath.Join("..", "..", "web", "src", "lib", "contracts.fixture.json")
 
 // fixtureReport is the latest version of the report the search section finds.
 const fixtureReport = "## Summary\n\nWe compared the published plans of five vendors over the quarter.\n\nThree vendors raised pricing for the team tier in November, one cut it, and one moved seats into a new bundle. Each figure below links to its source page, captured on 8 December.\n\n## Findings\n\n1. Team tiers rose by 12% on average."

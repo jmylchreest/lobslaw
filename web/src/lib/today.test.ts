@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { InboxItem, TaskApproval } from "../api";
-import type { DailyAgenda, Delivery, Job, Routine, Snapshot } from "../hearth/model";
+import type { DailyAgenda, Delivery, Job, Routine, Snapshot } from "./model";
 import { comingUp, hourIn, laterRows, newForYou, underway } from "./today";
 
 const now = Date.parse("2026-12-09T12:00:00Z");

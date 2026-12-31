@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it } from "vitest";
 import type { Bot } from "../../api";
-import type { ActivityRow } from "../../hearth/presentation";
+import type { ActivityRow } from "../../lib/presentation";
 import { ActivityCard } from "./ActivityCard";
 
 const bots = [{ id: "fern", display_name: "Fern" }] as Bot[];

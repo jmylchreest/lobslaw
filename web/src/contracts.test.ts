@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fromBinary, fromJsonString, fromJson, toBinary, toJson } from "@bufbuild/protobuf";
 import { ConsoleBotPatchSchema, ConsoleBotSchema, TaskApprovalRecordSchema } from "./gen/lobslaw/v1/lobslaw_pb";
-import fixtureJSON from "./hearth/contracts.fixture.json?raw";
+import fixtureJSON from "./lib/contracts.fixture.json?raw";
 import * as api from "./api";
-import { previewSchedule, searchWorkspace, type AgendaReason, type Cadence, type DailyAgenda, type DailyEvent, type Delivery, type Job, type JobReply, type Progress, type Routine, type SchedulePreview, type ScheduleRequest, type SearchKind, type SearchResponse, type SearchResult, type Snapshot } from "./hearth/model";
+import { previewSchedule, searchWorkspace, type AgendaReason, type Cadence, type DailyAgenda, type DailyEvent, type Delivery, type Job, type JobReply, type Progress, type Routine, type SchedulePreview, type ScheduleRequest, type SearchKind, type SearchResponse, type SearchResult, type Snapshot } from "./lib/model";
 
 describe("generated console contracts", () => {
  it("preserves omitted, false, empty-string and empty-list patches", () => {

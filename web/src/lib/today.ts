@@ -1,8 +1,8 @@
 import type { InboxItem, TaskApproval } from "../api";
-import type { DailyAgenda, Delivery, Job, Snapshot } from "../hearth/model";
-import { jobProgress, jobStepTitle, liveJobsForRoom } from "../hearth/liveJobs";
-import { awaitsReader, chatPath, isActiveJob } from "../hearth/presentation";
-import { progressForWork, progressView, serverNow } from "../hearth/progress";
+import type { DailyAgenda, Delivery, Job, Snapshot } from "./model";
+import { jobProgress, jobStepTitle, liveJobsForRoom } from "./liveJobs";
+import { awaitsReader, chatPath, isActiveJob } from "./presentation";
+import { progressForWork, progressView, serverNow } from "./progress";
 import { runWhen } from "./when";
 
 /** Operators connect Google Calendar on the node; Home links to their guide. */

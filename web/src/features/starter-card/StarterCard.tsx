@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { HobPortrait } from "../../hearth/HobPortrait";
+import { HobPortrait } from "../hob-portrait";
 import "./starter-card.css";
 
 const TINTS = ["green", "peach", "blue"];

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { ApiError, type Bot, type BotDeleteImpact } from "../api";
-import { OTHER_VERSION } from "../hearth/prefQueue";
+import { OTHER_VERSION } from "./prefQueue";
 
 type Roster = (update: (bots: Bot[]) => Bot[]) => void;
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;

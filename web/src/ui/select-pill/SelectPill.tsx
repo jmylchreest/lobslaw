@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import { Icon, type IconName } from "../../hearth/Icon";
+import { Icon, type IconName } from "../icon";
 import "./select-pill.css";
 
 export function SelectPill<T extends string>({ label, options, value, onChange, icon, ref, describedBy }: {

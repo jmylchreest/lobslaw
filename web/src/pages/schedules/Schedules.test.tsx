@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { RoutineHistory, Snapshot } from "../../hearth/model";
+import type { RoutineHistory, Snapshot } from "../../lib/model";
 import { Schedules } from "./Schedules";
 
 const fixture = vi.hoisted(() => ({ histories: [] as RoutineHistory[], history: "loading", state: {} as object, phone: false, sending: undefined as Map<string, string> | undefined }));
@@ -9,7 +9,7 @@ vi.mock("react", async original => {
   const react = await original<typeof import("react")>();
   return { ...react, useState: (initial: unknown) => [Array.isArray(initial) ? fixture.histories : initial === "loading" ? fixture.history : initial instanceof Map ? fixture.sending ?? initial : initial, vi.fn()] };
 });
-vi.mock("../../hearth/WorkspaceHeader", () => ({ usePhoneLayout: () => fixture.phone }));
+vi.mock("../../frame/WorkspaceHeader", () => ({ usePhoneLayout: () => fixture.phone }));
 vi.mock("../../frame/DeskProvider", () => ({
   useDesk: () => ({ state: fixture.state, bots: [], team: { id: "ours" }, mutate: vi.fn(), setMessage: vi.fn() }),
 }));

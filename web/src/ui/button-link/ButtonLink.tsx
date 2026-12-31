@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Icon, type IconName } from "../../hearth/Icon";
+import { Icon, type IconName } from "../icon";
 
 type Props = { children: ReactNode; icon?: IconName; iconOnly?: boolean; label?: string; tone?: string; onClick?: () => void } &
   ({ to: string; href?: never; download?: never } | { href: string; download: string; to?: never });

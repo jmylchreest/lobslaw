@@ -1,4 +1,4 @@
-import { date, type Snapshot } from "../hearth/model";
+import { date, type Snapshot } from "../lib/model";
 
 export function pulseStatus(state?: Snapshot) {
   const at = Date.parse(state?.last || "");

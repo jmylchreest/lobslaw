@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Icon } from "../../hearth/Icon";
+import { Icon } from "../icon";
 import "./ask-box.css";
 
 /** A one line message box that hands its words on. */

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Scenery, useScenerySettings } from "../features/scenery";
-import { useHearthTheme } from "../hearth/hearthTheme";
+import { useHearthTheme } from "../lib/hearthTheme";
 
 /** The scenery and theme behind every screen. */
 export function Stage({ className = "", children }: { className?: string; children: ReactNode }) {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useDesk } from "../../frame/DeskProvider";
-import type { Delivery } from "../../hearth/model";
-import { deliveryUpdate } from "../../hearth/presentation";
+import type { Delivery } from "../../lib/model";
+import { deliveryUpdate } from "../../lib/presentation";
 import type { MenuItem } from "../../ui/menu";
 
 const RETRY = 10_000, TRIES = 5;

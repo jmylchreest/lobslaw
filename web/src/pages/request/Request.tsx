@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { RequestReview, SampleReview } from "../../features/request-review";
 import { Beside } from "../../frame/beside";
 import { useDesk } from "../../frame/DeskProvider";
-import { botName, isSampleRequest } from "../../hearth/presentation";
+import { botName, isSampleRequest } from "../../lib/presentation";
 import { useDecision } from "../../lib/decisions";
 import { useHeadingFromChat } from "../../lib/fromChat";
 import { taskState, undecided } from "../../lib/taskDecision";

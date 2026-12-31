@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { hobStarters } from "./hearth/hobStarters";
+import { hobStarters } from "./lib/hobStarters";
 import { toolDisplayName } from "./toolNames";
 
 it.each([

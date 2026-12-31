@@ -1,9 +1,9 @@
 import type { Bot, TaskApproval } from "../api";
-import { boardAge, boardColumn, boardColumns, boardHasHob, inBoardTime, type BoardCard, type BoardTime } from "../hearth/boardCards";
-import { threadPath, type JobThread } from "../hearth/jobThreads";
-import type { Job, RoutineHistory, Snapshot } from "../hearth/model";
-import { botName, requestCopy } from "../hearth/presentation";
-import { cadenceShort } from "../hearth/schedule";
+import { boardAge, boardColumn, boardColumns, boardHasHob, inBoardTime, type BoardCard, type BoardTime } from "./boardCards";
+import { threadPath, type JobThread } from "./jobThreads";
+import type { Job, RoutineHistory, Snapshot } from "./model";
+import { botName, requestCopy } from "./presentation";
+import { cadenceShort } from "./schedule";
 import type { HomeRequest } from "./homeRequests";
 import { comingUp } from "./today";
 import { endedWhen, runWhen } from "./when";

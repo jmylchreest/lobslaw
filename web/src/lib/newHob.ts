@@ -1,5 +1,5 @@
 import { api, ApiError, type Bot } from "../api";
-import { replyLost } from "../hearth/sent";
+import { replyLost } from "./sent";
 import { inTime } from "./inTime";
 
 export interface NewHob { group_id?: string; id: string; display_name: string; description: string; instructions: string; tools?: string[] }
