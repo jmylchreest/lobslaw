@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, type Bot } from "../api";
 import { addHob, hobId, keepSend, type NewHob } from "./newHob";
 
@@ -107,6 +107,29 @@ it("remembers every text sent under one ID", async () => {
   expect(keepSend(sent, { ...kept, hob })).toHaveLength(2);
   vi.spyOn(api, "getBot").mockResolvedValue(bot);
   expect(await addHob({ ...newer, description: "Another" }, sent)).toEqual({ kind: "made", bot, hob });
+});
+
+describe("a hob whose tools changed between sends", () => {
+  const wide = { ...hob, tools: ["read_file", "write_file"] }, narrow = { ...hob, tools: ["read_file"] };
+  const landed = { ...bot, tools: ["write_file", "read_file"] } as Bot;
+  const missing = { choice: "own", state: "missing" as const };
+
+  it("says which send landed after the look", async () => {
+    vi.spyOn(api, "createBot").mockRejectedValue(new ApiError(503, "timed out"));
+    vi.spyOn(api, "getBot").mockRejectedValueOnce(absent).mockResolvedValue(landed);
+    expect(await addHob(narrow, [{ hob: wide, state: "missing" }])).toEqual({ kind: "made", bot: landed, hob: wide });
+  });
+
+  it("remembers both, and each only once", () => {
+    const both = keepSend(keepSend([], { ...missing, hob: wide }), { ...missing, hob: narrow });
+    expect(both.map(send => send.hob)).toEqual([wide, narrow]);
+    expect(keepSend(both, { ...missing, hob: { ...wide, tools: landed.tools } })).toHaveLength(2);
+  });
+
+  it("claims neither when the tools match no send", async () => {
+    vi.spyOn(api, "getBot").mockResolvedValue({ ...landed, tools: [] });
+    expect(await addHob(narrow, [{ hob: wide, state: "missing" }])).toMatchObject({ kind: "refused", settled: "sorrel", message: expect.stringContaining("not as you sent it") });
+  });
 });
 
 it("does not take a hob with another description for the one sent", async () => {

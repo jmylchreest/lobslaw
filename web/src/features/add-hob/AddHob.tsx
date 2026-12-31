@@ -9,7 +9,7 @@ import { moveFocus } from "../../lib/focus";
 import type { Kept } from "../../lib/kept";
 import { inTime, whyNot } from "../../lib/inTime";
 import { everyTool } from "../../lib/hobTools";
-import { addHob, asSent, hobId, keepSend, sameText, type AddState, type HobDraft, type NewHob } from "../../lib/newHob";
+import { addHob, asSent, hobId, keepSend, sameText, sameTools, type AddState, type HobDraft, type NewHob } from "../../lib/newHob";
 import { toolDisplayName } from "../../toolNames";
 import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";
@@ -60,7 +60,8 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
 
   const starter = hobStarters.find(s => s.name === choice);
   const draft = drafts[choice] ?? draftOf(starter);
-  const available = starter?.tools.filter(name => tools.data?.some(tool => tool.name === name)) ?? [];
+  const here = (starter?: Starter) => starter?.tools.filter(name => tools.data?.some(tool => tool.name === name)) ?? [];
+  const available = here(starter);
   const missing = starter?.tools.filter(name => !available.includes(name)) ?? [];
   const full = (team?.bots ?? 0) >= workshopCapacity;
   const again = sent.some(send => send.hob.id === draft.id);
@@ -144,11 +145,15 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
     const now = kept.get().drafts[from];
     // Text written since that send is never thrown away.
     const newer = now && !sameText(asSent(now), added.hob) ? asSent(now) : undefined;
-    const late = (other: HobDraft) => ({ id, name: who, message: other.id === id
-      ? `${who} was added with the text you sent earlier. Your newer text is still here, to copy to its page.`
-      : `${who} arrived after all. ${other.display_name || "Your new one"} has not been added.` });
+    // The tools here may have changed since that send.
+    const card = hobStarters.find(s => s.name === from);
+    const older = !!earlier && !!card && !!tools.data && !sameTools(added.bot.tools, here(card));
+    const late = (other?: HobDraft) => ({ id, name: who, message: (!other ? `${who} was added as you sent it earlier.`
+      : other.id === id ? `${who} was added with the text you sent earlier. Your newer text is still here, to copy to its page.`
+      : `${who} arrived after all. ${other.display_name || "Your new one"} has not been added.`)
+      + (older ? ` ${who} has the tools from that send, not the ones its card lists now: ${added.bot.tools.map(toolDisplayName).join(", ")}.` : "") });
     // An older send landed, not the one just asked for.
-    const instead = from !== choice && !unsure ? late(hob) : undefined;
+    const instead = from !== choice && !unsure ? late(hob) : older && !(newer && from === choice) ? late() : undefined;
     kept.set(state => ({
       ...state, sending: undefined, sent: forget(state, id), drafts: newer ? state.drafts : without(state.drafts, from),
       arrivals: { ...without(state.arrivals, from), ...(newer && { [from]: late(newer) }), ...(instead && { [choice]: instead }) },
