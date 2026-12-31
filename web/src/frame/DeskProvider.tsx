@@ -57,6 +57,8 @@ export interface Desk {
   reload: () => Promise<void>;
   reloadTeam: () => Promise<void>;
   setRoster: (update: (bots: Bot[]) => Bot[]) => void;
+  /** Shows a note the server has saved. */
+  showNote: (bot: string, note: string) => void;
   mutate: <T = unknown>(path: string, value: unknown, signal?: AbortSignal) => Promise<T>;
   setMessage: (value: string) => void;
   newJob: (job?: Partial<JobDraft>) => void;
@@ -163,10 +165,13 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     }
   }, [mark]);
 
-  const acceptPrefs = useCallback((patch: PrefPatch) => {
+  // Shows what the server took; an older read can't undo it.
+  const accept = useCallback((change: (now: Snapshot) => Partial<Snapshot>) => {
     shown.current = ++asked.current;
-    setState(now => now && { ...now, prefs: { ...now.prefs, ...patch } });
+    setState(now => now && { ...now, ...change(now) });
   }, []);
+  const acceptPrefs = useCallback((patch: PrefPatch) => accept(now => ({ prefs: { ...now.prefs, ...patch } })), [accept]);
+  const showNote = useCallback((bot: string, note: string) => accept(now => ({ notes: { ...now.notes, [bot]: note } })), [accept]);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
   const listAsked = useRef(0);
@@ -295,7 +300,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const desk = {
     state, user, team, bots, roster, jobStops, restarting, setRestarting, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
-    reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob, jobForm, watchForm,
+    reload: load, reloadTeam: loadContext, setRoster: updateRoster, showNote, mutate, setMessage, newJob, jobForm, watchForm,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
     keptAdd,
