@@ -1,4 +1,4 @@
-.hb-job-talk { display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; height: clamp(430px, calc(100dvh - 460px), 640px); overflow: hidden; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); }
+.hb-job-talk { display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; height: clamp(420px, calc(100dvh - 400px), 640px); overflow: hidden; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); }
 .hb-job-talk-head { display: flex; flex: none; align-items: center; gap: 10px; margin: 0 18px; padding: 14px 0 12px; border-bottom: 1px solid var(--hb-rule); }
 .hb-job-talk-head > .hb-portrait { flex: none; }
 .hb-job-talk-head > div { min-width: 0; }
@@ -16,6 +16,9 @@
 .hb-thread-quiet { margin: 2px 0 0; color: var(--hb-muted); }
 .hb-thread-context { margin: 0; color: var(--hb-muted); font-size: var(--hb-text-small); }
 .hb-thread-context a { color: var(--hb-moss); font-weight: 600; }
+.hb .hb-thread-quiet a { color: var(--hb-moss); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.hb .hb-thread-quiet a[href]:focus-visible { outline-color: currentColor; }
+.hb-thread-refused { display: block; color: var(--hb-danger); font-weight: 600; overflow-wrap: anywhere; }
 .hb-thread-busy { display: none; }
 @media (max-width: 660px) {
   .hb-job-talk { height: clamp(380px, 70dvh, 640px); }

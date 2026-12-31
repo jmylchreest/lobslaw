@@ -26,6 +26,11 @@ export interface Desk {
   user: string;
   team?: Group;
   bots: Bot[];
+  /** Every hob, in any workshop. */
+  roster: Bot[];
+  jobStops: Set<string>;
+  groups: Group[];
+  setGroup: (id: string) => void;
   coordinator?: Bot;
   inbox: InboxSummary;
   approvals: TaskApproval[];
@@ -96,6 +101,8 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const keptJob = useRef(emptyDraft);
   // Stops a job starting twice if its reply is lost.
   const [jobAttempts] = useState<Attempts>(() => new Map());
+  // Jobs asked to stop, which the server still shows as working.
+  const jobStops = useRef(new Set<string>()).current;
   const newJob = useCallback((job?: Partial<JobDraft>) => setJobDraft(keptJob.current = { ...(keptJob.current.text.trim() ? keptJob.current : emptyDraft), ...job }), []);
 
   function setDebug(value: boolean) {
@@ -238,13 +245,13 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
   const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
   // Work started in chat belongs to the lead.
-  const leadWork = coordinator ? liveJobsForRoom(coordinator.id, bots.map(b => b.id), [], work, approvals).jobs : [];
+  const leadWork = coordinator ? liveJobsForRoom(coordinator.id, bots.map(b => b.id), [], work, approvals, new Set(roster.map(b => b.id))).jobs : [];
   const threads = jobThreads({ jobs: state?.jobs || [], live: leadWork, lead: coordinator?.id, deliveries: state?.deliveries || [] })
     .filter(thread => thread.kind === "chat" || !team || thread.job?.team === team.id);
   const [topActions, setTopActions] = useState<HTMLDivElement | null>(null);
 
   const desk = {
-    state, user, team, bots, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
+    state, user, team, bots, roster, jobStops, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,

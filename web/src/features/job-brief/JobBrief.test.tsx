@@ -21,3 +21,14 @@ it("points to the main chat when the request is not to hand, and reports an erro
   expect(html).toContain('role="alert">No answer.</p>');
   expect(html).toContain(">Start again</button>");
 });
+
+it("keeps the request's own headings under the card's", () => {
+  const html = render({ request: "# Title\n\n## Part" });
+  expect(html).not.toContain("<h1");
+  expect(html).toContain("<h3>Title</h3>");
+  expect(html).toContain("<h4>Part</h4>");
+});
+
+it("points to the job this one was started again as", () => {
+  expect(render({ again: { to: "/jobs/next", words: "Open HOB-9" } })).toMatch(/href="\/jobs\/next"/);
+});

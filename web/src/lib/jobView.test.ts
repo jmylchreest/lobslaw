@@ -8,7 +8,7 @@ const thread = (fields: Partial<Job> = {}) => jobThreads({ jobs: [job(fields)], 
 const step = (status: string, id: string) => ({ status, item: { id, recipient: "pip", body: `Step ${id}`, subject: `Step ${id}`, created_at: "2026-12-30T09:00:00Z" } });
 const work = (...statuses: string[]) => jobThreads({ jobs: [], lead: "bracken", deliveries: [], live: [{ id: "turn", at: 1, steps: statuses.map((s, i) => step(s, String(i))) as never }] })[0];
 const rows = (t: ReturnType<typeof thread>, deliveries: Delivery[] = [], progress: never[] = [], demo = false) =>
-  recordRows(t, threadEntries(t, { deliveries, progress, approvals: [], demo }, []), { demo, hob: id => id });
+  recordRows(t, threadEntries(t, { deliveries, progress, approvals: [], demo }, []), { demo, now: Date.parse("2026-12-30T09:11:00Z"), hob: id => id });
 
 it("says where each state stands, with a percent only when the hob gave one", () => {
   expect(jobIntro(thread({ state: "queued" }), "Fern")).toBe("Queued. Fern hasn’t started yet.");
@@ -49,7 +49,7 @@ it("keeps the sample's marker out of the request", () => {
 
 it("says where a job came from and links what still exists", () => {
   const known = { jobs: [job({ id: "old", number: 7 })], artifacts: [{ id: "r", title: "Pricing", bot: "fern", team: "hollow", versions: [] }], lead: "bracken" };
-  expect(jobSource(job({ origin: "schedule:x" }), known)).toEqual({ words: "From a schedule", to: "/schedules", asked: false });
+  expect(jobSource(job({ origin: "schedule:x" }), known)).toEqual({ words: "From a schedule", to: "/schedules", asked: false, by: "Schedule" });
   expect(jobSource(job({ origin: "monitor:x" }), known).words).toBe("From a watch");
   expect(jobSource(job({ origin: "retry:old" }), known)).toEqual({ words: "Started again from HOB-7", to: "/jobs/old", asked: true });
   expect(jobSource(job({ origin: "retry:gone" }), known)).toEqual({ words: "Started again", to: undefined, asked: true });
@@ -57,4 +57,34 @@ it("says where a job came from and links what still exists", () => {
   expect(jobSource(job({ origin: "handoff:gone" }), known).to).toBeUndefined();
   expect(jobSource(job(), known).words).toBe("Assignment");
   expect(jobSource(undefined, known)).toEqual({ words: "From the main chat", to: "/bots/bracken", asked: true });
+});
+
+it("counts every step that failed or stopped, queued ones or not", () => {
+  expect(jobIntro(work("failed", "failed"), "Bracken")).toBe("0 of 2 steps done. 2 could not finish.");
+  expect(jobIntro(work("failed", "queued"), "Bracken")).toBe("0 of 2 steps done. One could not finish. Queued.");
+  expect(jobIntro(work("done", "stopped"), "Bracken")).toBe("1 of 2 steps done. Stopped.");
+});
+
+it("never shows old progress as current", () => {
+  const progress = [{ job: "scan", bot: "fern", team: "hollow", step: "Reading", percent: 40, updated: "2026-12-30T09:01:00Z" }];
+  const now = Date.parse("2026-12-30T09:11:00Z");
+  expect(jobIntro(thread(), "Fern", progress, { now })).toBe("Reading · no update for 10m");
+  expect(rows(thread(), [], progress as never[])[1]).toMatchObject({ title: "Reading", detail: "fern · no update for 10m", end: undefined });
+});
+
+it("says a stop has been asked for", () => {
+  expect(jobIntro(thread(), "Fern", null, { stopping: true })).toBe("Asked to stop.");
+});
+
+it("puts Review on a waiting request, and Answer in place for the sample", () => {
+  const real = rows(thread({ state: "waiting", task: "task-1" }));
+  expect(real.find(r => r.title === "Needs your answer")!.link).toMatchObject({ to: "/approvals/task-1", label: "Review" });
+  const sample = rows(thread({ state: "waiting", task: "sample" }), [], [], true).find(r => r.title === "Needs your answer")!;
+  expect(sample.answer).toBe(true);
+  expect(sample.link).toBeUndefined();
+});
+
+it("puts Review on a waiting step", () => {
+  const live = jobThreads({ jobs: [], lead: "bracken", deliveries: [], live: [{ id: "turn", at: 1, steps: [{ ...step("waiting", "1"), approval: { id: "task-9" } }] as never }] })[0];
+  expect(rows(live)[0].link).toMatchObject({ to: "/approvals/task-9", label: "Review" });
 });
