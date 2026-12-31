@@ -76,6 +76,8 @@
   .hb-more-sheet li > :is(a, button):hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
   .hb-more-sheet li .hb-icon { flex: none; }
   .hb .hb-more-sheet li > a.active { background-color: var(--hb-tonal); font-weight: 700; }
+  .hb-more-workshop { display: flex; align-items: center; min-height: 50px; padding: 0 12px; }
+  .hb .hb-more-workshop select { min-height: 44px; }
   .hb-more-who { margin: 8px 0 0; padding: 14px 12px 0; border-top: 1px solid var(--hb-rule); color: var(--hb-muted); font-size: var(--hb-text-small); }
   .hb .hb-more-close { width: 44px; height: 44px; }
 }

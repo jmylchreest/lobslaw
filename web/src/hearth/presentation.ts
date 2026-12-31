@@ -25,37 +25,29 @@ export const botName = (bots: Bot[], id: string) => bots.find(bot => bot.id === 
 
 export type InboxSummary = ReturnType<typeof inboxSummary>;
 
-export function groupDeliveries(deliveries: readonly Delivery[]) {
-  const groups = new Map<string, Delivery[]>();
-  const newestFirst = [...deliveries].sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-  for (const delivery of newestFirst) {
-    // Only saved reports repeat; reminders and monitor alerts share titles but are separate events.
-    const key = JSON.stringify(delivery.artifact ? [delivery.team, delivery.bot, delivery.title] : [delivery.id]);
-    const versions = groups.get(key);
-    if (versions) versions.push(delivery);
-    else groups.set(key, [delivery]);
-  }
-  return [...groups.values()].map(versions => ({
-    latest: versions[0],
-    versions,
-    label: versions[0].title + (versions.length > 1 ? ` · ${versions.length} versions` : ""),
-  }));
-}
-
 export const isActiveJob = (job: Pick<Job, "state">) => ["queued", "admitted", "working"].includes(job.state);
 
-/** A job waiting for approval, or whose outcome is uncertain, needs the person to look at it. */
-export const needsReview = (job: Pick<Job, "state">) => job.state === "waiting" || job.state === "uncertain";
+/** A task waiting for a decision, or one that may or may not have run. */
+export const awaitsReader = (approval: Pick<TaskApproval, "state">) =>
+  approval.state === "TASK_APPROVAL_STATE_WAITING" || approval.state === "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN";
+
+/** A waiting job whose task has already moved on is no longer the reader's to answer. */
+export function needsReview(job: Pick<Job, "state" | "task">, approvals: readonly Pick<TaskApproval, "id" | "state">[] = []) {
+  if (job.state === "uncertain") return true;
+  const approval = approvals.find(a => a.id === job.task);
+  return job.state === "waiting" && (!approval || awaitsReader(approval));
+}
+
+/** A hob's conversation, or Home while there is no lead. */
+export const chatPath = (bot?: string) => bot ? `/bots/${encodeURIComponent(bot)}` : "/";
 
 export function inboxSummary(state: Snapshot | undefined, team: string | undefined, bots: Bot[], approvals: TaskApproval[], sessions: Record<string, SessionActivity>) {
   const entries = (state?.deliveries || []).filter(d => !team || d.team === team);
-  const waiting = (state?.jobs || []).filter(j => needsReview(j) && (!team || j.team === team));
-  const requests = approvals.filter(a => a.state === "TASK_APPROVAL_STATE_WAITING" && bots.some(b => a.actor === `bot:${b.id}`));
+  const waiting = (state?.jobs || []).filter(j => needsReview(j, approvals) && (!team || j.team === team));
+  const requests = approvals.filter(a => awaitsReader(a) && bots.some(b => a.actor === `bot:${b.id}`));
   const otherApprovals = requests.filter(a => !waiting.some(j => j.task === a.id));
   const prompts = bots.filter(b => sessions[b.id]?.ask);
   return { entries, waiting, requests, otherApprovals, prompts,
-    // Repeated deliveries show as one card, so they count once.
-    unread: groupDeliveries(entries.filter(d => !d.archived)).filter(group => group.versions.some(d => !d.read)).length,
     needsYou: waiting.length + otherApprovals.length + prompts.length };
 }
 
@@ -90,7 +82,7 @@ export type HobStatus = "Needs you" | "Working" | "Available" | "Off duty";
 
 export function hobStatus(bot: Bot, state: Snapshot | undefined, approvals: TaskApproval[], sessions: Record<string, SessionActivity>, work: InboxItem[]): HobStatus {
   if (!bot.enabled) return "Off duty";
-  if (sessions[bot.id]?.ask || state?.jobs?.some(j => j.bot === bot.id && needsReview(j)) || approvals.some(a => a.actor === `bot:${bot.id}` && a.state === "TASK_APPROVAL_STATE_WAITING")) return "Needs you";
+  if (sessions[bot.id]?.ask || state?.jobs?.some(j => j.bot === bot.id && needsReview(j)) || approvals.some(a => a.actor === `bot:${bot.id}` && awaitsReader(a))) return "Needs you";
   if (sessions[bot.id]?.busy || state?.jobs?.some(j => j.bot === bot.id && isActiveJob(j)) || work.some(i => i.recipient === bot.id && i.status === "claimed")) return "Working";
   return "Available";
 }
@@ -99,16 +91,6 @@ export function hobStatus(bot: Bot, state: Snapshot | undefined, approvals: Task
 export function deliveryUpdate(versions: readonly Delivery[], value: { read?: boolean; archived?: boolean }) {
   const [first, ...rest] = versions;
   return first && { id: first.id, body: rest.length ? { ...value, versions: rest.map(d => d.id) } : value };
-}
-
-/** Approves a version, says so, then moves focus to what replaces the button; a refusal is said and focus stays put. */
-export async function approveVersion({ approve, announce, moveFocus }: {
-  approve: () => Promise<unknown>; announce: (text: string) => void; moveFocus: () => void;
-}, version: number) {
-  try { await approve(); }
-  catch (e) { announce((e as Error).message); return; }
-  announce(`Version ${version} approved.`);
-  moveFocus();
 }
 
 /** A hob's Markdown as plain text: link, image, code, paired emphasis and leading heading or quote syntax go; a lone #, _ or > stays. */
@@ -120,9 +102,6 @@ export const plainText = (text: string) => text
   .replace(/(^|[^\w])_(?=\S)(.+?)(?<=\S)_(?!\w)/gm, "$1$2")
   .replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?)/gm, "")
   .trim();
-
-/** The label every needs-you card carries, for a job's request and a task approval alike. */
-export const needsYouLabel = (name: string) => `${name} needs you`;
 
 /** A time in a list column: the clock time today, the day and month before that. */
 export function listTime(value: string | number, now = new Date()) {

@@ -44,8 +44,6 @@
 .hb-label-swap > * { grid-area: 1 / 1; }
 .hb-label-swap > .off { visibility: hidden; }
 .hb-inline-error { flex-basis: 100%; margin: 0; color: var(--hb-danger); font-size: var(--hb-text-control); }
-.hb-today-needs .hb-request-actions > .hb-btn { min-height: 36px; padding: 0 14px; }
-.hb-today-needs .hb-request-actions > .hb-btn.primary { flex: 1; }
 
 /* ---------- the request in the waiting hob's own thread: a flat message and its permission strip ---------- */
 .hb-room .msg.hb-request { align-items: flex-start; }
@@ -66,10 +64,10 @@
   .hb-request-strip { width: 100%; }
   /* Each 36px button reaches 5px out to 44px, so a 10px gap lets neighbouring areas meet without overlapping. */
   .hb-request-strip .hb-request-actions { gap: 10px; }
-  .hb-today-needs .hb-request-actions { gap: 10px; }
-  .hb-request-strip .hb-btn,.hb-today-needs .hb-request-actions > .hb-btn,.hb-drawer-head .hb-icon-btn { position: relative; }
+  
+  .hb-request-strip .hb-btn,.hb-drawer-head .hb-icon-btn { position: relative; }
   /* A positioned ::before starts inside any border, so 36px bordered buttons and the 34px borderless Close each reach 5px out to make 44px. */
-  .hb-request-strip .hb-btn::before,.hb-today-needs .hb-request-actions > .hb-btn::before,.hb-drawer-head .hb-icon-btn::before { content: ""; position: absolute; inset: -5px; }
+  .hb-request-strip .hb-btn::before,.hb-drawer-head .hb-icon-btn::before { content: ""; position: absolute; inset: -5px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hb-drawer[open] { animation-duration: 100ms; animation-name: hb-drawer-fade; }

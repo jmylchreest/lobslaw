@@ -146,7 +146,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await appearance.getByRole("radio", { name: "Dark", exact: true }).check();
   await expect(page.locator(".hb")).toHaveAttribute("data-theme", "dark");
   await appearance.getByRole("radio", { name: "System", exact: true }).check();
-  const switches = ["Follow my time of day", "Let the house move", "Show the Today panel", "Show tool activity in chat"];
+  const switches = ["Follow my time of day", "Let the house move", "Show tool activity in chat"];
   const were = [];
   for (const name of switches) { were.push(await toggle(name).isChecked()); await toggle(name).click(); }
   await page.reload();
@@ -164,7 +164,9 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await demoGitHub.getByText("Available in a live workshop", { exact: true }).waitFor();
   assert.equal(await demoGitHub.getByRole("button").count(), 0);
   await expect(page.getByRole("link", { name: "Schedules", exact: true }).last()).toHaveAttribute("href", "/schedules");
-  await expect(page.getByRole("link", { name: "Open your Inbox", exact: true })).toHaveAttribute("href", "/inbox");
+  await expect(page.getByRole("link", { name: "Open Files", exact: true })).toHaveAttribute("href", "/artifacts");
+  // The Inbox and the old panel's switch are gone.
+  await expect(page.getByRole("main").getByText(/Inbox|Today panel/)).toHaveCount(0);
 
   // Limits: who changed them, refusals, someone else's change and focus.
   const tools = page.getByRole("form", { name: "Tool calls in one turn" }), tail = page.getByRole("form", { name: "Recent chat to reread, in tokens" });

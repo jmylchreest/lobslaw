@@ -56,7 +56,7 @@ export function useReportUpdates(artifact: Artifact | undefined, version: Versio
         ...extra,
       });
       setMessage(
-        kind === "revise" ? "Revision queued. It will appear in your Inbox."
+        kind === "revise" ? "Revision queued. It will appear in Files."
           : kind === "handoff" ? "Handoff queued."
           : kind === "share" ? "Access granted. Send them the link."
           : kind === "revoke" ? "Sharing stopped."

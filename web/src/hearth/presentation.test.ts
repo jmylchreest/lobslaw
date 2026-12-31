@@ -1,14 +1,13 @@
 import { expect, it } from "vitest";
 import type { Bot, InboxItem, TaskApproval } from "../api";
 import type { Job, Snapshot } from "./model";
-import { approveVersion, clock, deliveryKind, deliveryTag, fileGroups, fileKilobytes, fileTime, hobRole, hobStatus, inboxSummary, listTime, needsYouLabel, nextRunParts, plainText, reportVersion, teamActivity, teamSummary, type FileQuery } from "./presentation";
+import { clock, deliveryKind, deliveryTag, fileGroups, fileKilobytes, fileTime, hobRole, hobStatus, inboxSummary, listTime, nextRunParts, plainText, reportVersion, teamActivity, teamSummary, type FileQuery } from "./presentation";
 import type { Delivery } from "./model";
-import { readFindings } from "./ReportReading";
 
 const bot = { id: "bracken", enabled: true, is_coordinator: true, description: "Briefs & triage" } as Bot;
 const approval = (id: string, actor = "bot:bracken", state = "TASK_APPROVAL_STATE_WAITING"): TaskApproval => ({ id, actor, state, revision: "1" } as TaskApproval);
 
-it("separates unread deliveries from decisions, scopes them and deduplicates linked approvals", () => {
+it("scopes deliveries and decisions, and deduplicates linked approvals", () => {
   const state = { jobs: [
     { id: "job", bot: bot.id, team: "ours", state: "waiting", task: "linked" },
     { id: "elsewhere", team: "theirs", state: "waiting" },
@@ -18,7 +17,6 @@ it("separates unread deliveries from decisions, scopes them and deduplicates lin
     { id: "foreign", team: "theirs", read: false },
   ].map(d => ({ title: `Update ${d.id}`, kind: "update", text: "", bot: bot.id, date: "", read: false, archived: false, ...d })) } as Snapshot;
   const result = inboxSummary(state, "ours", [bot], [approval("linked"), approval("separate"), approval("foreign", "bot:other"), approval("done", "bot:bracken", "TASK_APPROVAL_STATE_APPROVED")], { bracken: { ask: {} }, other: { ask: {} } });
-  expect(result.unread).toBe(2);
   expect(result.needsYou).toBe(3);
   expect(result.otherApprovals.map(a => a.id)).toEqual(["separate"]);
   expect(result.prompts.map(b => b.id)).toEqual([bot.id]);
@@ -43,12 +41,6 @@ it("uses live conversations, jobs, approvals and claimed work for status with ex
   expect(hobStatus({ ...bot, enabled: false }, state, [approval("approval")], {}, [])).toBe("Off duty");
 });
 
-it("counts repeated unread deliveries once, as the Inbox shows them", () => {
-  const delivery = (id: string, read: boolean) => ({ id, title: "Workshop brief", kind: "result", artifact: "report", text: "", bot: bot.id, team: "ours", date: `2026-12-06T0${id}:00:00Z`, read, archived: false });
-  const state = { jobs: [], deliveries: [delivery("1", false), delivery("2", false), delivery("3", true)] } as unknown as Snapshot;
-  expect(inboxSummary(state, "ours", [bot], [], {}).unread).toBe(1);
-});
-
 it("sums up the team in one line, as the Team board does", () => {
   expect(teamSummary([{ name: "Fern", status: "Needs you" }, { name: "Pip", status: "Working" }, { name: "Bracken", status: "Available" }]))
     .toBe("One hob needs you. Pip is working; Bracken is free for new work.");
@@ -56,7 +48,6 @@ it("sums up the team in one line, as the Team board does", () => {
   expect(teamSummary([{ name: "Fern", status: "Available" }, { name: "Pip", status: "Available" }, { name: "Bracken", status: "Available" }]))
     .toBe("Fern, Pip and Bracken are free for new work.");
   expect(teamSummary([])).toBe("See what’s in progress and what’s ready to read.");
-  expect(needsYouLabel("Fern")).toBe("Fern needs you");
 });
 
 it("counts the hobs whose cards say they need you, an uncertain outcome included, so the summary agrees with the cards", () => {
@@ -90,25 +81,12 @@ it("lists the team's handoffs, deliveries and requests newest first, and only th
   expect(teamActivity({ activity: [], deliveries: [], waiting: [], approvals: [], bots, limit: 1 })).toEqual([]);
 });
 
-it("reads a lead and two or more headings as numbered findings, and leaves other Markdown alone", () => {
-  const report = "I read the queue.\n\n## Is it still working?\n\nShow the step.\n\n## Where did that number come from?\n\nCite it.";
-  expect(readFindings(report)).toEqual({ lead: "I read the queue.", findings: [
-    { title: "Is it still working?", body: "Show the step." },
-    { title: "Where did that number come from?", body: "Cite it." },
-  ] });
-  expect(readFindings("Just one.\n\n## Heading\n\nText")).toBeUndefined();
-  // Titles are plain text: inline markers and link syntax go, the words stay.
-  expect(readFindings("Lead.\n\n## **Prices** rose at `two`\n\nA.\n\n## Delivery *times* slipped, see [the log](https://example.com) ##\n\nB.")!.findings.map(f => f.title))
-    .toEqual(["Prices rose at two", "Delivery times slipped, see the log"]);
-  expect(plainText("> __Bold__ and `code` in [a link](x)")).toBe("Bold and code in a link");
-});
-
 it("removes only Markdown syntax, leaving a lone #, _ or > as written", () => {
   expect(plainText("## **Prices** rose at `two`")).toBe("Prices rose at two");
   expect(plainText("Issue #42 on file_name > limit")).toBe("Issue #42 on file_name > limit");
   expect(plainText("See [the pricing log](https://example.com/log) and ![a chart](chart.png)")).toBe("See the pricing log and a chart");
   expect(plainText("Delivery *times* slipped; _two_ suppliers, 3 * 4 = 12")).toBe("Delivery times slipped; two suppliers, 3 * 4 = 12");
-  expect(readFindings("```\n## not a heading\n```\n## A\n\nx\n## B\n\ny")).toBeUndefined();
+  expect(plainText("> __Bold__ and `code` in [a link](x)")).toBe("Bold and code in a link");
 });
 
 it("shows a list time as the reader's clock today and the day and month before that", () => {
@@ -124,16 +102,6 @@ it("gives a next run's clock time and says today, tomorrow or the date", () => {
   expect(nextRunParts(new Date(2026, 11, 9, 23, 30).toISOString(), now)).toEqual({ time: clock(new Date(2026, 11, 9, 23, 30).getTime()), day: "today" });
   expect(nextRunParts(at(10), now)).toEqual({ time: clock(at(10)), day: "tomorrow" });
   expect(nextRunParts(at(12), now)).toEqual({ time: clock(at(12)), day: new Date(2026, 11, 12).toLocaleDateString([], { day: "numeric", month: "short" }) });
-});
-
-it("approves a version, says so, then moves focus off the button it removed; a refusal is said and focus stays", async () => {
-  const steps: string[] = [];
-  const hooks = (approve: () => Promise<unknown>) => ({ approve, announce: (text: string) => steps.push(text), moveFocus: () => steps.push("focus") });
-  await approveVersion(hooks(async () => steps.push("approve")), 2);
-  expect(steps).toEqual(["approve", "Version 2 approved.", "focus"]);
-  steps.length = 0;
-  await approveVersion(hooks(async () => { throw new Error("This artifact changed. Reload and try again."); }), 2);
-  expect(steps).toEqual(["This artifact changed. Reload and try again."]);
 });
 
 it("rounds a file size up to whole kilobytes and never shows less than one", () => {

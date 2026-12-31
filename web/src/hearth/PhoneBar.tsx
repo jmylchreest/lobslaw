@@ -22,7 +22,7 @@ export function PhoneChips({ bots, coordinator, state, approvals, work, inbox, t
       const requests = hobRequests(inbox, sessions, b.id);
       const tone = status === "Working" ? "working" : status === "Needs you" ? "attention" : "";
       const current = currentBot === b.id;
-      return <Link key={b.id} to={b.id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(b.id)}`} className={`hb-chip-hob${current ? " active" : ""}`}
+      return <Link key={b.id} to={`/bots/${encodeURIComponent(b.id)}`} className={`hb-chip-hob${current ? " active" : ""}`}
         aria-current={current ? "page" : undefined} aria-label={`${b.display_name || b.id}, ${status.toLowerCase()}${requests ? `, ${requests} ${requests === 1 ? "request" : "requests"}` : ""}`}>
         <span className={`hb-chip-ring ${tone}`} aria-hidden="true"><Portrait bot={b.id} size={18} /></span>
         <span aria-hidden="true">{b.display_name || b.id}</span>
@@ -48,13 +48,13 @@ const decisionText = (decision: PhoneDecision, name: string) =>
 
 /** The phone's one-line needs-you banner. Review opens the review drawer for a real request; the sample's one-click request and a hob's question open where they are answered. */
 export function NeedsYouBanner() {
-  const { inbox, threads, bots, state, taskRecords, coordinator } = useDesk();
+  const { inbox, threads, bots, state, taskRecords } = useDesk();
   const drawer = useApprovalDrawer();
   const navigate = useNavigate();
   const { first, more } = phoneDecisions(inbox, threads);
   if (!first) return null;
   const name = botName(bots, first.bot);
-  const chatPath = first.bot === coordinator?.id ? "/" : `/bots/${encodeURIComponent(first.bot)}`;
+  const chatPath = `/bots/${encodeURIComponent(first.bot)}`;
   const review = () => {
     if (first.kind === "task") return drawer?.open({ task: first.approval.id, bot: first.bot, heading: requestCopy({ name, approval: first.approval }).heading });
     if (first.kind === "prompt") return navigate(chatPath);

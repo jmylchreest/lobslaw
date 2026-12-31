@@ -51,8 +51,8 @@ export function matchPage(pages: readonly Page[], location: Pick<Location, "path
 
 export const litPath = (page?: Page) => page && (page.parent ?? page.path);
 
-/** Approvals light the Inbox tab without being the Inbox. */
+/** Approvals light the Home tab without being Home. */
 export function currentPath(page?: Page) {
   const lit = litPath(page);
-  return lit && page?.path.startsWith(lit) ? lit : undefined;
+  return lit && (page!.path === lit || page!.path.startsWith(`${lit}/`)) ? lit : undefined;
 }

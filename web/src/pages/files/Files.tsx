@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FileCard } from "../../features/file-card";
 import { useDesk } from "../../frame/DeskProvider";
-import { botName, deliveryUpdate, fileGroups, type FileItem, type FileQuery, type FileShow } from "../../hearth/presentation";
+import { botName, fileGroups, type FileQuery, type FileShow } from "../../hearth/presentation";
 import { PanelPage } from "../../templates/panel-page";
 import { CardGrid } from "../../ui/card-grid";
 import { KeepFocus } from "../../ui/keep-focus";
@@ -16,7 +16,7 @@ const types = [{ value: "", label: "Any type" }, { value: "pdf", label: "PDF" },
 const sorts = [{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }] as const;
 
 export function Files() {
-  const { state, team, bots, mutate, setMessage } = useDesk();
+  const { state, team, bots } = useDesk();
   // Kept in the address, so Back returns to the same view.
   const [params, setParams] = useSearchParams();
   const asked = params.get("show");
@@ -32,18 +32,11 @@ export function Files() {
   const filtered = search || format || bot;
   const empty = filtered ? "No files match those filters." : { all: "Everything here is archived.", unread: "Nothing unread.", archived: "Nothing archived." }[show];
 
-  // Notes open in the Inbox, which only marks what is clicked there.
-  function markRead(file: FileItem) {
-    if (!file.to.startsWith("/inbox/")) return;
-    const update = deliveryUpdate(file.unread, { read: true });
-    if (update) void mutate(`deliveries/${update.id}`, update.body).catch(e => setMessage((e as Error).message));
-  }
-
   return <PanelPage title="Files"
     actions={<Pills<FileShow> label="Show" value={show} onChange={value => setParams(value === "all" ? {} : { show: value }, { replace: true })}
       options={[{ value: "all", label: "All" }, { value: "unread", label: "Unread", count: unread }, { value: "archived", label: "Archived" }]} />}
     empty={!groups.length && (total ? empty : "No work has been delivered yet.")}
-    note="Reading something marks it read. Archiving hides it here. Files are kept, but a full Inbox clears its oldest archived notes.">
+    note="Reading something marks it read. Archiving hides it here. Files are kept, but the oldest archived notes are cleared once the list is full.">
     <Toolbar>
       <SearchField label="Search files" placeholder="Search titles and what’s inside them" value={search} onChange={setSearch} />
       <SelectPill label="Filter file type" options={types} value={format} onChange={setFormat} />
@@ -51,7 +44,7 @@ export function Files() {
       <SelectPill label="Sort files" options={sorts} value={sort} onChange={setSort} />
     </Toolbar>
     <KeepFocus>{groups.map(group => <Section key={group.title} title={group.title}>
-      <CardGrid>{group.files.map(file => <FileCard key={file.key} file={file} hob={botName(bots, file.bot)} onOpen={() => markRead(file)} />)}</CardGrid>
+      <CardGrid>{group.files.map(file => <FileCard key={file.key} file={file} hob={botName(bots, file.bot)} />)}</CardGrid>
     </Section>)}</KeepFocus>
   </PanelPage>;
 }

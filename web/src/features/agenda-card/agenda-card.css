@@ -1,0 +1,8 @@
+.hb-agenda { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.hb-agenda li { display: flex; align-items: center; gap: 12px; min-height: 28px; }
+.hb-agenda time { flex: none; min-width: 48px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hb .hb-agenda :is(a, span) { min-width: 0; color: var(--hb-ink); }
+.hb .hb-agenda a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.hb .hb-agenda-failed + p, .hb-agenda-failed { display: grid; justify-items: start; gap: 8px; }
+.hb .hb-tile p > a { color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 660px) { .hb-agenda li { min-height: 44px; } .hb .hb-agenda a, .hb .hb-tile p > a { display: flex; align-items: center; min-height: 44px; } }

@@ -1,0 +1,31 @@
+.hb-layout > main:has(> .hb-scene-page) { display: flex; flex-direction: column; overflow: visible; border-radius: 0; background: none; box-shadow: none; }
+.hb-layout > main:has(> .hb-scene-page) > :is(.hb-notice, .hb-receipt) { margin: 0 0 var(--hb-gap); }
+/* No hob list here, so the pause note shows at every width. */
+.hb .hb-layout > main:has(> .hb-scene-page) > .hb-paused-note { display: block; }
+.hb-scene-page { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+/* Above the heading’s haze. */
+.hb-scene-note { position: relative; z-index: 1; }
+.hb-scene-note:empty { position: absolute; }
+.hb .hb-scene-note p { margin: 0 0 var(--hb-gap); padding: 14px 18px; border-radius: var(--hb-radius-lg); background: var(--hb-amber); color: var(--hb-ink); }
+.hb-scene-page .hb-page-layout { display: flex; flex: 1; flex-direction: column; gap: 16px; }
+.hb-scene-page .hb-page-head { align-items: flex-end; padding: 36px 12px 0; }
+.hb-scene-page .hb-page-head > div:first-child { max-width: 100%; min-width: 0; border-radius: var(--hb-radius-lg); background: var(--sky-haze); box-shadow: 0 0 16px 16px var(--sky-haze), 0 0 64px 56px var(--sky-haze); overflow-wrap: anywhere; }
+.hb .hb-scene-page .hb-page-title { color: var(--sky-ink); font-size: clamp(40px, 4.5vw, 64px); line-height: 1.08; text-wrap: balance; }
+.hb .hb-scene-page .hb-page-intro { margin-top: 14px; color: var(--sky-ink); font-size: 20px; font-weight: 500; }
+.hb .hb-scene-page .hb-page-head .hb-btn { background-color: var(--hb-card); }
+.hb-scene-page .hb-page-main { flex: 1; gap: 16px; }
+/* The height of the house, so the cards never cover its door. */
+.hb-scene-ground { flex: 1 0 auto; min-height: clamp(160px, 21vh, 260px); }
+.hb-scene-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr)); align-items: stretch; gap: 16px; }
+.hb-scene-cards > .hb-keep-focus { display: contents; }
+.hb-scene-cards > .hb-keep-focus > *, .hb-scene-cards > * { min-width: 0; }
+.hb .hb-scene-more { margin: 0; }
+.hb .hb-scene-more a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: var(--hb-radius-pill); background: var(--hb-card); color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 660px) {
+  .hb-layout > main:has(> .hb-scene-page) { overflow: visible; }
+  .hb-scene-page .hb-page-head { padding: 14px 8px 0; }
+  .hb .hb-scene-page .hb-page-title { font-size: clamp(34px, 11vw, 44px); }
+  .hb .hb-scene-page .hb-page-intro { margin-top: 8px; font-size: var(--hb-text-lead); }
+  .hb-scene-ground { flex-grow: 0; height: clamp(170px, 27dvh, 300px); min-height: 0; }
+  .hb-scene-cards { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}

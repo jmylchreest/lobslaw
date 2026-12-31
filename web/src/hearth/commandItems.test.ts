@@ -17,7 +17,7 @@ const bots = [bracken, fern, pip];
 const result = (id: string, title: string, extra: Partial<SearchResult> = {}): SearchResult =>
   ({ type: "artifact", id, title, snippet: "", link: `/artifacts/${id}`, bot: "fern", date: "2026-12-08T17:10:00Z", ...extra });
 const groups = (text: string, workspace: WorkspaceState = { status: "idle" }, list = bots) =>
-  commandGroups({ pages, text, bots: list, coordinator: bracken, demo: true, theme: "light", workspace, dateLabel: () => "8 Dec" });
+  commandGroups({ pages, text, bots: list, demo: true, theme: "light", workspace, dateLabel: () => "8 Dec" });
 const shape = (text: string, workspace?: WorkspaceState, list?: Bot[]) =>
   groups(text, workspace, list).map(g => [g.label, g.options.map(o => o.key)]);
 
@@ -45,13 +45,13 @@ describe("server limits", () => {
 describe("result grouping", () => {
   it("offers only Go to and Actions for an empty query", () => {
     expect(shape("")).toEqual([
-      ["Go to", ["page:/", "page:/board", "page:/inbox", "page:/hobs", "page:/artifacts", "page:/schedules", "page:/settings/delivery", "go-help"]],
+      ["Go to", ["page:/", "page:/board", "page:/hobs", "page:/artifacts", "page:/schedules", "page:/settings/delivery", "go-help"]],
       ["Actions", ["act-job", "act-schedule", "act-monitor", "act-theme"]],
     ]);
   });
 
   it("offers Add a hob outside the sample workshop", () => {
-    const live = commandGroups({ pages, text: "", bots, coordinator: bracken, demo: false, theme: "light", workspace: { status: "idle" }, dateLabel: String });
+    const live = commandGroups({ pages, text: "", bots, demo: false, theme: "light", workspace: { status: "idle" }, dateLabel: String });
     expect(live[1].options.map(o => o.key)).toContain("act-hob");
   });
 
@@ -59,10 +59,10 @@ describe("result grouping", () => {
     expect(shape("f")).toEqual([["Go to", ["page:/artifacts"]], ["Hobs", ["hob-bracken", "hob-fern"]]]);
   });
 
-  it("matches hobs by name, id or role, and sends the lead to main chat", () => {
+  it("matches hobs by name, id or role, and sends the lead to their chat", () => {
     const hobs = groups("re", { status: "idle" }).find(g => g.key === "hobs")!.options;
     expect(hobs.map(o => o.key)).toEqual(["hob-fern", "hob-pip"]);
-    expect(groups("brack").find(g => g.key === "hobs")!.options[0]).toMatchObject({ to: "/", meta: "Briefs & triage" });
+    expect(groups("brack").find(g => g.key === "hobs")!.options[0]).toMatchObject({ to: "/bots/bracken", meta: "Briefs & triage" });
     expect(hobs[1]).toMatchObject({ to: "/bots/pip", meta: "Off duty" });
   });
 
@@ -75,7 +75,7 @@ describe("result grouping", () => {
     try {
       const today = new Date(2026, 11, 9, 21, 4).toISOString(), older = new Date(2026, 11, 8, 17, 10).toISOString();
       const workspace: WorkspaceState = { status: "done", results: [result("a", "Pricing today", { date: today }), result("b", "Pricing before", { date: older })] };
-      const metas = commandGroups({ pages, text: "pricing", bots, coordinator: bracken, demo: true, theme: "light", workspace }).find(g => g.key === "workspace")!.options.map(o => o.kind === "result" && o.meta);
+      const metas = commandGroups({ pages, text: "pricing", bots, demo: true, theme: "light", workspace }).find(g => g.key === "workspace")!.options.map(o => o.kind === "result" && o.meta);
       expect(metas).toEqual(["File · Fern · 9:04 PM", "File · Fern · Dec 8"]);
     } finally {
       vi.useRealTimers();
@@ -123,7 +123,7 @@ describe("result grouping", () => {
 
   it("offers the theme the workshop is not in", () => {
     const action = (theme: "light" | "dark", text = "") =>
-      commandGroups({ pages, text, bots, coordinator: bracken, demo: true, theme, workspace: { status: "idle" }, dateLabel: String })
+      commandGroups({ pages, text, bots, demo: true, theme, workspace: { status: "idle" }, dateLabel: String })
         .find(g => g.key === "actions")?.options.find(o => o.key === "act-theme");
     expect(action("light")).toEqual({ kind: "theme", key: "act-theme", label: "Switch to dark theme", icon: "theme", theme: "dark" });
     expect(action("dark")).toMatchObject({ label: "Switch to light theme", theme: "light" });
@@ -148,7 +148,7 @@ describe("focus after Ask", () => {
 
   it("waits for the Enter that chose Ask to be released before focusing the composer", () => {
     const { keys, composer, env, run, listening } = setup("what changed?");
-    focusDraftAfterRelease("what changed?", "Enter", env);
+    focusDraftAfterRelease("what changed?", "Enter", "/", env);
     run(3);
     expect(composer.focus).not.toHaveBeenCalled();
     keys.dispatchEvent(keyup("Shift"));
@@ -163,7 +163,7 @@ describe("focus after Ask", () => {
 
   it("focuses after a click once main chat has seeded the draft", () => {
     const { composer, env, run, frames } = setup("", "/inbox");
-    focusDraftAfterRelease("hello", undefined, env);
+    focusDraftAfterRelease("hello", undefined, "/", env);
     run();
     expect(composer.focus).not.toHaveBeenCalled();
     env.path = () => "/";
@@ -176,7 +176,7 @@ describe("focus after Ask", () => {
 
   it("never focuses a composer holding anything but the asked text", () => {
     const { composer, env, run, frames, listening } = setup("my unsent note");
-    focusDraftAfterRelease("hello", undefined, env);
+    focusDraftAfterRelease("hello", undefined, "/", env);
     run(COMPOSER_WAIT_FRAMES + 1);
     expect(frames).toHaveLength(0);
     expect(composer.focus).not.toHaveBeenCalled();
@@ -185,7 +185,7 @@ describe("focus after Ask", () => {
 
   it("gives up when the keyup is lost and the reader moves on", () => {
     const { keys, composer, where, env, run, frames, listening } = setup("hello");
-    focusDraftAfterRelease("hello", "Enter", env);
+    focusDraftAfterRelease("hello", "Enter", "/", env);
     run(2);
     expect(listening()).toBe(1);
     where.path = "/inbox";
@@ -201,7 +201,7 @@ describe("focus after Ask", () => {
   it("gives up when the window loses focus or the page is hidden", () => {
     for (const [target, type] of [["keys", "blur"], ["page", "visibilitychange"]] as const) {
       const s = setup("hello");
-      focusDraftAfterRelease("hello", "Enter", s.env);
+      focusDraftAfterRelease("hello", "Enter", "/", s.env);
       s[target].dispatchEvent(new Event(type));
       expect(s.listening()).toBe(0);
       s.keys.dispatchEvent(keyup("Enter"));
@@ -212,7 +212,7 @@ describe("focus after Ask", () => {
 
   it("gives up after the frame budget when the key is never released", () => {
     const { composer, env, run, frames, listening } = setup("hello");
-    focusDraftAfterRelease("hello", "Enter", env);
+    focusDraftAfterRelease("hello", "Enter", "/", env);
     run(COMPOSER_WAIT_FRAMES + 1);
     expect(frames).toHaveLength(0);
     expect(listening()).toBe(0);

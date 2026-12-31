@@ -34,7 +34,7 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
   const button = useRef<HTMLButtonElement>(null);
   const after = useRef<"composer" | "widen">(undefined);
   const chatPath = (bot: string) => {
-    const path = bot === coordinator?.id ? "/" : `/bots/${encodeURIComponent(bot)}`, about = reports[bot];
+    const path = `/bots/${encodeURIComponent(bot)}`, about = reports[bot];
     return about ? `${path}?${new URLSearchParams({ report: about.id, version: String(about.version) })}` : path;
   };
   const from = { panelFrom: location.pathname + location.search };

@@ -3,8 +3,6 @@
 /* ---------- layout ---------- */
 .hb-conversation { height: calc(100dvh - var(--hb-chrome)); position: relative; }
 .hb-chat-workspace .hb-conversation { height: auto; flex: 1; min-height: 0; }
-.hb-conversation.with-today { display: grid; grid-template-columns: minmax(0, 1fr) var(--hb-today); gap: var(--hb-gap); }
-.hb-conversation.with-today > .hb-room { min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--hb-radius-lg); box-shadow: var(--hb-shadow-card); }
 
 /* ---------- the room ---------- */
 .hb-room {
@@ -28,7 +26,6 @@
 .hb-room .room-head .meta { min-width: 0; margin: 0; overflow: hidden; color: var(--hb-faint); font-size: var(--hb-text-body); text-overflow: ellipsis; white-space: nowrap; }
 .hb-room .room-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .hb .hb-head-btn { flex: none; min-height: 36px; padding: 0 14px; }
-.hb-catch-up[aria-busy=true] { color: var(--hb-muted); cursor: progress; }
 
 /* ---------- the thread: flat messages, newest at the bottom ---------- */
 .hb-room .thread { padding: 8px 20px; background: var(--hb-card); }
@@ -159,79 +156,18 @@
 .hb-chat-report button { margin-left: auto; flex: none; font-size: 18px; }
 
 /* ---------- the Today column ---------- */
-.hb-today { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding: var(--hb-margin) 18px 18px; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); overflow-y: auto; }
-.hb-today-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; }
-.hb .hb-today-head h2 { margin: 0; font: 600 var(--hb-heading-panel)/1.2 var(--hb-display); }
-.hb-today-head [role=status] { color: var(--hb-faint); font-size: var(--hb-text-small); }
-.hb-today-head .hb-catch-up { margin-left: auto; }
-.hb-today-issues { margin: 0; padding: 10px 12px 10px 28px; border-radius: var(--hb-radius); background: var(--hb-amber); color: var(--hb-body); font-size: var(--hb-text-small); }
-.hb-today-card { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--hb-radius); font-size: var(--hb-text-body); overflow-wrap: anywhere; }
+
 /* Only a pending decision is raised; the rest read as sections of one column. */
-.hb-today-card:not(.has-requests) { padding: 14px 2px 4px; border-top: 1px solid var(--hb-rule); border-radius: 0; }
-.hb-today-card > p { margin: 0; color: var(--hb-body); line-height: 1.5; }
-.hb-today-card > .hb-btn { align-self: flex-start; }
-.hb .hb-today-card .hb-eyebrow { flex: 1; margin: 0; color: var(--hb-muted); font: 600 var(--hb-text-body)/1.3 var(--hb-sans); }
-.hb .hb-today-underway .hb-eyebrow,.hb .hb-today-delivered-card .hb-eyebrow { color: var(--hb-leaf); }
-.hb-today-eyebrow { display: flex; align-items: center; gap: 8px; }
-.hb-today-eyebrow > span { color: var(--hb-faint); font: 400 var(--hb-text-small)/1.3 var(--hb-sans); font-variant-numeric: tabular-nums; }
-.hb-today-eyebrow > a { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; color: var(--hb-moss); font-size: var(--hb-text-small); font-weight: 600; }
-.hb-today-eyebrow > a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.hb-today-empty { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--hb-muted); }
-.hb-today-empty .hb-icon { color: var(--hb-moss); }
 
 /* A pending decision sits on warm paper with a quiet rule, not a coloured stripe. */
-.hb-today-needs.has-requests { background: var(--hb-amber); }
-.hb .hb-today-needs.has-requests .hb-eyebrow { color: var(--hb-ember); }
-.hb-today-needs ul { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
-.hb-today-needs li { display: grid; gap: 10px; }
-.hb-today-needs li + li { padding-top: 14px; border-top: 1px solid var(--hb-soft-rule); }
-.hb-today-request { display: flex; align-items: flex-start; gap: 10px; }
-.hb-today-request > .hb-portrait { margin: 4px; box-shadow: 0 0 0 2px var(--hb-raised), 0 0 0 4px var(--hb-ember-ring); }
-.hb-today-request .grow { min-width: 0; }
-.hb-today-request strong { display: block; color: var(--hb-ink); font-weight: 600; line-height: 1.35; }
-.hb-today-request small { display: block; margin-top: 3px; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.45; }
-.hb-today-needs li > .hb-btn { width: 100%; min-height: 36px; }
-.hb-today-needs > .hb-text-btn { align-self: flex-start; padding-inline: 0; }
 
-.hb-today-running,.hb-today-delivered,.hb-today-runs { display: grid; margin: 0; padding: 0; list-style: none; }
-.hb-today-running { gap: 10px; }
-.hb-today-running a { display: flex; align-items: center; gap: 10px; color: var(--hb-ink); font-weight: 600; }
-.hb-today-running a:hover .grow { text-decoration: underline; text-underline-offset: 3px; }
-.hb-today-running .grow { min-width: 0; }
-.hb-today-running li { display: grid; gap: 6px; }
-.hb-today-steps { flex: none; color: var(--hb-leaf); font: 500 var(--hb-text-small)/1 var(--hb-mono); font-variant-numeric: tabular-nums; }
-.hb-today-delivered { gap: 4px; }
-.hb-today-delivered a { display: flex; align-items: center; gap: 10px; min-height: 28px; color: var(--hb-body); font-weight: 400; }
-.hb-today-delivered a.unread { color: var(--hb-ink); font-weight: 500; }
-.hb-today-delivered a:hover .grow { text-decoration: underline; text-underline-offset: 3px; }
-.hb-today-delivered time { flex: none; color: var(--hb-faint); font: 400 var(--hb-text-small)/1 var(--hb-sans); font-variant-numeric: tabular-nums; }
-.hb-today-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--hb-idle-ring); }
-.hb-today-delivered a.unread .hb-today-dot { background: var(--hb-moss-ring); }
-.hb-today-runs { gap: 8px; }
-.hb-today-runs li { display: flex; align-items: center; gap: 10px; }
-.hb-today-runs a { color: var(--hb-ink); }
-.hb-today-runs a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.hb-today-runs small { color: var(--hb-muted); }
-.hb-today-time { flex: none; padding: 3px 9px; border-radius: var(--hb-radius-pill); background: var(--hb-moss-light); color: var(--hb-moss-deep); font: 500 var(--hb-text-small)/1.3 var(--hb-sans); font-variant-numeric: tabular-nums; }
-.hb-today-connect { align-self: flex-start; display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: var(--hb-radius-pill); background: var(--hb-tonal); color: var(--hb-moss-deep); font: 600 var(--hb-text-small)/1 var(--hb-sans); }
-.hb-today-connect:hover { background-color: var(--hb-tonal-hover); }
-.hb-today-card > a:not(.hb-btn, .hb-today-connect) { color: var(--hb-moss); font-weight: 600; }
-
-.hb-today-error { display: grid; justify-items: start; gap: 6px; padding: 10px 12px; border-radius: var(--hb-radius); background: var(--hb-danger-light); }
-.hb-today-error p { margin: 0; color: var(--hb-body); }
-.hb-today-skeleton { display: grid; gap: 8px; }
-.hb-today-skeleton i { display: block; width: 70%; height: 12px; border-radius: var(--hb-radius-xs); background: var(--hb-press); animation: hb-today-pulse 1.2s ease-in-out infinite alternate; }
-.hb-today-skeleton i + i { width: 45%; }
-@keyframes hb-today-pulse { from { opacity: .6; } to { opacity: 1; } }
+.hb-drawer-skeleton { display: grid; gap: 8px; }
+.hb-drawer-skeleton i { display: block; width: 70%; height: 12px; border-radius: var(--hb-radius-xs); background: var(--hb-press); animation: hb-drawer-pulse 1.2s ease-in-out infinite alternate; }
+.hb-drawer-skeleton i + i { width: 45%; }
+@keyframes hb-drawer-pulse { from { opacity: .6; } to { opacity: 1; } }
 
 /* ---------- the Today sheet, below the column width ---------- */
-.hb-today-sheet { box-sizing: border-box; inset: 0; width: min(calc(var(--hb-today) + 40px), 100vw - 48px); max-width: none; height: calc(100dvh - 2 * var(--hb-gap)); max-height: none; margin: var(--hb-gap) var(--hb-gap) var(--hb-gap) auto; padding: 0; border: 0; border-radius: var(--hb-radius-lg); background: var(--hb-card); color: var(--hb-ink); box-shadow: var(--hb-shadow-drawer); }
-.hb-today-sheet[open] { animation: hb-today-in var(--hb-slide) var(--hb-ease); }
-.hb-today-sheet::backdrop { background: var(--hb-scrim); }
-.hb-today-sheet-in { position: relative; height: 100%; overflow-y: auto; overscroll-behavior: contain; }
-.hb-today-sheet .hb-today { overflow: visible; padding-bottom: 24px; border-radius: 0; box-shadow: none; }
-.hb-today-sheet .hb-today-head { padding-inline-end: 40px; }
-.hb .hb-today-close { position: absolute; top: 12px; right: 12px; z-index: 1; font-size: 20px; }
+
 @keyframes hb-today-in { from { opacity: 0; transform: translateX(24px); } }
 
 @media (max-width: 660px) {
@@ -258,10 +194,9 @@
   .hb-room .composer-tools .composer-hint,.hb-command + .hb-command { display: none; }
   .hb-command,.hb-room .composer-tools .attach-button,.hb-room .composer-tools .composer-send,.hb-room .composer-tools .composer-stop { position: relative; height: 36px; min-height: 36px; }
   .hb-room .composer-tools .attach-button { width: 36px; }
-  .hb-room .composer-tools .attach-button::before,.hb .hb-today-close::before { content: ""; position: absolute; inset: -4px; }
+  .hb-room .composer-tools .attach-button::before { content: ""; position: absolute; inset: -4px; }
   /* A positioned ::before starts inside the 1px border, so bordered controls reach one pixel further to make 44px. */
   .hb-command::before,.hb-room .composer-tools .composer-send::before,.hb-room .composer-tools .composer-stop::before { content: ""; position: absolute; inset: -5px; }
-  .hb-today-sheet { width: 100vw; height: 100dvh; margin: 0; border-radius: 0; }
 }
 
 /* Up to 860px the console hides the chat header's name, as its top bar repeats it; Hob has no such bar, and its chat column is narrow beside the rail, so it keeps the name with the actions below. */
@@ -276,8 +211,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hb-today-sheet[open] { animation-duration: 100ms; animation-name: hb-today-fade; }
-  .hb-today-skeleton i { animation: none; }
+  .hb-drawer-skeleton i { animation: none; }
   .hb-live-job,.hb-room .hb-files a { transition: none; }
 }
 @keyframes hb-today-fade { from { opacity: 0; } }

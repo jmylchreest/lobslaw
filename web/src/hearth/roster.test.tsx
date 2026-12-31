@@ -34,31 +34,28 @@ function render(route: string, state: string, extra: Partial<Snapshot> = {}, tas
   return renderToStaticMarkup(<MemoryRouter initialEntries={[route]}><Hearth pages={pages}/></MemoryRouter>);
 }
 
-const inbox = (state: string, extra?: Partial<Snapshot>, task?: string) => render("/inbox?filter=needs", state, extra, task).match(/<article class="hb-needs-card"[^>]*>(.*?)<\/article>/s)![1];
+const home = (state: string, extra?: Partial<Snapshot>, task?: string) => render("/", state, extra, task).match(/<article class="hb-request-card"[^>]*>(.*?)<\/article>/s)![1];
 const roster = (state: string, extra?: Partial<Snapshot>, task?: string) => render("/hobs", state, extra, task).match(/<article class="hb-team-card[^"]*"[^>]*>(.*?)<\/article>/s)![0];
 
 const review = /<button type="button" class="hb-btn primary" aria-haspopup="dialog" aria-describedby="[^"]+">Review<\/button>/;
 
 it("offers a real task's request for review in the drawer, never in one click", () => {
-  const card = inbox("waiting");
-  expect(card).toContain("<h3 id=\"needs-scan\">Fern needs your approval</h3>");
+  const card = home("waiting");
+  expect(card).toMatch(/<h2 id="[^"]+">Fern needs your approval<\/h2>/);
   expect(card).toContain("<p>Pricing scan is paused until you decide.</p>");
   expect(card).toMatch(review);
   expect(card).not.toContain("Approve once");
   expect(card).not.toContain(">Deny<");
-  // Every needs-you card carries the same label, whatever kind of request it holds.
-  expect(card).toContain("<span>Fern needs you</span>");
 });
 
 it("answers the sample workshop's request in one click, worded as everywhere else", () => {
-  const card = inbox("waiting", { demo: true }, "sample");
+  const card = home("waiting", { demo: true }, "sample");
   expect(card).toContain("Fern wants to open Sample notebook");
   expect(card).toContain("Read-only, for Pricing scan only. The job is paused.");
   // Until the visitor has sent a message, trying the example outranks a request they never started.
-  expect(card).toMatch(/<button type="button" class="hb-btn" aria-describedby="needs-scan">Approve once<\/button><button type="button" class="hb-btn" aria-describedby="needs-scan">Deny<\/button>/);
-  expect(inbox("waiting", { demo: true, chatStarted: true }, "sample")).toMatch(/<button type="button" class="hb-btn primary" aria-describedby="needs-scan">Approve once<\/button>/);
+  expect(card).toMatch(/<button type="button" class="hb-btn" aria-describedby="[^"]+">Approve once<\/button><button type="button" class="hb-btn" aria-describedby="[^"]+">Deny<\/button>/);
+  expect(home("waiting", { demo: true, chatStarted: true }, "sample")).toMatch(/<button type="button" class="hb-btn primary" aria-describedby="[^"]+">Approve once<\/button>/);
   expect(card).not.toContain("aria-haspopup");
-  expect(card).toContain("<span>Fern needs you</span>");
   // The same request, the same words and the same actions, on the Team roster.
   const row = roster("waiting", { demo: true }, "sample");
   expect(row).toContain("Fern wants to open Sample notebook");
@@ -72,21 +69,21 @@ it("shows a task approval with no job behind it on the hob's Team card, for revi
   expect(row).toContain('<article class="hb-team-card asks"');
   expect(row).toContain('<p class="hb-team-title">Open the pricing page</p><p class="hb-team-meta">Paused ');
   expect(row).toContain('<p class="hb-team-question" id="request-fern">Fern needs your approval</p>');
-  // The same card in the Inbox, under the same label.
-  expect(render("/inbox?filter=needs", "done", {}, "", [approval])).toContain("<span>Fern needs you</span>");
+  // The same request, under the same words, on Home.
+  expect(render("/", "done", {}, "", [approval])).toContain(">Fern needs your approval</h2>");
   expect(row).toMatch(/<button type="button" class="hb-btn primary" aria-haspopup="dialog" aria-describedby="request-fern">Review<\/button>/);
   expect(row).not.toContain("Approve once");
 });
 
 it("sends an uncertain job to review what happened, not to an answer", () => {
-  const card = inbox("uncertain");
+  const card = home("uncertain");
   expect(card).toContain("Fern’s last step may have run");
   expect(card).toContain("Check what happened to Pricing scan before running it again.");
   expect(card).toMatch(review);
   expect(card).not.toContain("Answer");
   expect(card).not.toContain("Approve once");
   // Without a task record, the job page is where recovery happens.
-  expect(inbox("uncertain", {}, "")).toMatch(/href="\/jobs\/scan"[^>]*>Review<\/a>/);
+  expect(home("uncertain", {}, "")).toMatch(/href="\/jobs\/scan"[^>]*>Review<\/a>/);
 });
 
 it("offers review, not an answer or a new job, for a hob whose job is uncertain", () => {
@@ -135,48 +132,6 @@ const report = (approved?: number, read = true) => ({
     text: "I read the queue.\n\n## Is it *still* working?\n\nShow the step.\n\n## Where did that number come from?\n\nCite it." }] }],
   deliveries: [{ id: "support-report", bot: "fern", team: "ours", kind: "result", title: "What people keep asking us", date: "2026-12-06T12:30:00Z", artifact: "support-report", version: 1, read, archived: false, text: "" }],
 }) as unknown as Partial<Snapshot>;
-
-it("reads a report as a document with numbered findings, file chips and its version actions", () => {
-  const page = render("/inbox/support-report", "done", report());
-  expect(page).toContain('<p class="hb-paper-eyebrow">Report</p><h2>What people keep asking us</h2>');
-  expect(page).toContain('<div class="hb-report-lead"><div class="md"><p>I read the queue.</p>');
-  // Headings become numbered findings, and their titles are plain text without the Markdown markers.
-  expect(page).toMatch(/<ol class="hb-finding-list"><li class="hb-finding"><span class="hb-finding-number" aria-hidden="true">1<\/span><div><h3>Is it still working\?<\/h3>/);
-  expect(page).toContain('<span class="hb-finding-number" aria-hidden="true">2</span><div><h3>Where did that number come from?</h3>');
-  expect(page).toContain('<a class="hb-file-chip" href="/v1/hearth/artifacts/support-report/1/pdf" download="support-report.pdf"><span class="hb-file-type pdf">PDF</span><span class="hb-file-name">support-report.pdf</span><span class="hb-file-size">2 KB</span><span class="sr-only">, download</span></a>');
-  expect(page).toMatch(/<a class="hb-btn" href="[^"]+"[^>]*>Ask (<!-- -->)?Fern<\/a>/);
-  expect(page).toMatch(/<a class="hb-btn" href="\/artifacts\/support-report\?version=1&amp;section=share"[^>]*>Share<\/a>/);
-  expect(page).toContain(">Approve version</button>");
-  // Mark read and Archive are icon buttons named for their action.
-  expect(page).toMatch(/<button type="button" class="hb-icon-btn hb-reader-icon" aria-label="Mark unread" title="Mark unread">/);
-  expect(page).toMatch(/<button type="button" class="hb-icon-btn hb-reader-icon" aria-label="Archive" title="Archive">/);
-  // The version chip can take focus, so approving can move focus onto it when the button goes.
-  expect(page).toContain('<span class="hb-version-chip" tabindex="-1">v1</span>');
-  // An approved version says so, and has nothing left to approve.
-  const approved = render("/inbox/support-report", "done", report(1));
-  expect(approved).toContain('<span class="hb-version-chip" tabindex="-1">v1 · Approved</span>');
-  expect(approved).not.toContain("Approve version");
-});
-
-it("summarises a row in plain text, removing Markdown syntax and nothing else", () => {
-  const update = { id: "note", bot: "fern", team: "ours", kind: "update", title: "Queue note", date: "2026-12-06T12:30:00Z", read: true, archived: false,
-    text: "> Issue #42 is **closed**; see [the log](https://example.com) and `file_name` > limit." };
-  const row = render("/inbox", "done", { deliveries: [update] } as unknown as Partial<Snapshot>).match(/<span class="hb-row-summary">(.*?)<\/span>/s)![1];
-  expect(row).toBe("Fern · Issue #42 is closed; see the log and file_name &gt; limit.");
-});
-
-it("marks a report's row with its file type and an unread dot", () => {
-  const row = (read: boolean) => render("/inbox", "done", report(undefined, read)).match(/<button type="button" class="(hb-inbox-row[^"]*)"[^>]*>(.*?)<\/button>/s)!;
-  const [, unreadClass, unread] = row(false);
-  expect(unreadClass).toBe("hb-inbox-row on unread");
-  expect(unread).toMatch(/^<span class="hb-dot" role="img" aria-label="Unread"><\/span><span class="hb-row-tile" aria-hidden="true">PDF<\/span>/);
-  expect(unread).toContain("<strong>What people keep asking us</strong>");
-  // A read row keeps the dot's space, so titles stay aligned.
-  const [, readClass, read] = row(true);
-  expect(readClass).toBe("hb-inbox-row on");
-  expect(read).toMatch(/^<span class="hb-dot-space" aria-hidden="true"><\/span>/);
-  expect(read).not.toContain("Unread");
-});
 
 it("shows what each hob is doing now, then the team's activity", () => {
   const working = render("/hobs", "working");
@@ -250,5 +205,5 @@ it("lists job threads under the hobs in the channel list, which Inbox, Team and 
   const list = render("/threads", "waiting").replaceAll(" data-discover=\"true\"", "").match(/<nav class="hb-channel-list"[^>]*>(.*?)<\/nav>/s)![1];
   expect(list).toMatch(/<div class="hb-thread-group" role="group" aria-labelledby="([^"]+)"><div class="hb-eyebrow" id="\1">Job threads<\/div>/);
   expect(list).toContain('<a class="hb-thread-row attention" href="/threads/scan"><span class="hb-thread-number">HOB-142</span><span class="hb-thread-title"><bdi dir="auto">Pricing scan</bdi></span><span class="sr-only">, needs you, 1 request</span>');
-  for (const route of ["/inbox", "/hobs", "/schedules"]) expect(render(route, "waiting")).not.toContain("hb-thread-row");
+  for (const route of ["/", "/hobs", "/schedules"]) expect(render(route, "waiting")).not.toContain("hb-thread-row");
 });

@@ -76,7 +76,7 @@ export function ReachingYou() {
     : <input ref={zoneList} required {...ids} {...typedProps("timezone")} />;
 
   return <Section title="Reaching you">
-    <SettingRow label="In-app Inbox" hint="Every file and decision stays here." control={<span>Always on</span>} />
+    <SettingRow label="In the app" hint="Files stay in Files, and decisions wait on Home." control={<span>Always on</span>} />
     <SettingRow label="Push notifications" hint="Notify this device when a job needs attention."
       control={ids => state.demo ? <span>Sample</span> : <PushControls userId={user} labelledBy={ids["aria-labelledby"]} />} />
     <Toggle label="Quiet hours" hint="Hold browser alerts, delivery sounds and Telegram task notices while work continues."

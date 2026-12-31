@@ -10,7 +10,7 @@ import { Icon } from "../hearth/Icon";
 import { NewJob } from "../hearth/NewJob";
 import { pageTitle } from "../hearth/pageTitle";
 import { NeedsYouBanner, PhoneChips } from "../hearth/PhoneBar";
-import { botName } from "../hearth/presentation";
+import { botName, clock } from "../hearth/presentation";
 import { usePhoneLayout, WorkspaceHeader } from "../hearth/WorkspaceHeader";
 import { AccountMenu, HomeWordmark, WorkspaceIdentity } from "../hearth/WorkspaceIdentity";
 import { Button } from "../ui/button";
@@ -47,7 +47,6 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
   }, [searchable]);
   const { botId, threadId } = match?.params ?? {};
   const chat = page?.layout === "chat";
-  const home = chat && !botId && !threadId;
   const chatBot = chat ? botId : undefined;
   const wide = !page?.layout;
   const mobileDetail = !!page?.detail;
@@ -79,7 +78,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
         <a className="hb-skip" href="#hearth-main">Skip to content</a>
         {phone ? <WorkspaceHeader groups={groups} team={team} onGroupChange={setGroup} actionsRef={setTopActions}>
           <PhoneChips bots={bots} coordinator={coordinator} state={state} approvals={teamApprovals} work={work} inbox={summary} threads={threads}
-            currentBot={home ? coordinator?.id : chatBot} currentThread={threadId} />
+            currentBot={chatBot} currentThread={threadId} />
         </WorkspaceHeader> : (
           <header className={`hb-header${aside.button ? " with-chat" : ""}`}>
             {aside.button}
@@ -102,12 +101,12 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
         <MascotPortrait value={renderHearthPortrait}>
         <Beside value={aside.beside}>
         <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)} quietSample={state.demo && !state.chatStarted}
-          threadPath={id => id === aside.shown ? location.pathname : id === coordinator?.id ? "/" : `/bots/${encodeURIComponent(id)}`}>
+          threadPath={id => id === aside.shown ? location.pathname : `/bots/${encodeURIComponent(id)}`}>
         <div className={`hb-layout${aside.panel ? " with-chat" : wide ? " wide" : ""}`}>
-          {!phone && !wide && <HobList current={chatBot} home={home} thread={threadId} onSchedules={onSchedules} />}
+          {!phone && !wide && <HobList current={chatBot} thread={threadId} onSchedules={onSchedules} />}
           {aside.panel}
           <main id="hearth-main" tabIndex={-1}>
-            {error && <div className="hb-notice" role="alert">Latest status unavailable. {error} <Button onClick={retry}>Retry</Button></div>}
+            {error && <div className="hb-notice" role="alert"><strong>Can’t reach Hob just now.</strong> This is how things were at {clock(state.now || Date.now())}. {error} <Button onClick={retry}>Try now</Button></div>}
             {/* Only phones show this. Elsewhere it is under the hob list. */}
             {state.prefs.checksPaused && !onSchedules && <p className="hb-notice hb-paused-note">Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
             {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}

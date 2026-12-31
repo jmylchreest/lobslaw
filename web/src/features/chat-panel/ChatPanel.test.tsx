@@ -48,8 +48,8 @@ describe("the chat panel", () => {
     setPanelOpen(true);
   });
 
-  it("is on Files, Schedules, a report and the Settings pages", () => {
-    expect(pages.filter(page => page.chat).map(page => page.path)).toEqual(["/artifacts", "/schedules", "/settings/delivery", "/artifacts/:artifactId", "/settings/system"]);
+  it("is on Home, Files, Schedules, Settings, a report and a delivery", () => {
+    expect(pages.filter(page => page.chat).map(page => page.path)).toEqual(["/", "/artifacts", "/schedules", "/settings/delivery", "/inbox/:deliveryId", "/artifacts/:artifactId", "/settings/system"]);
   });
 
   it("keeps a reply's top heading below the page's", () => {

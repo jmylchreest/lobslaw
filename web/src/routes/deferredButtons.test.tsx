@@ -47,6 +47,7 @@ vi.mock("react/jsx-dev-runtime", async (original) => {
 vi.mock("react-router-dom", () => ({
   Link: ({ to, children }: { to: string; children: React.ReactNode }) => <a href={to}>{children}</a>,
   useNavigate: () => state.navigate,
+  useSearchParams: () => [new URLSearchParams()],
 }));
 vi.mock("../App", () => ({ Page: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("../components/Mascot", () => ({ Mascot: () => null }));

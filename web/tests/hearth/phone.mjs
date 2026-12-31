@@ -5,7 +5,7 @@ import { assertHobAccessibility, assertTapArea, fillBoard, workshop } from "./wo
 
 await workshop(async ({ browser, origin, post, snapshot }) => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: "block", timezoneId: "UTC" });
-  await page.goto(origin);
+  await page.goto(origin + "/bots/bracken");
   await page.getByRole("textbox",{name:"Message"}).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const assertPhoneWorkspaceHeader = async () => {
@@ -18,17 +18,20 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     }), "phone workspace header wrapped or overflowed");
   };
   await assertPhoneWorkspaceHeader();
-  // The header is the same on every page, apart from the open room's own buttons.
+  // The header is the same on every page that has one, apart from the open room's own buttons.
   const phoneHeader = () => page.locator(".hb-top").evaluate(header => [...header.querySelectorAll(".hb-workshop, .hb-chips a")].map(el => el.textContent.trim()));
-  const phoneHomeHeader = await phoneHeader();
-  await page.goto(origin + "/inbox");
-  await page.getByRole("heading", { name: "Inbox", exact: true }).waitFor();
-  await assertPhoneWorkspaceHeader();
-  assert.deepEqual(await phoneHeader(), phoneHomeHeader);
+  const phoneChatHeader = await phoneHeader();
+  for (const [path, heading] of [["/artifacts", "Files"], ["/schedules", "Schedules"]]) {
+    await page.goto(origin + path);
+    await page.getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${heading} scrolls sideways on a phone`);
+    await assertPhoneWorkspaceHeader();
+    assert.deepEqual(await phoneHeader(), phoneChatHeader);
+  }
 
   // Answered first, so only the requests asked for below are waiting.
   await post("/v1/hearth/jobs/pricing-scan", { action: "approve" });
-  // On a touch phone, Send, the /job chip, Today's Review, the drawer's Close and the builder's options each take a 44px tap; /schedule steps aside there.
+  // On a touch phone, Send, the /job chip, a Home card's Review, the drawer's Close and the builder's options each take a 44px tap; /schedule steps aside there.
   {
     const touchContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block", timezoneId: "UTC" });
     const touchTask = { id: "touch-task", actor: "bot:pip", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
@@ -36,15 +39,16 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await touchContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [touchTask] } }));
     await touchContext.route(url => url.pathname === "/v1/task-approvals/touch-task", route => route.fulfill({ json: { record: touchTask } }));
     const touchPage = await touchContext.newPage();
-    await touchPage.goto(origin);
+    await touchPage.goto(origin + "/bots/bracken");
     await touchPage.getByRole("textbox", { name: "Message", exact: true }).waitFor();
     assert.ok(await touchPage.evaluate(() => matchMedia("(pointer: coarse)").matches), "the phone did not report a coarse pointer");
     for (const name of ["Send", "New job"]) await assertTapArea(name, touchPage.getByRole("button", { name, exact: true }));
     await expect(touchPage.getByRole("button", { name: "New schedule", exact: true })).toBeHidden();
-    await touchPage.getByRole("button", { name: "Today", exact: true }).click();
-    const touchReview = touchPage.getByRole("dialog", { name: "Today", exact: true }).getByRole("region", { name: "Needs you", exact: true }).getByRole("button", { name: "Review", exact: true });
-    await assertTapArea("Today's Review", touchReview);
-    await assertTapArea("Today's Ask why", touchPage.getByRole("dialog", { name: "Today", exact: true }).getByRole("region", { name: "Needs you", exact: true }).getByRole("button", { name: "Ask why", exact: true }));
+    await touchPage.goto(origin);
+    const touchCard = touchPage.getByRole("main").getByRole("article", { name: "Pip needs your approval", exact: true });
+    const touchReview = touchCard.getByRole("button", { name: "Review", exact: true });
+    await assertTapArea("The card's Review", touchReview);
+    await assertTapArea("The card's Ask why", touchCard.getByRole("button", { name: "Ask why", exact: true }));
     await touchReview.click();
     const touchDrawer = touchPage.getByRole("dialog", { name: "Pip needs your approval", exact: true });
     await touchDrawer.getByText("tool:web_fetch https://example.com/prices", { exact: true }).waitFor();
@@ -79,17 +83,16 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await assertTapArea("Change time zone", touchPage.getByRole("button", { name: "Change time zone", exact: true }));
     await assertTapArea("The time", touchPage.getByLabel("Time", { exact: true }));
     await assertTapArea("Create schedule", touchPage.getByRole("button", { name: "Create schedule", exact: true }));
-    // The reader's back link and 32px icon buttons reach 44px by overhang on a touch phone.
-    await touchPage.goto(origin + "/inbox");
-    await touchPage.getByRole("region", { name: "Inbox", exact: true }).getByRole("button", { name: /What people keep asking us/ }).first().click();
-    const touchReader = touchPage.getByRole("region", { name: "Delivery", exact: true });
-    await touchReader.getByRole("heading", { level: 2 }).waitFor();
-    await assertTapArea("The Inbox back link", touchPage.getByRole("link", { name: "Back to Inbox", exact: true }));
-    await assertTapArea("Mark read", touchReader.getByRole("button", { name: /^Mark (un)?read$/ }));
-    await assertTapArea("Archive", touchReader.getByRole("button", { name: "Archive", exact: true }));
-    await touchPage.goto(origin + "/inbox");
-    await assertTapArea("The Archived filter", touchPage.getByRole("button", { name: "Archived", exact: true }));
-    await assertTapArea("The Inbox card's Ask why", touchPage.getByRole("article", { name: "Pip needs your approval", exact: true }).getByRole("button", { name: "Ask why", exact: true }));
+    // A report's and a note's controls, and the way back.
+    const touchReader = touchPage.getByRole("main");
+    for (const [title, buttons] of [["What people keep asking us", ["Download", "Share", "More actions"]], ["Your morning brief", ["Mark unread", "Archive"]]]) {
+      await touchPage.goto(origin + "/artifacts");
+      await assertTapArea("The Archived filter", touchReader.getByRole("button", { name: "Archived", exact: true }));
+      await touchReader.getByRole("link", { name: new RegExp(`^${title}`) }).click();
+      await touchReader.getByRole("heading", { name: title, level: 1, exact: true }).waitFor();
+      await assertTapArea(`${title}'s All files`, touchReader.getByRole("link", { name: "All files", exact: true }));
+      for (const name of buttons) await assertTapArea(`${title}'s ${name}`, touchReader.getByRole("button", { name, exact: true }));
+    }
     await touchContext.close();
   }
 
@@ -111,15 +114,15 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       await route.fulfill({ response, json: body });
     });
     const phonePage = await phoneContext.newPage();
-    await phonePage.goto(origin);
+    await phonePage.goto(origin + "/bots/bracken");
     await phonePage.getByRole("textbox", { name: "Message", exact: true }).waitFor();
     assert.ok(await phonePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the phone chat scrolls sideways");
     const top = phonePage.locator(".hb-top");
-    // Chat and Board live in the bottom bar only, and the room's buttons share the top row, so the chat starts under 160px.
+    // Home and Board live in the bottom bar only, and the room's buttons share the top row, so the chat starts under 160px.
     assert.equal(await top.getByRole("group", { name: "View" }).count(), 0, "the phone header still has a Chat/Board switch");
-    const today = top.getByRole("button", { name: "Today", exact: true });
-    await expect(today).toBeVisible();
-    assert.ok((await phonePage.locator(".thread").boundingBox()).y < 160, "the phone header is 160px or taller");
+    const threadBox = await phonePage.locator(".thread").boundingBox();
+    assert.ok(threadBox.y < 160, "the phone header is 160px or taller");
+    assert.ok(Math.min(threadBox.y + threadBox.height, (await phonePage.locator(".composer-reveal").boundingBox()).y) - threadBox.y >= 120, "the header and composer hid the thread");
     await expect(phonePage.getByRole("heading", { name: "Bracken", level: 1 })).toHaveCount(1);
     const chips = top.getByRole("navigation", { name: "Hobs and jobs", exact: true });
     const bracken = chips.getByRole("link", { name: /^Bracken, / });
@@ -127,9 +130,8 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     const jobChip = chips.getByRole("link", { name: /^HOB-\d+, .+, needs you, 1 request$/ }).first();
     await jobChip.waitFor({ timeout: 30_000 });
     const sections = phonePage.getByRole("navigation", { name: "Sections", exact: true });
-    for (const [name, target] of [["Today", today],
-      ["the Bracken chip", bracken], ["the job chip", jobChip], ["the wordmark", top.getByRole("link", { name: "Hob home", exact: true })],
-      ...["Chat", "Board", "Inbox", "Schedules"].map(tab => [`the ${tab} tab`, sections.getByRole("link", { name: tab, exact: true })]), ["More", sections.getByRole("button", { name: "More", exact: true })]]) {
+    for (const [name, target] of [["the Bracken chip", bracken], ["the job chip", jobChip], ["the wordmark", top.getByRole("link", { name: "Hob home", exact: true })],
+      ...["Home", "Board", "Schedules", "Files"].map(tab => [`the ${tab} tab`, sections.getByRole("link", { name: tab, exact: true })]), ["More", sections.getByRole("button", { name: "More", exact: true })]]) {
       await assertTapArea(name, target);
     }
     // One line says what waits on you; Review opens the review drawer for a real request, and decides nothing.
@@ -139,12 +141,14 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await assertTapArea("the needs-you banner", banner);
     assert.equal(await banner.evaluate(el => getComputedStyle(el.querySelector(".hb-phone-banner-text")).whiteSpace), "nowrap", "the banner wraps");
     await expect(phonePage.locator(".hb-room .hb-decision-pill")).toBeHidden();
+    const composer = phonePage.getByRole("textbox", { name: "Message", exact: true }), composerBox = await composer.boundingBox();
     await banner.click();
     const phoneDrawer = phonePage.getByRole("dialog", { name: "Fern needs your approval", exact: true });
     await phoneDrawer.getByText("tool:web_fetch https://example.com/rates", { exact: true }).waitFor();
     await phonePage.keyboard.press("Escape");
     await phoneDrawer.waitFor({ state: "detached" });
     assert.ok(await banner.evaluate(el => el === document.activeElement), "closing the drawer did not return to the banner");
+    assert.deepEqual(await composer.boundingBox(), composerBox, "the drawer moved the composer");
     assert.deepEqual(decided, [], "the banner decided a request");
     await assertHobAccessibility(phonePage);
     // A job chip opens its thread, whose header keeps Work record on the title's row.
@@ -153,14 +157,14 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await phonePage.waitForURL(/\/threads\/[^/]+$/);
     await expect(jobChip).toHaveAttribute("aria-current", "page");
     await expect(phonePage.getByRole("main").locator(".room-head .hb-thread-id")).toHaveText(number);
-    await expect(sections.getByRole("link", { name: "Chat", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(sections.getByRole("link", { name: "Home", exact: true })).toHaveClass(/\bactive\b/);
     const workRecord = phonePage.getByRole("main").getByRole("link", { name: "Work record", exact: true });
     const [recordBox, titleBox] = [await workRecord.boundingBox(), await phonePage.getByRole("main").locator(".room-head h1").boundingBox()];
     assert.ok(recordBox.y < titleBox.y + titleBox.height && recordBox.y + recordBox.height > titleBox.y, "Work record wrapped below the thread title");
     assert.ok(recordBox.x + recordBox.width <= 390, "Work record overflowed the phone");
     await assertTapArea("Work record", workRecord);
-    // The bottom bar reaches Inbox and Schedules; More reaches Team, Files, All jobs, Settings and Search.
-    for (const [tab, path, heading] of [["Inbox", "/inbox", "Inbox"], ["Schedules", "/schedules", "Schedules"]]) {
+    // The bottom bar reaches Files and Schedules; More reaches Team, All jobs, Settings and Search.
+    for (const [tab, path, heading] of [["Files", "/artifacts", "Files"], ["Schedules", "/schedules", "Schedules"]]) {
       await sections.getByRole("link", { name: tab, exact: true }).click();
       await phonePage.waitForURL(origin + path);
       await phonePage.getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
@@ -168,7 +172,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     }
     const more = sections.getByRole("button", { name: "More", exact: true });
     const sheet = phonePage.getByRole("dialog", { name: "More", exact: true });
-    for (const [name, path, heading] of [["Team", "/hobs", "Your team"], ["Files", "/artifacts", "Files"], ["All jobs", "/threads", "All jobs"], ["Settings", "/settings/delivery", "Settings"]]) {
+    for (const [name, path, heading] of [["Team", "/hobs", "Your team"], ["All jobs", "/threads", "All jobs"], ["Settings", "/settings/delivery", "Settings"]]) {
       await more.click();
       await assertTapArea(`More's ${name}`, sheet.getByRole("link", { name, exact: true }));
       await sheet.getByRole("link", { name, exact: true }).click();
@@ -214,13 +218,23 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     });
     assert.deepEqual(boardFit, { columns: 3, ids: boardFit.ids, problems: [] }, "the phone Board does not fit");
     assert.ok(boardFit.ids > 0, "the phone Board showed no job IDs to measure");
-    await sections.getByRole("link", { name: "Chat", exact: true }).click();
+    await sections.getByRole("link", { name: "Home", exact: true }).click();
     await phonePage.waitForURL(origin + "/");
     await sections.getByRole("link", { name: "Board", exact: true }).click();
     await phonePage.waitForURL(origin + "/board");
-    // Desktop keeps its header and channel list, with none of the phone's controls.
+    // More fits the phone, and closes when the window widens.
+    await more.click();
+    await sheet.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+    const sheetBox = await sheet.boundingBox();
+    assert.ok(sheetBox.x >= 0 && sheetBox.x + sheetBox.width <= 390, `More runs off the phone: ${JSON.stringify(sheetBox)}`);
     await phonePage.setViewportSize({ width: 1440, height: 900 });
-    await phonePage.goto(origin);
+    await phonePage.locator(".hb-header").waitFor();
+    assert.equal(await phonePage.locator("dialog[open]").count(), 0, "More stayed open over the desktop page");
+    const jump = phonePage.getByRole("button", { name: "Jump to job, hob or file", exact: true });
+    await jump.focus();
+    await expect(jump, "the page stayed inert after More closed").toBeFocused();
+    // Desktop keeps its header and channel list, with none of the phone's controls.
+    await phonePage.goto(origin + "/bots/bracken");
     await phonePage.locator(".hb-header").waitFor();
     for (const selector of [".hb-top", ".hb-chips", ".hb-tabbar", ".hb-phone-banner", ".hb-top-actions"]) {
       assert.equal(await phonePage.locator(selector).count(), 0, `desktop shows the phone's ${selector}`);

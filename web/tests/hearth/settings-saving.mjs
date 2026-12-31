@@ -308,8 +308,8 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await check("17 the page holds GitHub's place while it answers", async ({ page, toggle }) => {
     await page.route("**/v1/github", async route => { await sleep(1500); await route.fulfill({ json: { connected: false, pending: false } }).catch(() => {}); });
     await page.reload();
-    const below = toggle("Show the Today panel");
-    await page.getByRole("region", { name: "Latest deliveries" }).waitFor();
+    const below = toggle("Show tool activity in chat");
+    await page.getByRole("region", { name: "Latest in Files" }).waitFor();
     await sleep(300);
     const before = await below.boundingBox();
     await page.getByText("Not connected", { exact: true }).waitFor();
@@ -325,7 +325,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   });
 
   await check("19 phone links are big enough to tap", async ({ page }) => {
-    for (const link of [page.getByRole("link", { name: /^System settings/ }), page.getByRole("region", { name: "Latest deliveries" }).locator(".hb-setting-label a").first()]) {
+    for (const link of [page.getByRole("link", { name: /^System settings/ }), page.getByRole("region", { name: "Latest in Files" }).locator(".hb-setting-label a").first()]) {
       const box = await link.boundingBox();
       assert.ok(box.height >= 44, `${await link.textContent()} is ${box.height}px`);
     }
@@ -419,9 +419,9 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await page.route("**/v1/github", async route => { await sleep(1000); await route.fulfill({ status: 404, json: { error: "not found" } }).catch(() => {}); });
     await page.reload();
     await page.getByText("Checking your connection…").waitFor();
-    const before = await toggle("Show the Today panel").boundingBox();
+    const before = await toggle("Show tool activity in chat").boundingBox();
     await page.getByText("GitHub is not set up on this node.").waitFor();
-    assert.deepEqual(await toggle("Show the Today panel").boundingBox(), before);
+    assert.deepEqual(await toggle("Show tool activity in chat").boundingBox(), before);
   }, { live: true });
 
   await check("27 a held quiet time is tied to its fields, and goes with them", async ({ from, until, alert }) => {

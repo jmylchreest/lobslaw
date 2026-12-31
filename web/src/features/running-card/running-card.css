@@ -1,0 +1,7 @@
+.hb-running { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.hb-running li { display: grid; gap: 2px; }
+.hb .hb-running a { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; color: var(--hb-ink); }
+.hb .hb-running a > span:first-child { min-width: 0; }
+.hb .hb-running a:hover > span:first-child { text-decoration: underline; text-underline-offset: 3px; }
+.hb-running-said { flex: none; color: var(--hb-muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 660px) { .hb .hb-running a { min-height: 44px; } }

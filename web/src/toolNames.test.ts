@@ -3,13 +3,13 @@ import { hobStarters } from "./hearth/hobStarters";
 import { toolDisplayName } from "./toolNames";
 
 it.each([
-  ["post_hob_delivery", "Send to your Inbox"],
+  ["post_hob_delivery", "Send to Files"],
   ["post_hob_progress", "Report progress"],
   ["fetch_url", "Read a web page"],
   ["web_search", "Search the web"],
   ["watch_create", "Set up a watch"],
   ["current_time", "Check the time"],
-  ["inbox_list", "Check your Inbox"],
+  ["inbox_list", "Check its inbox"],
   ["read_file", "Read a file"],
   ["github_pull_request_diff", "Read pull request changes"],
   ["custom_tool-id", "Custom tool id"],
