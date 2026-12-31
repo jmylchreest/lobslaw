@@ -126,7 +126,7 @@ it("shows the frozen target and effective redacted parameters with once approval
  expect(html).toContain("brightness");
  expect(html).toContain("42");
  expect(html).toContain("[REDACTED]");
- expect(html).toContain("Credentials and secrets are redacted.");
+ expect(html).toContain("Some passwords and keys may be hidden.");
  expect(html).toContain("Approve once");
  expect(html).not.toContain("Allow this operation");
  expect(html).not.toContain("for this task</button>");
@@ -136,5 +136,12 @@ it("omits effective parameters for an empty protobuf map", () => {
   const html = render("WAITING", { action: "device:set", resource: "light.kitchen", parameters: {} });
   expect(html).toContain("Requested operation");
   expect(html).not.toContain("Effective parameters");
-  expect(html).not.toContain("Credentials and secrets are redacted.");
+  expect(html).not.toContain("Some passwords and keys may be hidden.");
+});
+
+it("holds a card's choices while it is new, and shows hidden characters as codes", () => {
+  const html = render("WAITING", { action: "file:write", resource: "a\u2800b", parameters: { note: "c\u3164d" } });
+  expect(html).toContain("a\\u{2800}b");
+  expect(html).toContain("c\\u{3164}d");
+  expect(html).toMatch(/<button class="btn primary" aria-disabled="true"[^>]*>Approve once/);
 });

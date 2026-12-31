@@ -160,10 +160,6 @@
 
 /* A pending decision sits on warm paper with a quiet rule, not a coloured stripe. */
 
-.hb-drawer-skeleton { display: grid; gap: 8px; }
-.hb-drawer-skeleton i { display: block; width: 70%; height: 12px; border-radius: var(--hb-radius-xs); background: var(--hb-press); animation: hb-drawer-pulse 1.2s ease-in-out infinite alternate; }
-.hb-drawer-skeleton i + i { width: 45%; }
-@keyframes hb-drawer-pulse { from { opacity: .6; } to { opacity: 1; } }
 
 /* ---------- the Today sheet, below the column width ---------- */
 
@@ -209,7 +205,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hb-drawer-skeleton i { animation: none; }
   .hb-live-job,.hb-room .hb-files a { transition: none; }
 }
 @keyframes hb-today-fade { from { opacity: 0; } }

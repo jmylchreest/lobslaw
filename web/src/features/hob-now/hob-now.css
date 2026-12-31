@@ -8,3 +8,4 @@
 .hb-now .hb-work-progress { justify-self: stretch; }
 .hb-now .hb-request-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 660px) { .hb .hb-now a { display: inline-flex; align-items: center; min-height: 44px; } }
+.hb-now-words { white-space: pre-wrap; }

@@ -2,9 +2,9 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefO
 import { api, ApiError, type LearnedChange, type LearnedReview } from "../../api";
 import { useLoad } from "../../components/ui";
 import { moveFocus } from "../../lib/focus";
+import { oneLine, reveal } from "../../lib/hiddenText";
 import { diffLines, type LineDiff } from "../../lib/lineDiff";
 import { Button } from "../../ui/button";
-import { oneLine, reveal } from "../../ui/code-block";
 import { Menu } from "../../ui/menu";
 import { Notice } from "../../ui/notice";
 import { Body, FirstChange } from "./Body";

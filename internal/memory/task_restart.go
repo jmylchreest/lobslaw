@@ -81,12 +81,16 @@ func restartDeadline(item *pb.BotInboxItem, now time.Time) (time.Time, bool) {
 
 func (s *TaskApprovalStore) ownerTaskMetadata(r *pb.TaskApprovalRecord) *pb.TaskApprovalRecord {
 	out := taskMetadata(r)
+	s.markRestartable(out)
+	return out
+}
+
+func (s *TaskApprovalStore) markRestartable(r *pb.TaskApprovalRecord) {
 	if restartCandidate(r) && s.store.taskRestartActive() {
 		if item, err := s.restartInbox(r); err == nil && restartInputAvailable(r, item) {
-			_, out.Restartable = restartDeadline(item, s.now())
+			_, r.Restartable = restartDeadline(item, s.now())
 		}
 	}
-	return out
 }
 
 func (s *Store) taskRestartActive() bool {

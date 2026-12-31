@@ -1,9 +1,10 @@
 import { useId } from "react";
 import { Link } from "react-router-dom";
-import { RequestActions } from "../../hearth/ApprovalDrawer";
 import { WorkProgress } from "../../hearth/HobProgress";
 import { threadPath } from "../../hearth/jobThreads";
 import { age, listTime, nextRunParts, requestCopy } from "../../hearth/presentation";
+import { RequestActions } from "../../hearth/requestActions";
+import { oneLine } from "../../lib/hiddenText";
 import type { HobNowView } from "../../lib/hobNow";
 import "./hob-now.css";
 
@@ -39,8 +40,8 @@ export function HobNow({ now }: { now: HobNowView }) {
     return <div className="hb-now">
       {resting}
       <p className="hb-now-line" id={question}>{copy.heading}</p>
-      <p>{copy.detail}</p>
-      <p className="hb-now-quiet">{request ? <>{number(request.number)}{request.title}</> : ask?.operation?.summary || "Task approval"}{since && `, paused ${age(since).replace("Just now", "just now")}`}</p>
+      <p className="hb-now-words">{copy.detail}</p>
+      <p className="hb-now-quiet">{request ? <>{number(request.number)}{request.title}</> : oneLine(ask?.operation?.summary || "Task approval")}{since && `, paused ${age(since).replace("Just now", "just now")}`}</p>
       <RequestActions bot={bot.id} name={name} job={request} approval={request ? approval : ask} task={ask?.id} demo={demo} describedBy={question}
         fallback={request ? jobPath(request.id) : `/approvals/${encodeURIComponent(ask!.id)}`} />
     </div>;
@@ -52,7 +53,7 @@ export function HobNow({ now }: { now: HobNowView }) {
       {resting}
       <p className="hb-now-line" id={question}>{copy.heading}</p>
       <p className="hb-now-quiet">{number(review.number)}{review.title}</p>
-      <p>{copy.detail}</p>
+      <p className="hb-now-words">{copy.detail}</p>
       <Link className="hb-btn" to={jobPath(review.id)} aria-describedby={question}>Review what happened</Link>
       {active ? <><p className="hb-now-quiet">Also working on <Link to={jobPath(active.id)}>{active.title}</Link></p>
         <Link className="hb-now-link" to={threadPath(active.id)}>Open job thread</Link></> : lastDelivered}

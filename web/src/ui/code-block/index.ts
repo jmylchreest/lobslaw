@@ -1,1 +1,1 @@
-export { CodeBlock, oneLine, reveal } from "./CodeBlock";
+export { CodeBlock } from "./CodeBlock";

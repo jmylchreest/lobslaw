@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { DecisionNotices } from "../features/decision-notices";
 import { Link, Route, Routes, useLocation, useMatch } from "react-router-dom";
 import { safeTitle } from "../hearth/jobThreads";
 import { MascotPortrait } from "../components/Mascot";
-import { ApprovalDrawerProvider } from "../hearth/ApprovalDrawer";
+import { RequestActionsProvider } from "../hearth/requestActions";
 import { CommandBar } from "../hearth/CommandBar";
 import { isCommandShortcut } from "../hearth/commandItems";
 import { PortraitSlots, renderHearthPortrait, workshopPortraits } from "../hearth/HobPortrait";
@@ -86,7 +87,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
         )}
         <MascotPortrait value={renderHearthPortrait}>
         <Beside value={aside.beside}>
-        <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)} quietSample={state.demo && !state.chatStarted}
+        <RequestActionsProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} quietSample={state.demo && !state.chatStarted}
           threadPath={id => id === aside.shown ? location.pathname : `/bots/${encodeURIComponent(id)}`}>
         <div className={`hb-layout${aside.panel ? " with-chat" : wide ? " wide" : ""}`}>
           {!phone && !wide && <HobList current={chatBot} onSchedules={onSchedules} />}
@@ -95,12 +96,13 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
             {error && <div className="hb-notice" role="alert"><strong>Can’t reach Hob just now.</strong> This is how things were at {clock(state.now || Date.now())}. {error} <Button onClick={retry}>Try now</Button></div>}
             {/* Only phones show this. Elsewhere it is under the hob list. */}
             {state.prefs.checksPaused && !onSchedules && <p className="hb-notice hb-paused-note">Automatic source checks paused. <Link to="/schedules">Resume on Schedules →</Link></p>}
+            <DecisionNotices />
             {message && <div className="hb-receipt" role="status">{message}<button onClick={() => setMessage("")} aria-label="Dismiss message">×</button></div>}
             {phone && chat && <NeedsYouBanner />}
             {routes}
           </main>
         </div>
-        </ApprovalDrawerProvider>
+        </RequestActionsProvider>
         </Beside>
         </MascotPortrait>
         {phone && sectionNav}

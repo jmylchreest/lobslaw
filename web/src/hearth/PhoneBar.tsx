@@ -1,13 +1,12 @@
 import { useNavigate, Link } from "react-router-dom";
 import type { Bot, InboxItem, TaskApproval } from "../api";
 import { useChatSessions } from "../components/ChatSessions";
-import { useApprovalDrawer } from "./ApprovalDrawer";
 import { useDesk } from "../frame/DeskProvider";
 import { HobPortrait as Portrait } from "./HobPortrait";
 import { threadLabel, threadPath, type JobThread } from "./jobThreads";
 import type { Snapshot } from "./model";
 import { hobRequests, jobChips, phoneDecisions, type PhoneDecision } from "./phone";
-import { botName, hobStatus, isSampleRequest, requestCopy, type InboxSummary } from "./presentation";
+import { botName, hobStatus, isSampleRequest, type InboxSummary } from "./presentation";
 
 /** The phone's chips row: each hob with its status ring and requests, then a chip per open job thread. */
 export function PhoneChips({ bots, coordinator, state, approvals, work, inbox, threads, currentBot }: {
@@ -45,23 +44,19 @@ const decisionText = (decision: PhoneDecision, name: string) =>
     : decision.kind === "job" && decision.job.state === "uncertain" || decision.kind === "task" && decision.approval.state === "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN" ? `${name} needs you to check a step`
       : `${name} needs permission`;
 
-/** The phone's one-line needs-you banner. Review opens the review drawer for a real request; the sample's one-click request and a hob's question open where they are answered. */
+/** The phone's one-line needs-you banner. Review opens the page for a real request; the sample's one-click request and a hob's question open where they are answered. */
 export function NeedsYouBanner() {
-  const { inbox, threads, bots, state, taskRecords } = useDesk();
-  const drawer = useApprovalDrawer();
+  const { inbox, threads, bots, state } = useDesk();
   const navigate = useNavigate();
   const { first, more } = phoneDecisions(inbox, threads);
   if (!first) return null;
   const name = botName(bots, first.bot);
   const chatPath = `/bots/${encodeURIComponent(first.bot)}`;
   const review = () => {
-    if (first.kind === "task") return drawer?.open({ task: first.approval.id, bot: first.bot, heading: requestCopy({ name, approval: first.approval }).heading });
+    if (first.kind === "task") return navigate(`/approvals/${encodeURIComponent(first.approval.id)}`);
     if (first.kind === "prompt") return navigate(chatPath);
     const { job, thread } = first;
-    if (job.task && !isSampleRequest(job, state.demo)) {
-      const approval = taskRecords.find(t => t.id === job.task);
-      return drawer?.open({ task: job.task, bot: job.bot, heading: requestCopy({ name, job, approval, demo: state.demo }).heading, job: job.id });
-    }
+    if (job.task && !isSampleRequest(job, state.demo)) return navigate(`/approvals/${encodeURIComponent(job.task)}`);
     navigate(thread ? threadPath(thread.id) : chatPath);
   };
   const label = first.kind === "job" && first.thread ? threadLabel(first.thread) : undefined;

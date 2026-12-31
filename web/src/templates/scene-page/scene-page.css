@@ -37,4 +37,6 @@
   .hb .hb-scene-page .hb-page-intro { margin-top: 8px; font-size: var(--hb-text-lead); }
   .hb-scene-ground { flex-grow: 0; height: clamp(170px, 27dvh, 300px); min-height: 0; }
   .hb-scene-cards { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .hb-scene-page.low .hb-scene-ground { height: 24px; }
+  .hb-scene-page.low .hb-page-layout, .hb-scene-page.low .hb-page-main { gap: 10px; }
 }

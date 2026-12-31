@@ -47,7 +47,7 @@ export function KeepFocus({ children, fallback }: { children: ReactNode; fallbac
     // The same link elsewhere, else the nearest row still here, else the link now in its place.
     const links = last.href === null ? [] : shown(last.root, "a[href]"), row = last.rows.find(row => row.isConnected);
     const to = links.find(link => link.getAttribute("href") === last.href)
-      ?? (last.rows.length ? row && shown(row, CONTROLS)[0] : links[last.index] ?? links.at(-1));
+      ?? (last.rows.length ? row && shown(row, CONTROLS).find(el => !el.closest("[data-no-autofocus]")) : links[last.index] ?? links.at(-1));
     moveFocus(null, to ?? fallback?.current ?? (last.root.isConnected ? heading(last.root) : null) ?? document.getElementById("hearth-main"));
   }
   useLayoutEffect(settle);

@@ -2,7 +2,7 @@ import { createContext, use, useCallback, useEffect, useRef, useState, type Reac
 import { useNavigate } from "react-router-dom";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { useChatAsks } from "../components/ChatSessions";
-import { TASK_DECIDED } from "../hearth/ApprovalDrawer";
+import { TASK_DECIDED } from "../lib/taskDecision";
 import { jobThreads, type JobThread } from "../hearth/jobThreads";
 import { liveJobsForRoom } from "../hearth/liveJobs";
 import { hearthApi, inQuietHours, type Snapshot } from "../hearth/model";

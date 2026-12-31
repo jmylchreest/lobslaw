@@ -19,8 +19,9 @@ import { SharedReport } from "./pages/report/SharedReport";
 import { Schedules } from "./pages/schedules/Schedules";
 import { Settings } from "./pages/settings/Settings";
 import { SystemSettings } from "./pages/system-settings/SystemSettings";
+import { Request } from "./pages/request/Request";
+import { Requests } from "./pages/requests/Requests";
 import { Watch } from "./pages/watch/Watch";
-import { TaskApprovals } from "./routes/TaskApprovals";
 
 function HomeAddress() {
   const { coordinator } = useDesk();
@@ -92,8 +93,8 @@ export const pages: readonly Page[] = [
   { path: "/settings/system", title: "Settings", element: <SystemSettings />, chat: () => undefined, parent: "/settings/delivery" },
   { path: "/bots/new", title: "Add a hob", element: <AddHobPage />, parent: "/hobs", chat: () => undefined },
   { path: "/bots/:botId", element: <Conversation />, layout: "chat", parent: "/" },
-  { path: "/approvals", title: "Approvals", element: <TaskApprovals />, parent: "/" },
-  { path: "/approvals/:taskId", title: "Approvals", element: <TaskApprovals />, parent: "/" },
+  { path: "/approvals", title: "Requests", element: <Requests />, parent: "/", chat: () => undefined },
+  { path: "/approvals/:taskId", title: "Requests", element: <Request />, parent: "/", detail: true, chat: ({ taskId }, desk) => desk.taskRecords.find(task => task.id === taskId)?.actor.replace(/^bot:/, "") },
   { path: "/learned", title: "Learned", element: <Learned />, parent: "/hobs", chat: () => undefined },
 
   // Old addresses.

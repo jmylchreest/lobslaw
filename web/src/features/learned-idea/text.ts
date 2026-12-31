@@ -1,4 +1,4 @@
-import { reveal } from "../../ui/code-block";
+import { reveal } from "../../lib/hiddenText";
 
 // Spaces, and letters that draw as nothing.
 const BLANK = /^[\s\u2800\u3164\uffa0\u115f\u1160]*$/;

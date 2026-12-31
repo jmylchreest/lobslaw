@@ -1,8 +1,8 @@
 import { LearnedIdeas, provenance, useLearnedQueue } from "../../features/learned-idea";
 import { useDesk } from "../../frame/DeskProvider";
 import { botName } from "../../hearth/presentation";
+import { oneLine } from "../../lib/hiddenText";
 import { ScenePage } from "../../templates/scene-page";
-import { oneLine } from "../../ui/code-block";
 
 export function Learned() {
   const { bots, setMessage } = useDesk();

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { UNCONFIRMED_SEND, useBotChat } from "../../components/ChatSessions";
 import { Composer } from "../../components/Composer";
 import { Markdown } from "../../components/Markdown";
-import { PendingRequestCard } from "../../hearth/ApprovalDrawer";
+import { PendingRequestCard } from "../../hearth/requestActions";
 import { HobPortrait } from "../../hearth/HobPortrait";
 import { sendReply, threadDraftKey, threadName, type JobThread, type ThreadEntry } from "../../hearth/jobThreads";
 import { listTime } from "../../hearth/presentation";

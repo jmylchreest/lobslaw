@@ -38,9 +38,9 @@ const home = (state: string, extra?: Partial<Snapshot>, task?: string) => render
 const card = (html: string, hob = "fern") => html.match(new RegExp(`<article class="hb-hob-card"[^>]*aria-labelledby="hob-${hob}">(.*?)</article>`, "s"))![0];
 const roster = (state: string, extra?: Partial<Snapshot>, task?: string) => card(render("/hobs", state, extra, task));
 
-const review = /<button type="button" class="hb-btn primary" aria-haspopup="dialog" aria-describedby="[^"]+">Review<\/button>/;
+const review = /<a class="hb-btn primary" aria-describedby="[^"]+" href="\/approvals\/[^"]+"[^>]*>Review<\/a>/;
 
-it("offers a real task's request for review in the drawer, never in one click", () => {
+it("offers a real task's request for review on its page, never in one click", () => {
   const asked = home("waiting");
   expect(asked).toMatch(/<h2 id="[^"]+">Fern needs your approval<\/h2>/);
   expect(asked).toContain("<p>Pricing scan is paused until you decide.</p>");
@@ -56,7 +56,7 @@ it("answers the sample workshop's request in one click, worded as everywhere els
   // Until the visitor has sent a message, trying the example outranks a request they never started.
   expect(asked).toMatch(/<button type="button" class="hb-btn" aria-describedby="[^"]+">Approve once<\/button><button type="button" class="hb-btn" aria-describedby="[^"]+">Deny<\/button>/);
   expect(home("waiting", { demo: true, chatStarted: true }, "sample")).toMatch(/<button type="button" class="hb-btn primary" aria-describedby="[^"]+">Approve once<\/button>/);
-  expect(asked).not.toContain("aria-haspopup");
+  expect(asked).not.toContain(">Review<");
   // The same request, the same words and the same actions, on the hob cards.
   const row = roster("waiting", { demo: true }, "sample");
   expect(row).toContain("Fern wants to open Sample notebook");
@@ -72,7 +72,7 @@ it("shows a task approval with no job behind it on the hob's card, for review", 
   const [, question] = row.match(/<p class="hb-now-line" id="([^"]+)">Fern needs your approval<\/p>/)!;
   // The same request, under the same words, on Home.
   expect(render("/", "done", {}, "", [approval])).toContain(">Fern needs your approval</h2>");
-  expect(row).toContain(`<button type="button" class="hb-btn primary" aria-haspopup="dialog" aria-describedby="${question}">Review</button>`);
+  expect(row).toMatch(new RegExp(`<a class="hb-btn primary" aria-describedby="${question}" href="/approvals/task-9"[^>]*>Review</a>`));
   expect(row).not.toContain("Approve once");
 });
 

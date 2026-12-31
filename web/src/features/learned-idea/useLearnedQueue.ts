@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type LearnedReview } from "../../api";
 import { useLoad } from "../../components/ui";
-import { oneLine } from "../../ui/code-block";
+import { oneLine } from "../../lib/hiddenText";
 
 /** A proposal's name, quoted so it reads as a name. */
 const named = (name: string) => `“${oneLine(name)}”`;

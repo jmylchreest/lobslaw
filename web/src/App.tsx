@@ -5,6 +5,7 @@ import { LoginGate } from "./components/LoginGate";
 import { InstallApp } from "./components/Pwa";
 import { PushControls } from "./components/PushControls";
 import { Markdown } from "./components/Markdown";
+import { DecisionNotices } from "./features/decision-notices";
 import { Mascot } from "./components/Mascot";
 import { Empty, Err, Spinner, useAsyncAction, useLoad, when } from "./components/ui";
 import { Approval, BotRoom } from "./routes/BotRoom";
@@ -279,6 +280,7 @@ function Shell() {
         </aside>
 
         <main className="main" id="main" tabIndex={-1}>
+          <DecisionNotices />
           <Routes>
             {/* Chat-first: opening the console lands you in a
               conversation with the coordinator, and clicking a bot

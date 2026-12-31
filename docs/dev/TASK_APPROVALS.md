@@ -48,9 +48,12 @@ these assertions. Owner-facing HTTP never accepts an owner from the body.
 3. On `NeedsConfirmation`, call `compute.PauseTask` with the response and request.
    It saves the prepared invocation, transcript, supplied context, counters,
    limits and pending operation before returning waiting metadata. The operation
-   includes effective parameters from the frozen prepared call, redacted with the
-   shared logging policy. A private fingerprint binds all prepared inputs,
-   including credentials hidden in that projection; owner metadata omits it.
+   includes effective parameters from the frozen prepared call. The owner's view
+   hides only secret values in the parameters, resource and summary, never the
+   text beside them, and `has_hidden_parts` says when it hid any. Telegram and
+   webhook replies also pass through the shared logging policy. A private
+   fingerprint binds all prepared inputs, including credentials hidden in that
+   projection; owner metadata omits it.
 4. An owner lists or retrieves waiting tasks, then makes a revision-checked
    decision. Operation/risk grants and the decision commit in the same record.
    A decision cannot substitute new command arguments.
