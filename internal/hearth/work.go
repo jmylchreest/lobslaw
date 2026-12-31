@@ -41,13 +41,18 @@ var whileKept = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
 var errReceiptsFull = errors.New("workspace request history is full; retry after older receipts expire")
 
-// tidyReceipts drops expired receipts and dates those whose job has gone.
+// orphaned is the undated receipt of a follow-up an older node pruned.
+func orphaned(w *workspace, receipt jobReceipt) bool {
+	return receipt.Expires.Equal(whileKept) && w.Jobs[receipt.JobID] == nil
+}
+
+// tidyReceipts drops expired receipts and dates orphaned ones.
 func tidyReceipts(w *workspace, now time.Time) {
 	for request, receipt := range w.JobReceipts {
 		switch {
 		case !now.Before(receipt.Expires):
 			delete(w.JobReceipts, request)
-		case receipt.Expires.Equal(whileKept) && w.Jobs[receipt.JobID] == nil:
+		case orphaned(w, receipt):
 			w.JobReceipts[request] = jobReceipt{JobID: receipt.JobID, Expires: now.Add(jobReceiptTTL)}
 		}
 	}
