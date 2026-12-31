@@ -186,7 +186,7 @@ func TestRevisePreservesLocalOnly(t *testing.T) {
 	}
 
 	// Revise the artifact with a local-only producer; expect the new job to keep LocalOnly.
-	err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, artifactID, artifactAction{Action: "revise", Version: 1, Text: "Refine the analysis"})
+	_, err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, artifactID, artifactAction{Action: "revise", Version: 1, Text: "Refine the analysis"})
 	if err != nil {
 		t.Fatalf("revise failed: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestRevisePreservesLocalOnly(t *testing.T) {
 	}
 
 	// Handoff to another bot; LocalOnly must still propagate.
-	err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, artifactID, artifactAction{Action: "handoff", Version: 1, Text: "Handoff text", Bot: "pip"})
+	_, err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, artifactID, artifactAction{Action: "handoff", Version: 1, Text: "Handoff text", Bot: "pip"})
 	if err != nil {
 		t.Fatalf("handoff failed: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestReviseHandoffWithPrunedProducer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, "orphan", artifactAction{Action: "revise", Version: 1, Text: "Try to revise"})
+	_, err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, "orphan", artifactAction{Action: "revise", Version: 1, Text: "Try to revise"})
 	if err != nil {
 		t.Fatalf("revise should succeed even when producer job is pruned, got error: %v", err)
 	}
@@ -284,7 +284,7 @@ func TestReviseHandoffWithPrunedProducer(t *testing.T) {
 		t.Fatal("revise job not found")
 	}
 
-	err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, "orphan", artifactAction{Action: "handoff", Version: 1, Text: "Handoff text", Bot: "pip"})
+	_, err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, "orphan", artifactAction{Action: "handoff", Version: 1, Text: "Handoff text", Bot: "pip"})
 	if err != nil {
 		t.Fatalf("handoff should succeed even when producer job is pruned, got error: %v", err)
 	}
@@ -353,7 +353,7 @@ func TestRevisePreservesLocalOnlyAfterProducerDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, artifactID, artifactAction{Action: "revise", Version: 1, Text: "Refine the analysis"})
+	_, err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, artifactID, artifactAction{Action: "revise", Version: 1, Text: "Refine the analysis"})
 	if err != nil {
 		t.Fatalf("revise should succeed after producer job is pruned: %v", err)
 	}
@@ -372,7 +372,7 @@ func TestRevisePreservesLocalOnlyAfterProducerDeleted(t *testing.T) {
 		t.Fatal("revise job not found")
 	}
 
-	err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, artifactID, artifactAction{Action: "handoff", Version: 1, Text: "Handoff text", Bot: "pip"})
+	_, err = s.changeArtifact(httptest.NewRequest("POST", "/", nil), testOwner, artifactID, artifactAction{Action: "handoff", Version: 1, Text: "Handoff text", Bot: "pip"})
 	if err != nil {
 		t.Fatalf("handoff should succeed after producer job is pruned: %v", err)
 	}

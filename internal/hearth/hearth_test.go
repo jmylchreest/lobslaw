@@ -79,14 +79,14 @@ func TestDeliveryAttachmentSurvivesRestartAndNeedsGrant(t *testing.T) {
 		t.Fatalf("shared without grant: %d", code)
 	}
 	for _, a := range []artifactAction{{Action: "approve", Version: 1}, {Action: "share", Version: 1, Account: "user:reviewer"}} {
-		if e := s.changeArtifact(httptest.NewRequest("POST", "/", nil), "user:james", id, a); e != nil {
+		if _, e := s.changeArtifact(httptest.NewRequest("POST", "/", nil), "user:james", id, a); e != nil {
 			t.Fatal(e)
 		}
 	}
 	if status, got := get("user:reviewer", "shared/"+id+"/1/csv"); status != 200 || got != want {
 		t.Fatalf("shared file unavailable: %d %q", status, got)
 	}
-	if e := s.changeArtifact(httptest.NewRequest("POST", "/", nil), "user:james", id, artifactAction{Action: "revoke", Account: "user:reviewer"}); e != nil {
+	if _, e := s.changeArtifact(httptest.NewRequest("POST", "/", nil), "user:james", id, artifactAction{Action: "revoke", Account: "user:reviewer"}); e != nil {
 		t.Fatal(e)
 	}
 	if code, _ := get("user:reviewer", "shared/"+id+"/1/csv"); code != 404 {

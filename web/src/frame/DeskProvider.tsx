@@ -5,6 +5,7 @@ import { useChatAsks } from "../components/ChatSessions";
 import { TASK_DECIDED } from "../lib/taskDecision";
 import { jobThreads, type JobThread } from "../hearth/jobThreads";
 import { liveJobsForRoom } from "../hearth/liveJobs";
+import { noFollowUp, type FollowUp } from "../hearth/followUp";
 import { hearthApi, inQuietHours, type Snapshot } from "../hearth/model";
 import { emptyDraft, type Attempts, type FormDraft, type JobDraft } from "../hearth/newJobDraft";
 import { kept, type Kept } from "../lib/kept";
@@ -33,6 +34,8 @@ interface JobMemory extends Saving {
 export interface Desk {
   /** What Add a hob holds for a workshop. */
   keptAdd: (team: string) => Kept<AddState>;
+  /** What each report's follow-up form holds. */
+  keptFollowUp: (artifact: string) => Kept<FollowUp>;
   /** Answers on what hobs learned, until each is known. */
   keptLearned: Kept<LearnedState>;
   state: Snapshot;
@@ -137,6 +140,12 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     addStores.set(team, store);
     return store;
   }, [addStores]);
+  const [followUps] = useState(() => new Map<string, Kept<FollowUp>>());
+  const keptFollowUp = useCallback((artifact: string) => {
+    const store = followUps.get(artifact) ?? kept(noFollowUp);
+    followUps.set(artifact, store);
+    return store;
+  }, [followUps]);
   const [keptLearned] = useState(() => kept(noAnswers));
 
   function setDebug(value: boolean) {
@@ -309,7 +318,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, showNote, mutate, setMessage, newJob, jobForm, watchForm,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
-    keptAdd, keptLearned,
+    keptAdd, keptFollowUp, keptLearned,
   };
   return <Context value={desk}>{children}</Context>;
 }

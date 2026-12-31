@@ -110,11 +110,13 @@ Ordinary display counters may be converted for presentation; conditional-write
 revisions must never be passed through `Number()`.
 
 Schedules and monitors accept a request ID, so a repeated save returns the first
-record. A hob's note is sent with the text it replaces, and is refused if the
-saved note is no longer that. The workspace says so in `savesOnce` and
-`checksNotes`. Its `revision` rises with each save, and a saved note is answered
+record. So do a report's **Ask for changes** and **Hand off**, which return the
+first job. A hob's note is sent with the text it replaces, and is refused if the
+saved note is no longer that. The workspace says so in `savesOnce`, `followsOnce`
+and `checksNotes`. Its `revision` rises with each save, and a saved note is answered
 with its own, so a page can tell a late answer from a newer note. A page left open while its node goes back to a version without them
-is told to reload; it never saves without the check.
+is told to reload; it never saves without the check. A follow-up can still be sent
+there without its ID, and a lost reply then says to look in **Jobs** first.
 
 Regression coverage includes omitted versus empty/false patches, generated enum
 values, binary/JSON round trips at uint64 limits, and local/remote REST reads and

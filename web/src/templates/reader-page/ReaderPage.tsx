@@ -14,11 +14,13 @@ export interface ReaderPageProps extends Omit<PageLayoutProps, "actions" | "chil
   aside?: ReactNode;
   wide?: boolean;
   status?: string | false;
+  /** Something new to look at, said once above the document. */
+  news?: ReactNode;
   children?: ReactNode;
 }
 
 /** A row of tools and one document. */
-export function ReaderPage({ back, start, end, bar, aside, wide, status, children, ...layout }: ReaderPageProps) {
+export function ReaderPage({ back, start, end, bar, aside, wide, status, news, children, ...layout }: ReaderPageProps) {
   return <div className={`hb-readpage-page${wide ? " wide" : ""}${aside ? " with-aside" : ""}`}>
     <div className="hb-readpage-tools">
       <div className="hb-readpage-start">
@@ -36,7 +38,7 @@ export function ReaderPage({ back, start, end, bar, aside, wide, status, childre
       <div className="hb-readpage-column">
         <PageLayout {...layout}>
           {/* Always present, so a new message is announced. */}
-          <div className="hb-readpage-status" role="status">{status && <EmptyNote>{status}</EmptyNote>}</div>
+          <div className="hb-readpage-status" role="status">{status && <EmptyNote>{status}</EmptyNote>}{news}</div>
           {children}
         </PageLayout>
       </div>

@@ -1,6 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api";
+import { kept, type Kept } from "../lib/kept";
 import { Report } from "../pages/report/Report";
+import { noFollowUp, type FollowUp } from "./followUp";
 
 const harness = vi.hoisted(() => ({
   search: "",
@@ -13,6 +16,7 @@ const harness = vi.hoisted(() => ({
   navigate: vi.fn(),
   mutate: vi.fn(),
   message: vi.fn(),
+  form: undefined as unknown as Kept<FollowUp>,
   prefs: { timezone: "Europe/London", quietStart: "22:00", quietEnd: "07:00", sound: true },
   artifact: {
     id: "report/with?parts",
@@ -81,6 +85,8 @@ vi.mock("../frame/DeskProvider", () => ({
     team: { id: "team" },
     user: "user:owner",
     mutate: harness.mutate,
+    reload: vi.fn(),
+    keptFollowUp: () => harness.form,
     setMessage: harness.message,
     setDebug: vi.fn(),
   }),
@@ -100,6 +106,7 @@ vi.mock("./ReportReading", () => ({ ReportReading: () => null, readReportSection
 
 beforeEach(() => {
   harness.search = "";
+  harness.form = kept(noFollowUp);
   vi.restoreAllMocks();
   harness.actions = [];
   harness.forms = [];
@@ -149,12 +156,12 @@ for (const entry of cases) {
       renderToStaticMarkup(<entry.Component />);
       expect(harness.forms[formIndex].action).toBe(harness.actions[entry.action]);
       await harness.actions[entry.action]();
-      expect(harness.mutate).toHaveBeenCalledExactlyOnceWith(entry.path, entry.payload);
+      expect(harness.mutate).toHaveBeenCalledExactlyOnceWith(entry.path, entry.payload, expect.any(AbortSignal));
       expect(harness.message).toHaveBeenCalledWith(entry.message);
     });
 
     it("keeps the original error and permits a retry without navigating on failure", async () => {
-      harness.mutate.mockRejectedValueOnce(new Error("Node did not answer"));
+      harness.mutate.mockRejectedValueOnce(new ApiError(409, "Node did not answer"));
       renderToStaticMarkup(<entry.Component />);
       await expect(harness.actions[entry.action]()).resolves.toBeUndefined();
       expect(harness.message).not.toHaveBeenCalledWith(entry.message);
@@ -187,8 +194,7 @@ for (const entry of cases) {
 }
 
 it("keeps handoff text and recipient in the selected artifact version", async () => {
-  harness.values[0] = "Check the totals";
-  harness.values[2] = "cedar";
+  harness.form.set(now => ({ ...now, text: "Check the totals", target: "cedar" }));
   renderToStaticMarkup(<Report />);
   await harness.actions[0]();
   expect(harness.mutate).toHaveBeenCalledExactlyOnceWith("artifacts/report%2Fwith%3Fparts", {
@@ -197,15 +203,14 @@ it("keeps handoff text and recipient in the selected artifact version", async ()
     version: 1,
     text: "Check the totals",
     bot: "cedar",
-  });
+  }, expect.any(AbortSignal));
   expect(harness.message).toHaveBeenCalledWith("Handoff queued.");
-  const clear = harness.setters[0].mock.calls[0][0] as (now: string) => string;
-  expect([clear("Check the totals"), clear("Typed since")]).toEqual(["", "Typed since"]);
+  expect(harness.form.get()).toMatchObject({ text: "", attempts: {} });
 });
 
 it("normalises the sharing account without clearing the follow-up draft", async () => {
   harness.search = "section=share";
-  harness.values[0] = "Keep this draft";
+  harness.form.set(now => ({ ...now, text: "Keep this draft" }));
   harness.values[1] = " user:reviewer ";
   renderToStaticMarkup(<Report />);
   await harness.actions[1]();
@@ -214,13 +219,13 @@ it("normalises the sharing account without clearing the follow-up draft", async 
     expected: 1,
     version: 1,
     account: "user:reviewer",
-  });
-  expect(harness.setters[0]).not.toHaveBeenCalled();
+  }, expect.any(AbortSignal));
+  expect(harness.form.get().text).toBe("Keep this draft");
 });
 
 it("locks both artifact forms together and releases them after a failed save", async () => {
   harness.search = "section=share";
-  harness.mutate.mockRejectedValueOnce(new Error("Revision conflict"));
+  harness.mutate.mockRejectedValueOnce(new ApiError(409, "Revision conflict"));
   renderToStaticMarkup(<Report />);
   const preventDefault = vi.fn();
   harness.forms[0].onSubmit!({ preventDefault });
