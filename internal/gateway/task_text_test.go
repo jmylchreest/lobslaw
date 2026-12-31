@@ -80,6 +80,7 @@ func TestTaskMessagesSayWhenPartIsHidden(t *testing.T) {
 					t.Fatal(err)
 				}
 				check("Telegram", (*messages)[0].Text)
+				check("Telegram buttons", (*messages)[1].Text)
 			})
 			w := httptest.NewRecorder()
 			new(WebhookHandler).writeTask(w, &pb.TaskApprovalRecord{State: pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING, Operation: tc.op})
