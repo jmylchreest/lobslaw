@@ -392,7 +392,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     if (watchers.current.get(botId) === controller) watchers.current.delete(botId);
   }, [adopt, notify, update]);
 
-  // Looks for a send whose answer was lost, for about eight minutes.
+  // Looks for a send whose answer was lost, until twenty looks find nothing.
   const confirm = useCallback(async (botId: string, name: string, sent: Unaccepted) => {
     const { signal } = sent.looking;
     let missing = 0;
@@ -519,12 +519,17 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       try { turn = await create(); }
       catch (error) {
         if (error instanceof ApiError && error.status === 409) {
+          // Follow the other reply apart from this one, which is still looked for.
+          if (unsure) {
+            discovered.current.delete(botId);
+            throw error;
+          }
           const latest = await api.latestChatTurn(botId, undefined, inTime()).catch(() => { throw error; });
           restoreReply(botId, latest);
           creating.current.delete(botId);
           if (latest.turn && !supersededTurn(newest.current.get(botId), latest.turn)) {
             await watch(botId, latest.turn, name, controller, true);
-            if (activeTurn(latest.turn) && !unsure) return;
+            if (activeTurn(latest.turn)) return;
           }
           throw error;
         }
