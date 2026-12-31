@@ -18,7 +18,7 @@
 
 /* The room fills what the heading leaves. */
 .hb-chat-panel > .hb-room { display: flex; flex: 1; flex-direction: column; min-height: 0; height: auto; }
-.hb-chat-panel > :is(.wrap, .spinner, .loading) { margin: 18px; }
+.hb-chat-panel > :is(.wrap, .loading) { margin: 18px; }
 .hb-chat-panel .hb-room .thread { flex: 1; min-height: 0; padding: 8px 18px; overflow-x: hidden; overflow-y: auto; }
 .hb-chat-panel .hb-room .msg { gap: 8px; padding: 4px 0; }
 .hb-chat-panel .hb-room .opening { padding: 24px 0 12px; }

@@ -267,7 +267,6 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .item:hover { background: var(--s2); border-color: var(--edge-hi); border-left-color: var(--bot); }
 .item .who { display: flex; align-items: baseline; gap: 8px; margin-bottom: 3px; }
 .item .who b { font-size: 12.5px; font-weight: 650; color: var(--botfg, var(--hi)); letter-spacing: -0.01em; }
-.item .ttl { font-size: 15px; font-weight: 500; letter-spacing: -0.01em; color: var(--hi); }
 .item .body {
   font-size: 13px; line-height: 1.6; color: var(--mid); margin-top: 5px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -549,7 +548,6 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .gap-sm { gap: 8px } .gap { gap: 14px } .gap-lg { gap: 22px }
 .grow { flex: 1; min-width: 0 }
 .center { display: grid; place-items: center; height: 100%; padding: 16px; }
-.login-wide { width: 100%; min-height: 44px; }
 
 @media (max-width: 860px) {
   html, body { overflow: hidden; overscroll-behavior: none; }
