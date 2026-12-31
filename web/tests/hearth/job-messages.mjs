@@ -134,6 +134,8 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await box(page).fill("Mine alone");
     user = "someone-else";
     await page.evaluate(() => dispatchEvent(new Event("online")));
+    await page.waitForURL(`${origin}/`);
+    await page.goto(`${origin}/jobs/${plain}`);
     await expect(box(page)).toHaveValue("");
     await context.close();
   });
