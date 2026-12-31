@@ -113,15 +113,15 @@ func (f *FSM) applyReviewedArchive(entry *lobslawv1.LogEntry, rec *lobslawv1.Sel
 	})
 }
 
-// selfTaughtInUse reports whether a record's own text is loaded; STALE still is.
-func selfTaughtInUse(rec *lobslawv1.SelfTaughtRecord) bool {
+// SelfTaughtInUse reports whether a record's own text is loaded; STALE still is.
+func SelfTaughtInUse(rec *lobslawv1.SelfTaughtRecord) bool {
 	return rec.State == lobslawv1.SelfTaughtState_SELF_TAUGHT_STATE_ACTIVE || rec.State == lobslawv1.SelfTaughtState_SELF_TAUGHT_STATE_STALE
 }
 
 // SelfTaughtReviewFindings scans the text of rec that is not yet in use.
 func SelfTaughtReviewFindings(rec *lobslawv1.SelfTaughtRecord) []promptguard.Finding {
 	var findings []promptguard.Finding
-	if !selfTaughtInUse(rec) {
+	if !SelfTaughtInUse(rec) {
 		findings = scanSelfTaught(rec, "")
 	}
 	if p := rec.Pending; p != nil {
@@ -133,7 +133,7 @@ func SelfTaughtReviewFindings(rec *lobslawv1.SelfTaughtRecord) []promptguard.Fin
 
 // SelfTaughtReviewOutsideContent reports whether that text drew on outside content.
 func SelfTaughtReviewOutsideContent(rec *lobslawv1.SelfTaughtRecord) bool {
-	return rec.Pending.GetOutsideContent() || rec.OutsideContent && !selfTaughtInUse(rec)
+	return rec.Pending.GetOutsideContent() || rec.OutsideContent && !SelfTaughtInUse(rec)
 }
 
 // SelfTaughtReviewDigest also binds review to content across archive restores,

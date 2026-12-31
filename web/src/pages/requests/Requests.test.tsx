@@ -43,6 +43,20 @@ it("counts every request, not only the page shown, and takes the page from the a
   } finally { desk.taskRecords = []; }
 });
 
+it.each([
+  ["has gone", "t1049x", "Request 50<", true],
+  ["has gone, with none after it", "t9", "No requests on this page.", false],
+])("keeps its place when the request in the address %s", (_, after, shown, next) => {
+  desk.taskRecords = Array.from({ length: 120 }, (_, i) => record(`t${1000 + i}`, "WAITING", `Request ${i}`));
+  try {
+    const html = render(`/approvals?after=${after}`);
+    expect(html).toContain(shown);
+    expect(html).not.toContain("Request 0<");
+    expect(html).toContain("Previous page");
+    expect(html.includes("Next page")).toBe(next);
+  } finally { desk.taskRecords = []; }
+});
+
 it("keeps what was read when a later read fails", () => {
   desk.taskRecords = [record("a", "WAITING", "Send the summary")];
   desk.read.approvals = false;

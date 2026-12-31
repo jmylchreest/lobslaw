@@ -7,9 +7,11 @@ import { workshopCapacity } from "../../hearth/HobPortrait";
 import { hobStarters } from "../../hearth/hobStarters";
 import { moveFocus } from "../../lib/focus";
 import type { Kept } from "../../lib/kept";
-import { addHob, hobId, sameHob, type AddState, type HobDraft, type NewHob } from "../../lib/newHob";
+import { everyTool } from "../../lib/hobTools";
+import { addHob, asSent, hobId, keepSend, sameText, type AddState, type HobDraft, type NewHob } from "../../lib/newHob";
 import { toolDisplayName } from "../../toolNames";
 import { Button } from "../../ui/button";
+import { ButtonLink } from "../../ui/button-link";
 import { Field } from "../../ui/field";
 import { Notice } from "../../ui/notice";
 import { painting } from "../hob-art/paintings";
@@ -34,7 +36,7 @@ function sentence(names: readonly string[]) {
   return `${list[0].toUpperCase()}${list.slice(1)}.`;
 }
 
-/** A card for each starter and a panel to welcome the chosen one in. */
+/** A card for each starter, and a panel to welcome one in. */
 export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
   team?: Group; hobs: readonly Bot[]; asked?: string | null; kept: Kept<AddState>;
   reload: () => Promise<void>; arrive: (bot: Bot) => void; say: (message: string) => void;
@@ -44,9 +46,10 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
     const named = hobStarters.find(s => s.name === asked)?.name;
     if (named) kept.set(state => ({ ...state, choice: named }));
   });
-  const { choice = hobStarters[0].name, drafts, refusals, sent, sending, arrived } = useSyncExternalStore(kept.subscribe, kept.get, kept.get);
+  const { choice = hobStarters[0].name, drafts, refusals, arrivals, sent, sending } = useSyncExternalStore(kept.subscribe, kept.get, kept.get);
   const [roleOpen, setRoleOpen] = useState(false);
   const live = useRef(true);
+  const button = useRef<HTMLButtonElement>(null), pressed = useRef(false);
   const cards = useRef<HTMLDivElement>(null), heading = useRef<HTMLHeadingElement>(null);
   const navigate = useNavigate();
   const notify = useFeedback();
@@ -59,25 +62,44 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
   const available = starter?.tools.filter(name => tools.data?.some(tool => tool.name === name)) ?? [];
   const missing = starter?.tools.filter(name => !available.includes(name)) ?? [];
   const full = (team?.bots ?? 0) >= workshopCapacity;
-  const taken = sent?.hob.id !== draft.id && hobs.some(bot => bot.id === draft.id);
+  const again = sent.some(send => send.hob.id === draft.id);
+  const taken = !again && hobs.some(bot => bot.id === draft.id);
   const name = draft.display_name.trim() || draft.id;
-  const unsure = sent?.state === "unsure" ? sent.hob.display_name : undefined;
-  const busy = !!sending, refusal = refusals[choice];
-  const reason = full ? "There is no room until a hob is moved or removed."
+  const unsure = sent.find(send => send.state === "unsure")?.hob.display_name;
+  const busy = !!sending, refusal = refusals[choice], arrival = arrivals[choice];
+  const locked = sending === choice, there = arrival?.id === draft.id;
+  // Text to copy stays readable in a full workshop.
+  const closed = full && !there;
+  // The one sent may have filled it, so let them look.
+  const reason = closed && !again ? "There is no room until a hob is moved or removed."
     : starter && !tools.data ? tools.error ? "The tools could not be listed, so this one cannot start yet." : "Checking which tools are here."
     : starter && !available.length ? "Connect one of its tools first."
     : !draft.id ? draft.display_name.trim() ? "Give it an ID." : "Give your hob a name."
     : !draft.instructions.trim() ? "Write its instructions."
-    : taken ? "Change the name or the ID." : "";
+    : draft.id === "new" ? "The ID “new” is this page’s own address. Change the name or the ID."
+    : taken ? there ? `Open ${arrival.name} to change it.` : "Change the name or the ID." : "";
+  const blocked = !!reason && !unsure;
+  // A refusal can disable the pressed button, so focus moves to why.
+  useEffect(() => {
+    if (!blocked || !pressed.current) return;
+    pressed.current = false;
+    const panel = heading.current?.parentElement;
+    moveFocus(button.current, panel?.querySelector<HTMLElement>("[aria-invalid=true]") ?? panel?.querySelector<HTMLElement>(".hb-add-hob-reason"));
+  }, [blocked]);
 
   function change(next: Partial<HobDraft>) {
+    if (locked) return;
     const changed = { ...draft, ...next };
     // A name with no usable letters leaves the ID to be typed.
     if (next.display_name?.trim() && !changed.id) setRoleOpen(true);
-    kept.set(state => ({ ...state, arrived: undefined, drafts: { ...state.drafts, [choice]: changed }, refusals: without(state.refusals, choice) }));
+    kept.set(state => ({
+      ...state, drafts: { ...state.drafts, [choice]: changed }, refusals: without(state.refusals, choice),
+      arrivals: state.arrivals[choice]?.id === changed.id ? state.arrivals : without(state.arrivals, choice),
+    }));
   }
   function pick(next: string, event: MouseEvent<HTMLButtonElement>) {
     setRoleOpen(false);
+    pressed.current = false;
     kept.set(state => ({ ...state, choice: next }));
     // Stacked under the cards, the panel is out of sight.
     const panel = heading.current?.parentElement, list = cards.current;
@@ -88,57 +110,67 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
   }
 
   async function welcome() {
-    if (kept.get().sending || (reason && !unsure)) return;
+    if (kept.get().sending || blocked) return;
+    pressed.current = true;
     const hob: NewHob = {
-      group_id: team?.id, id: draft.id.trim(), display_name: draft.display_name.trim() || draft.id.trim(),
-      description: draft.description.trim(), instructions: draft.instructions.trim(),
-      ...(starter ? { tools: available } : {}),
+      group_id: team?.id, ...asSent(draft), ...(starter ? { tools: available } : {}),
     };
-    const earlier = sent;
-    kept.set(state => ({ ...state, sending: true, arrived: undefined, refusals: without(state.refusals, choice) }));
-    const added = await addHob(hob, earlier);
+    kept.set(state => ({ ...state, sending: choice, arrivals: without(state.arrivals, choice), refusals: without(state.refusals, choice) }));
+    const added = await addHob(hob, sent);
     // Told where they are now, if the card or page has gone.
     const elsewhere = () => !live.current || (kept.get().choice ?? hobStarters[0].name) !== choice;
+    const forget = (state: AddState, id?: string) => state.sent.filter(send => send.hob.id !== id);
     if (added.kind === "refused") {
-      kept.set(state => ({ ...state, sending: false, sent: undefined, refusals: { ...state.refusals, [choice]: added.message } }));
-      if (elsewhere()) say(`${hob.display_name} was not added. ${added.message}`);
+      kept.set(state => ({ ...state, sending: undefined, sent: forget(state, added.settled), refusals: { ...state.refusals, [choice]: added.message } }));
+      if (elsewhere()) say(again ? `${hob.display_name}: ${added.message}` : `${hob.display_name} was not added. ${added.message}`);
       // Reading the hobs again shows a full workshop or taken ID.
       await reload();
       return;
     }
-    const first = added.kind === "made" && added.hob === hob;
     if (added.kind === "lost") {
-      const mine = added.sent.hob === hob;
-      kept.set(state => ({ ...state, sending: false, sent: { ...added.sent, choice: mine ? choice : earlier!.choice, first: mine ? starter?.first : earlier!.first } }));
-      if (!live.current) say(added.sent.state === "unsure"
-        ? `The reply was lost, so we cannot tell whether ${added.sent.hob.display_name} was added. Open Add a hob to check.`
-        : `${added.sent.hob.display_name} was not found after the reply was lost. Open Add a hob to send it again.`);
+      const lost = added.sent, who = lost.hob.display_name;
+      const { choice: from, first } = sent.find(send => send.hob === lost.hob) ?? { choice, first: starter?.first };
+      kept.set(state => ({ ...state, sending: undefined, sent: keepSend(state.sent, { ...lost, choice: from, first }) }));
+      if (!live.current) say(lost.state === "unsure"
+        ? `The reply was lost, so we cannot tell whether ${who} was added. Open Add a hob to check.`
+        : `The reply was lost and ${who} was not found, but it may still arrive. Open Add a hob to send it again.`);
       return;
     }
     arrive(added.bot);
     void reload();
-    const made = first ? choice : earlier!.choice;
-    kept.set(state => ({ ...state, sending: false, sent: undefined, drafts: without(state.drafts, made) }));
-    const who = added.bot.display_name || added.bot.id;
+    const earlier = sent.find(send => send.hob === added.hob);
+    const id = added.bot.id, who = added.bot.display_name || id, from = earlier?.choice ?? choice;
+    const now = kept.get().drafts[from];
+    // Text written since that send is never thrown away.
+    const newer = now && !sameText(asSent(now), added.hob) ? asSent(now) : undefined;
+    const late = (other: HobDraft) => ({ id, name: who, message: other.id === id
+      ? `${who} was added with the text you sent earlier. Your newer text is still here, to copy to its page.`
+      : `${who} arrived after all. ${other.display_name || "Your new one"} has not been added.` });
     // An older send landed, not the one just asked for.
-    if (!first && !unsure && !sameHob(added.bot, hob)) {
-      const message = `${who} arrived after all. ${hob.display_name} has not been added.`;
-      kept.set(state => ({ ...state, arrived: message }));
-      if (!live.current) say(message);
+    const instead = from !== choice && !unsure ? late(hob) : undefined;
+    kept.set(state => ({
+      ...state, sending: undefined, sent: forget(state, id), drafts: newer ? state.drafts : without(state.drafts, from),
+      arrivals: { ...without(state.arrivals, from), ...(newer && { [from]: late(newer) }), ...(instead && { [choice]: instead }) },
+    }));
+    const stay = instead ?? (from === choice && newer ? late(newer) : undefined);
+    if (stay) {
+      if (elsewhere()) say(stay.message);
       return;
     }
-    kept.set(state => ({ ...state, choice: undefined }));
     notify(`${who} created`);
-    const task = first ? starter?.first : earlier?.first;
-    if (live.current) navigate(`/bots/${encodeURIComponent(added.bot.id)}`, { state: task ? { firstTask: task } : undefined });
+    const gone = elsewhere();
+    kept.set(state => state.choice === choice ? { ...state, choice: undefined } : state);
+    if (gone) return;
+    const task = earlier ? earlier.first : starter?.first;
+    navigate(`/bots/${encodeURIComponent(id)}`, { state: task ? { firstTask: task } : undefined });
   }
 
   const label = unsure ? `Check for ${unsure}`
-    : sent && sent.hob.id === draft.id ? `Send ${name} again`
+    : again ? `Send ${name} again`
     : `Welcome ${name || "them"} in`;
 
-  const nameField = <Field label="Name" error={taken && starter ? `You already have a hob with the ID ${draft.id}. Try another name.` : undefined}>
-    {props => <input {...props} value={draft.display_name} disabled={full} autoComplete="off"
+  const nameField = <Field label="Name" error={taken && !there && starter ? `You already have a hob with the ID ${draft.id}. Try another name.` : undefined}>
+    {props => <input {...props} value={draft.display_name} disabled={closed} readOnly={locked} autoComplete="off"
       onChange={e => change({
         display_name: e.target.value,
         id: !draft.id || draft.id === hobId(draft.display_name) ? hobId(e.target.value) : draft.id,
@@ -146,15 +178,15 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
   </Field>;
   const roleFields = <>
     <Field label="ID" hint="Lowercase letters, numbers and hyphens. It cannot be changed later."
-      error={taken && !starter ? `You already have a hob with the ID ${draft.id}.` : undefined}>
-      {props => <input {...props} className="mono" value={draft.id} maxLength={63} disabled={full} autoComplete="off" spellCheck={false}
+      error={taken && !there && !starter ? `You already have a hob with the ID ${draft.id}.` : undefined}>
+      {props => <input {...props} className="mono" value={draft.id} maxLength={63} disabled={closed} readOnly={locked} autoComplete="off" spellCheck={false}
         onChange={e => change({ id: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })} />}
     </Field>
     <Field label="Description" hint="One line. Other hobs read this to decide what to hand it.">
-      {props => <input {...props} value={draft.description} disabled={full} onChange={e => change({ description: e.target.value })} />}
+      {props => <input {...props} value={draft.description} disabled={closed} readOnly={locked} onChange={e => change({ description: e.target.value })} />}
     </Field>
     <Field label="Instructions" hint="Its standing brief: the role, not one job. It reads this every time.">
-      {props => <textarea {...props} rows={7} value={draft.instructions} disabled={full} onChange={e => change({ instructions: e.target.value })} />}
+      {props => <textarea {...props} rows={7} value={draft.instructions} disabled={closed} readOnly={locked} onChange={e => change({ instructions: e.target.value })} />}
     </Field>
   </>;
 
@@ -178,7 +210,7 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
       {!starter && roleFields}
       <div>
         <h3>Will be able to</h3>
-        {!starter ? <p>The usual tools. Change one on its page and tools added later start off.</p>
+        {!starter ? <p>E{everyTool({ is_coordinator: false }).slice(1)}. You can choose fewer on its page.</p>
           : tools.loading && !tools.data ? <p role="status">Checking this node’s tools…</p>
           : !tools.data ? <><p role="alert">Tools could not be listed. {tools.error?.message}</p>
             <Button onClick={() => { moveFocus(document.activeElement, heading.current); void tools.reload(); }}>Try again</Button></>
@@ -203,12 +235,12 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
         </details>
       </>}
       {refusal && <Notice>{refusal}</Notice>}
-      {arrived && <Notice>{arrived}</Notice>}
-      {sent && <Notice>{sent.state === "unsure"
-        ? `The reply was lost, and we cannot tell whether ${sent.hob.display_name} was added. Nothing more is sent until we can look.`
-        : `The reply was lost. We looked, and did not find ${sent.hob.display_name} among your hobs. Sending it again will not add it twice.`}</Notice>}
-      {reason && <p className="hb-add-hob-note" id={reasonId}>{reason}</p>}
-      <Button tone="primary" busy={busy} disabled={!!reason && !unsure} describedBy={reason ? reasonId : undefined} onClick={() => void welcome()}>
+      {arrival && <Notice action={<ButtonLink to={`/bots/${encodeURIComponent(arrival.id)}`}>{`Open ${arrival.name}`}</ButtonLink>}>{arrival.message}</Notice>}
+      {sent.map(({ hob, state }, at) => sent.findIndex(send => send.hob.id === hob.id) === at && <Notice key={hob.id}>{state === "unsure"
+        ? `The reply was lost, and we cannot tell whether ${hob.display_name} was added. Nothing more is sent until we can look.`
+        : `The reply was lost. We looked, and did not find ${hob.display_name} among your hobs. It may still arrive. Sending it again with the same ID will not add it twice.`}</Notice>)}
+      {reason && <p className="hb-add-hob-note hb-add-hob-reason" id={reasonId} tabIndex={-1}>{reason}</p>}
+      <Button ref={button} tone="primary" busy={busy} disabled={blocked} describedBy={reason ? reasonId : undefined} onClick={() => void welcome()}>
         {busy ? "Welcoming…" : label}
       </Button>
       {team && <p className="hb-add-hob-note">Joins {team.name}.</p>}

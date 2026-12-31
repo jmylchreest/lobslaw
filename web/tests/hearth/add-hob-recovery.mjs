@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { EVERY, workshopOf } from "./helpers/add-hob.mjs";
-import { steps, workshop } from "./workshop.mjs";
+import { assertHobAccessibility, steps, workshop } from "./workshop.mjs";
 
 await workshop(async ({ browser, origin }) => {
   const open = workshopOf(browser, origin);
@@ -129,6 +129,137 @@ await workshop(async ({ browser, origin }) => {
     await welcome(page).click();
     await page.waitForURL(origin + "/bots/researcher", { timeout: 4000 });
     assert.equal(world.sent.length, 1);
+  });
+
+  for (const reply of ["timeout", "timeout-old"]) await step(`a hob that lands after a ${reply} is not called taken or added twice`, async () => {
+    const { page, world } = await at();
+    world.reply = reply;
+    await welcome(page).click();
+    await panel(page).getByRole("alert").filter({ hasText: "did not find Researcher among your hobs. It may still arrive." }).waitFor();
+    world.made.push({ ...world.sent[0], enabled: true, revision: "1", may_message: [] });
+    await panel(page).getByRole("button", { name: "Send Researcher again" }).click();
+    await page.waitForURL(origin + "/bots/researcher", { timeout: 4000 });
+    assert.equal(world.sent.length, 1);
+  });
+
+  await step("two lost sends are both remembered", async () => {
+    const { page, world } = await at();
+    world.reply = "timeout";
+    await welcome(page).click();
+    await panel(page).getByRole("alert").filter({ hasText: "did not find Researcher" }).waitFor();
+    await card(page, "Watchkeeper").click();
+    await welcome(page, "Watchkeeper").click();
+    await panel(page).getByRole("alert").filter({ hasText: "did not find Watchkeeper" }).waitFor();
+    await expect(panel(page).getByRole("alert").filter({ hasText: "did not find Researcher" })).toBeVisible();
+    await expect(panel(page).getByRole("button", { name: "Send Watchkeeper again" })).toBeVisible();
+    await card(page, "Researcher").click();
+    await expect(panel(page).getByRole("button", { name: "Send Researcher again" })).toBeVisible();
+  });
+
+  await step("a refused second try leaves the first unsettled", async () => {
+    const { page, world } = await at();
+    world.reply = "timeout";
+    await welcome(page).click();
+    const again = panel(page).getByRole("button", { name: "Send Researcher again" });
+    await again.waitFor();
+    world.reply = "refused";
+    await again.click();
+    await panel(page).getByRole("alert").filter({ hasText: "This try was refused: instructions are too long." }).waitFor();
+    await expect(panel(page).getByRole("alert").filter({ hasText: "It may still arrive." })).toBeVisible();
+    await expect(again).toBeVisible();
+  });
+
+  await step("text written after a lost reply is kept when the first send lands", async () => {
+    const { page, world } = await at();
+    // The late hob fills the workshop.
+    world.hobs = 9;
+    world.reply = "timeout";
+    await welcome(page).click();
+    const again = panel(page).getByRole("button", { name: "Send Researcher again" });
+    await again.waitFor();
+    await panel(page).locator("summary").click();
+    const instructions = page.getByLabel("Instructions", { exact: true });
+    await instructions.fill("My much better instructions.");
+    world.made.push({ ...world.sent[0], enabled: true, revision: "1", may_message: [] });
+    world.reply = "ok";
+    await again.focus();
+    await page.keyboard.press("Enter");
+    const told = panel(page).getByRole("alert").filter({ hasText: "Researcher was added with the text you sent earlier. Your newer text is still here, to copy to its page." });
+    await told.waitFor();
+    await expect(panel(page)).not.toContainText("has not been added");
+    await expect(panel(page)).not.toContainText("already have a hob");
+    await expect(instructions).toHaveValue("My much better instructions.");
+    await expect(panel(page).getByText("Open Researcher to change it.")).toBeFocused();
+    assert.equal(world.sent.length, 1);
+    await assertHobAccessibility(page);
+    await instructions.fill("Better still.");
+    await told.getByRole("link", { name: "Open Researcher" }).click();
+    await page.waitForURL(origin + "/bots/researcher");
+    await page.goBack();
+    await expect(told).toBeVisible();
+  });
+
+  await step("a hob being sent cannot be edited, and another card can", async () => {
+    const { page, world } = await at();
+    const release = held(world);
+    await welcome(page).click();
+    const box = page.getByLabel("Name", { exact: true });
+    await expect(box).toHaveJSProperty("readOnly", true);
+    await box.focus();
+    await page.keyboard.type("Sorrel");
+    await expect(box).toHaveValue("Researcher");
+    await card(page, "Watchkeeper").click();
+    await box.fill("Sorrel");
+    release();
+    await page.getByText("Researcher created").waitFor();
+    assert.equal(page.url(), origin + "/bots/new");
+    await expect(box).toHaveValue("Sorrel");
+  });
+
+  await step("focus goes to why when a refusal disables the button", async () => {
+    const { page, world } = await at();
+    world.reply = "full";
+    await welcome(page).focus();
+    await page.keyboard.press("Enter");
+    await expect(panel(page).getByText("There is no room until a hob is moved or removed.")).toBeFocused();
+    await expect(welcome(page)).toBeDisabled();
+  });
+
+  await step("focus goes to the name when its ID is taken", async () => {
+    const { page, world } = await at();
+    world.made.push({ id: "researcher", display_name: "Another", description: "", instructions: "Other", group_id: "hollow", tools: [], enabled: true, revision: "1", may_message: [] });
+    await welcome(page).focus();
+    await page.keyboard.press("Enter");
+    await panel(page).getByRole("alert").filter({ hasText: "The ID researcher is already taken." }).waitFor();
+    await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
+  });
+
+  await step("nothing can be typed before the workshop is known", async () => {
+    const { page } = await open();
+    page.setDefaultTimeout(4000);
+    let release, down = true;
+    const wait = new Promise(resolve => { release = resolve; });
+    await page.route("**/v1/groups", async route => { await wait; return down ? route.fulfill({ status: 503, json: { error: "offline" } }) : route.fallback(); });
+    await page.goto(origin + "/bots/new");
+    await page.getByRole("status").filter({ hasText: "Checking who lives here" }).waitFor();
+    await expect(page.locator(".hb-add-hob")).toHaveCount(0);
+    release();
+    const problem = page.getByRole("region", { name: "Couldn’t read your workshop" });
+    await problem.waitFor();
+    await assertHobAccessibility(page);
+    down = false;
+    await problem.getByRole("button", { name: "Try again" }).click();
+    await welcome(page).waitFor();
+    await expect(page.locator("body")).not.toBeFocused();
+  });
+
+  await step("a hob cannot have the ID of this page", async () => {
+    const { page } = await at();
+    await card(page, "Your own hob").click();
+    await page.getByLabel("Name", { exact: true }).fill("New");
+    await page.getByLabel("Instructions", { exact: true }).fill("Tend the garden.");
+    await panel(page).getByText("The ID “new” is this page’s own address. Change the name or the ID.").waitFor();
+    await expect(welcome(page, "New")).toBeDisabled();
   });
 
   done();

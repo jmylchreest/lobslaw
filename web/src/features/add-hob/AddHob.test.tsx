@@ -3,11 +3,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { Bot, Group, ToolInfo } from "../../api";
 import { hobStarters } from "../../hearth/hobStarters";
 import { kept } from "../../lib/kept";
-import { emptyAdd } from "../../lib/newHob";
+import { emptyAdd, type AddState } from "../../lib/newHob";
 import { AddHob } from "./AddHob";
 
 const tools = vi.hoisted(() => ({ data: null as ToolInfo[] | null, error: null as Error | null, loading: false }));
-vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
+vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn(), Link: () => null }));
 vi.mock("../../components/ui", () => ({ useLoad: () => ({ ...tools, reload: vi.fn() }) }));
 
 const team = { id: "crew", name: "Crew", bots: 3 } as Group;
@@ -51,4 +51,16 @@ it("says a workshop is full before anything is typed", () => {
 
 it("says when the name is already a hob", () => {
   expect(page({ hobs: [{ id: "researcher" } as Bot] })).toContain("You already have a hob with the ID researcher.");
+});
+
+it("says which tools your own hob really gets", () => {
+  const html = renderToStaticMarkup(<AddHob team={team} hobs={[]} reload={async () => {}} kept={kept<AddState>({ ...emptyAdd, choice: "own" })} arrive={() => {}} say={() => {}} />);
+  expect(html).toContain("Every tool this node has, except its own GitHub write tools, and tools kept for the lead.");
+});
+
+it("refuses the ID that is this page’s own address", () => {
+  const draft = { id: "new", display_name: "New", description: "", instructions: "Tend the garden." };
+  const html = renderToStaticMarkup(<AddHob team={team} hobs={[]} reload={async () => {}} kept={kept<AddState>({ ...emptyAdd, choice: "own", drafts: { own: draft } })} arrive={() => {}} say={() => {}} />);
+  expect(html).toContain("The ID “new” is this page’s own address. Change the name or the ID.");
+  expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Welcome New in/);
 });

@@ -8,6 +8,7 @@ import { liveJobsForRoom } from "../hearth/liveJobs";
 import { hearthApi, inQuietHours, type Snapshot } from "../hearth/model";
 import { emptyDraft, type Attempts, type FormDraft, type JobDraft } from "../hearth/newJobDraft";
 import { kept, type Kept } from "../lib/kept";
+import { noAnswers, type LearnedState } from "../lib/learnedAnswers";
 import { emptyAdd, type AddState } from "../lib/newHob";
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import type { Saving } from "../hearth/sent";
@@ -32,6 +33,8 @@ interface JobMemory extends Saving {
 export interface Desk {
   /** What Add a hob holds for a workshop. */
   keptAdd: (team: string) => Kept<AddState>;
+  /** Answers on what hobs learned, until each is known. */
+  keptLearned: Kept<LearnedState>;
   state: Snapshot;
   user: string;
   team?: Group;
@@ -57,6 +60,8 @@ export interface Desk {
   reload: () => Promise<void>;
   reloadTeam: () => Promise<void>;
   setRoster: (update: (bots: Bot[]) => Bot[]) => void;
+  /** Changes the note shown for a hob, until it is next read. */
+  showNote: (bot: string, change: (shown: string) => string) => void;
   mutate: <T = unknown>(path: string, value: unknown, signal?: AbortSignal) => Promise<T>;
   setMessage: (value: string) => void;
   newJob: (job?: Partial<JobDraft>) => void;
@@ -132,6 +137,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     addStores.set(team, store);
     return store;
   }, [addStores]);
+  const [keptLearned] = useState(() => kept(noAnswers));
 
   function setDebug(value: boolean) {
     localStorage.setItem("hob-chat-debug", String(value));
@@ -163,10 +169,13 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     }
   }, [mark]);
 
-  const acceptPrefs = useCallback((patch: PrefPatch) => {
+  // Shows what the server took; an older read can't undo it.
+  const accept = useCallback((change: (now: Snapshot) => Partial<Snapshot>) => {
     shown.current = ++asked.current;
-    setState(now => now && { ...now, prefs: { ...now.prefs, ...patch } });
+    setState(now => now && { ...now, ...change(now) });
   }, []);
+  const acceptPrefs = useCallback((patch: PrefPatch) => accept(now => ({ prefs: { ...now.prefs, ...patch } })), [accept]);
+  const showNote = useCallback((bot: string, change: (shown: string) => string) => accept(({ notes }) => ({ notes: { ...notes, [bot]: change(notes?.[bot] || "") } })), [accept]);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
   const listAsked = useRef(0);
@@ -295,10 +304,10 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const desk = {
     state, user, team, bots, roster, jobStops, restarting, setRestarting, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
-    reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob, jobForm, watchForm,
+    reload: load, reloadTeam: loadContext, setRoster: updateRoster, showNote, mutate, setMessage, newJob, jobForm, watchForm,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
-    keptAdd,
+    keptAdd, keptLearned,
   };
   return <Context value={desk}>{children}</Context>;
 }

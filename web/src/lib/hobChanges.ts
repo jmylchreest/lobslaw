@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import { ApiError, type Bot, type BotDeleteImpact } from "../api";
 import { OTHER_VERSION } from "../hearth/prefQueue";
 
@@ -176,8 +177,8 @@ export async function removeHob(bot: Bot, deps: {
   await deps.reload();
 }
 
-/** A note being written: what it began from, what was last saved, and whether a save's reply was lost. */
-export interface NoteDraft { text: string; from: string; sent?: string; unsure?: boolean }
+/** A note being written. `sent` holds each text still without a clear answer. */
+export interface NoteDraft { text: string; from: string; sent?: string[] }
 
 // Unsaved notes last while the console is open.
 const drafts = new Map<string, NoteDraft>();
@@ -188,48 +189,59 @@ export function keepNote(key: string, draft: NoteDraft | undefined) {
   changed();
 }
 
-/** The box's text, and any newer note not to overwrite. */
-export function noteView(draft: NoteDraft | undefined, saved: string): { text: string; newer?: string } {
-  if (!draft || draft.text === saved || draft.text === draft.from) return { text: saved };
-  return { text: draft.text, newer: saved !== draft.from && saved !== draft.sent ? saved : undefined };
+/** The box's text, what it was written over, and any newer note. */
+export function noteView(draft: NoteDraft | undefined, saved: string): { text: string; from: string; newer?: string } {
+  if (!draft || draft.text === saved || draft.text === draft.from && !draft.sent) return { text: saved, from: saved };
+  // Our own text, saved, is never someone else's.
+  const from = draft.sent?.includes(saved) ? saved : draft.from;
+  return { text: draft.text, from, newer: saved !== from ? saved : undefined };
 }
+
+/** Whether a draft is saved, with nothing sent since that may still land. */
+export const noteLanded = (draft: NoteDraft | undefined, saved: string) =>
+  draft?.text === saved && (!draft.sent || draft.sent.at(-1) === saved);
 
 export const noteKey = (user: string, bot: string) => `note:${user}/${bot}`;
 
 /** Saves a note over the one it was written from, never over a newer one. */
 export async function saveNote(key: string, name: string, saved: string, deps: {
-  read: () => Promise<{ note: string; checksNotes?: boolean }>; post: (text: string, from: string) => Promise<unknown>; reload: () => Promise<void>; setMessage: (message: string) => void;
+  read: () => Promise<{ note: string; checksNotes?: boolean }>; post: (text: string, from: string) => Promise<unknown>; show: (change: (shown: string) => string) => void; reload: () => Promise<void>; setMessage: (message: string) => void;
 }): Promise<void> {
   if (writing.has(key)) return;
-  const draft = drafts.get(key), { text, newer } = noteView(draft, saved);
+  const draft = drafts.get(key), { text, from, newer } = noteView(draft, saved);
   const done = `Notes for ${name} saved`, failed = `Notes for ${name} were not saved.`;
   if (newer !== undefined) return deps.setMessage("Choose which note to keep first.");
-  const from = draft?.sent ?? draft?.from ?? saved;
-  const rebase = (to: string) => { const latest = drafts.get(key); if (latest) keepNote(key, { text: latest.text, from: to }); };
+  // The page's note and the draft's move together, or one looks newer.
+  const settle = (now: string | undefined, next: (draft: NoteDraft) => NoteDraft) => flushSync(() => {
+    // A newer note the page has already read stays.
+    if (now !== undefined) deps.show(shown => shown === from ? now : shown);
+    const latest = drafts.get(key);
+    if (latest) keepNote(key, next(latest));
+  });
+  const earlier = draft?.sent;
+  const took = (latest: NoteDraft): NoteDraft => ({ text: latest.text, from: latest.from === from ? text : latest.from });
+  const left = (latest: NoteDraft): NoteDraft => ({ ...latest, sent: earlier });
+  if (draft) keepNote(key, { ...draft, from, sent: [...earlier ?? [], text] });
   mark(key, true);
   deps.setMessage("");
   try {
     try { await deps.post(text, from); }
     catch (error) {
-      const now = await deps.read().catch(() => undefined), latest = drafts.get(key);
+      const now = await deps.read().catch(() => undefined);
       const conflict = status(error) === 409, older = !!now && !now.checksNotes;
-      if (now?.note === text) rebase(text);
-      // The newer note is now shown beside this one.
-      else if (conflict) rebase(from);
-      else if (!refused(error) && latest) keepNote(key, { ...latest, unsure: true });
+      if (now?.note === text) settle(text, took);
+      // Not saved. A newer note now shows beside this one.
+      else if (refused(error)) settle(conflict ? now?.note : undefined, left);
       await deps.reload();
       return deps.setMessage(now?.note === text ? done
         : !refused(error) ? `Could not tell whether notes for ${name} were saved. Saving again is safe.`
-        : conflict ? `${failed} The saved note changed${draft?.unsure ? ", perhaps by your earlier try." : " elsewhere."}`
+        : conflict ? `${failed} The saved note changed${earlier ? ", perhaps by your earlier try." : " elsewhere."}`
         // Refusing this try says nothing about one whose reply was lost.
-        : draft?.unsure ? `Your earlier try may have saved, so check the note first. This one was refused: ${older ? "this page and this node are on different versions, so reload the page" : said(error)}.`
+        : earlier ? `Your earlier try may have saved, so check the note first. This one was refused: ${older ? "this page and this node are on different versions, so reload the page" : said(error)}.`
         : older ? OTHER_VERSION : `${failed} ${said(error)}`);
     }
-    const latest = drafts.get(key);
-    if (latest) keepNote(key, { ...latest, sent: text });
+    settle(text, took);
     await deps.reload();
-    // Once the list is known to be fresh, only this save counts as ours.
-    if (await deps.read().catch(() => undefined)) rebase(text);
     deps.setMessage(done);
   } finally {
     mark(key, false);

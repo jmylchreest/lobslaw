@@ -40,8 +40,9 @@ export function requestRow(task: TaskApproval, names: ReadonlyMap<string, string
 /** One page of a filter, starting after the given request. Records are in id order. */
 export function requestPage(records: TaskApproval[], filter: RequestFilter, after: string) {
   const at = records.findIndex(task => task.id === after);
-  // The cursor's own request may have gone.
-  const start = !after ? 0 : at >= 0 ? at + 1 : Math.max(0, records.findIndex(task => task.id > after));
+  // The cursor's own request may have gone, with none after it.
+  const from = at >= 0 ? at + 1 : records.findIndex(task => task.id > after);
+  const start = !after ? 0 : from < 0 ? records.length : from;
   const wanted = (task: TaskApproval) => filter === "all" || taskCategory(task) === filter;
   const later = records.slice(start).filter(wanted), earlier = records.slice(0, start).filter(wanted);
   const rows = later.slice(0, ROWS);

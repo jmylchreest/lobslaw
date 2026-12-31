@@ -15,10 +15,10 @@
 .hb .hb-learned-bar .hb-menu-list :is(a, button) { flex-wrap: wrap; gap: 0 10px; }
 .hb-learned-bar .hb-menu-list small { white-space: normal; }
 .hb-learned-from, .hb-learned-counts { color: var(--hb-muted); }
-.hb-learned-warnings { display: grid; gap: 6px; padding: 14px 18px; border-radius: var(--hb-radius); background: var(--hb-amber); color: var(--hb-ink); }
+.hb-learned-warnings { scroll-margin: 80px; display: grid; gap: 6px; padding: 14px 18px; border-radius: var(--hb-radius); background: var(--hb-amber); color: var(--hb-ink); }
 .hb .hb-learned-card .hb-learned-warnings h3 { font-size: var(--hb-text-body); }
 .hb .hb-learned-warnings ul { margin: 0; padding-left: 20px; }
-.hb .hb-learned-first { display: inline-block; min-height: 24px; padding: 10px 0; color: var(--hb-ink); font-weight: 600; text-decoration: underline; }
+.hb .hb-learned-jump { display: inline-block; min-height: 24px; padding: 10px 0; color: var(--hb-ink); font-weight: 600; text-decoration: underline; }
 .hb-learned-lines { display: flex; flex-direction: column; overflow: hidden; padding: 10px 0; border-radius: var(--hb-radius); background: #152230; color: #fff; }
 .hb[data-theme="dark"] .hb-learned-lines { background: #0e1821; }
 .hb .hb-learned-side .hb-learned-lines .hb-code-block { padding: 0 16px; border: 0; border-radius: 0; background: none; }
