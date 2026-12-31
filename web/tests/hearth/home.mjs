@@ -22,7 +22,11 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     const response = await route.fetch();
     await route.fulfill({ response, json: change(await response.json()) });
   };
-  const ask = (request, title, bot) => post("/v1/hearth/jobs", { request, title, outcome: "Check it [sample approval]", bot, team: "hollow", context: "", formats: [] });
+  const ask = async (request, title, bot) => {
+    const { id } = await post("/v1/hearth/jobs", { request, title, outcome: "Check it [sample approval]", bot, team: "hollow", context: "", formats: [] });
+    // The sample takes a moment to ask, longer on a busy machine.
+    await expect.poll(async () => (await snapshot()).jobs.find(job => job.id === id).state, { timeout: 30_000 }).toBe("waiting");
+  };
 
   const page = await open(), main = page.getByRole("main");
   const headline = main.getByRole("heading", { level: 1 });
