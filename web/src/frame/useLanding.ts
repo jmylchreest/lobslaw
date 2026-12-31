@@ -1,19 +1,28 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { useNavigationType } from "react-router-dom";
+import { useNavigationType, type Location } from "react-router-dom";
 import { landOnHeading, leaveHeading } from "../lib/focus";
 
+// Phones scroll this, wider windows the document.
+const phonePane = () => document.getElementById("root")!;
+
 /** Opens a new page at its top, and at its heading if the old page took the focus with it. */
-export function useLanding(pathname: string) {
-  const at = useRef(pathname), waiting = useRef(false);
+export function useLanding({ key, pathname }: Location) {
+  const at = useRef({ key, pathname }), waiting = useRef(false), places = useRef(new Map<string, number>());
   // Read while the old page is still there.
-  if (at.current !== pathname) {
-    at.current = pathname;
-    waiting.current ||= document.activeElement !== document.body;
+  if (at.current.key !== key) {
+    places.current.set(at.current.key, phonePane().scrollTop);
+    if (at.current.pathname !== pathname) waiting.current ||= document.activeElement !== document.body;
+    at.current = { key, pathname };
   }
   const back = useNavigationType() === "POP";
   useLayoutEffect(() => {
-    // Phones scroll the root, wider windows the document.
-    if (!back) for (const pane of [document.documentElement, document.getElementById("root")]) pane?.scrollTo({ top: 0, behavior: "instant" });
+    if (!back) {
+      document.documentElement.scrollTo({ top: 0, behavior: "instant" });
+      phonePane().scrollTo({ top: 0, behavior: "instant" });
+    } else if (!document.getElementById("hearth-main")?.contains(document.activeElement)) {
+      // Browsers only return the document to its place, not a pane.
+      phonePane().scrollTo({ top: places.current.get(key) ?? 0, behavior: "instant" });
+    }
   }, [pathname]);
   useEffect(() => {
     if (!waiting.current) return;

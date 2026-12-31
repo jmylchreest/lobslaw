@@ -44,6 +44,13 @@
   animation: surface-in 180ms var(--ease-out);
 }
 .pwa-status .btn { margin-top: 8px; }
+/* Short windows get a strip, with room kept so it covers nothing. */
+@media (max-height: 340px) {
+  .pwa-status { display: flex; align-items: center; justify-content: center; gap: 8px; inset: 0 0 auto; max-width: none; padding: calc(4px + env(safe-area-inset-top)) 12px 4px; border-width: 0 0 1px; border-radius: 0; font-size: 12px; line-height: 1.3; }
+  .pwa-status .btn { flex: none; margin: 0; }
+  #root:has(> .pwa-status) { padding-top: 60px; }
+  :root:has(.pwa-status), #root:has(> .pwa-status) { scroll-padding-top: 60px; }
+}
 .pwa-install .hint { margin: 8px 0; max-width: 32em; }
 
 :root {

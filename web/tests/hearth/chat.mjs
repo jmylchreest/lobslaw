@@ -244,6 +244,12 @@ await workshop(async ({ browser, origin }) => {
     await expect.poll(() => inSight(send), `Send is covered at ${size}`).toBe(true);
     const room = await short.locator(".thread").evaluate(el => el.clientHeight);
     assert.ok(room >= 120, `messages get ${room}px at ${size}`);
+    await short.context().setOffline(true);
+    await short.locator(".pwa-status").waitFor();
+    for (const control of [box, send]) {
+      await control.focus();
+      await expect.poll(() => inSight(control), `the offline notice covers the chat at ${size}`).toBe(true);
+    }
     await short.close();
   }
 

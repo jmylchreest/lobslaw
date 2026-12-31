@@ -33,7 +33,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
   const onSchedules = !!useMatch({ path: "/schedules", end: true });
   const [commandOpen, setCommandOpen] = useState(false);
   const location = useLocation();
-  useLanding(location.pathname);
+  useLanding(location);
   const match = matchPage(pages, location);
   const page = match?.page;
   const searchable = !page?.bare;

@@ -75,7 +75,6 @@ await workshop(async ({ browser, origin }) => {
       await expect(heading(page, "Pip")).toBeFocused();
       await expect(heading(page, "Pip")).toBeInViewport({ ratio: 1 });
       assert.equal(await down(), 0, `opened part way down at ${width}px`);
-      if (width < 861) continue;
       await page.goBack();
       await link.waitFor();
       await expect.poll(down, "Back lost its place").toBe(400);

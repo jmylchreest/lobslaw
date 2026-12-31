@@ -247,7 +247,7 @@
   .hb-card { padding: 14px; }
 }
 /* With the house still, only signs of loading move. */
-.hb[data-still] :not(.spin, .hb-spinner, .btn-spinner, .dots i),body:has(.hb[data-still]) .feedback-region * { animation: none; transition: none; }
+.hb[data-still] :not(.spin, .hb-spinner, .btn-spinner, .dots i),body:has(.hb[data-still]) :is(.feedback-region *, .pwa-status) { animation: none; transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .hb-portrait,.hb-spinner { animation: none !important; }
   .hb :is(.hb-btn, .hb-icon-btn, .hb-chip, .hb-search, .hb-tabs a, .hb-account-toggle) { transition: none; }
