@@ -137,7 +137,7 @@ const report = (approved?: number, read = true) => ({
 
 it("shows what each hob is doing now, then the team's activity", () => {
   const working = render("/hobs", "working");
-  expect(working).toContain('<h1 class="hb-page-title">One hob lives here</h1><p class="hb-page-intro">Fern is working.</p>');
+  expect(working).toContain('<h1 class="hb-page-title" tabindex="-1">One hob lives here</h1><p class="hb-page-intro">Fern is working.</p>');
   const busy = card(working);
   // Without a progress report there is no bar: the card names the work and when it started.
   expect(busy).not.toContain('role="progressbar"');
