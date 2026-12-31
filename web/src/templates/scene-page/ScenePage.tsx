@@ -3,6 +3,9 @@ import { useHousePlace } from "../../lib/housePlace";
 import { PageLayout, type PageLayoutProps } from "../page-layout";
 import "./scene-page.css";
 
+/** Past this many characters a title takes a smaller step. */
+const LONG_TITLE = 60;
+
 /** A heading on the sky, cards along the bottom and the house standing on them. */
 export function ScenePage({ note, more, close, high, children, ...layout }: PageLayoutProps & {
   note?: string; more?: ReactNode;
@@ -12,8 +15,9 @@ export function ScenePage({ note, more, close, high, children, ...layout }: Page
   high?: boolean;
 }) {
   const ground = useRef<HTMLDivElement>(null);
-  useHousePlace(ground);
-  return <div className={close ? "hb-scene-page close" : "hb-scene-page"}>
+  const long = layout.title.length > LONG_TITLE;
+  useHousePlace(ground, long);
+  return <div className={["hb-scene-page", close && "close", long && "long"].filter(Boolean).join(" ")}>
     {/* Always present, so a new note is announced. */}
     <div className="hb-scene-note" role="status">{note && <p>{note}</p>}</div>
     <PageLayout {...layout}>

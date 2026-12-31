@@ -141,13 +141,14 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
 
   await check("a failed diary is not called empty", async open => {
     let down = false;
-    const { page, agendaCard } = await open({ agenda: () => down ? away : diary() });
+    const { page, headline, agendaCard } = await open({ agenda: () => down ? away : diary() });
     const empty = agendaCard.getByText("Nothing else in today’s diary.", { exact: true }), failed = agendaCard.getByText("Calendar couldn’t be refreshed.", { exact: true });
     await empty.waitFor();
     down = true;
     await page.getByRole("button", { name: "Catch me up", exact: true }).click();
     await failed.waitFor();
     await expect(empty).toHaveCount(0);
+    await expect(headline).toHaveText("Nobody needs you.");
     down = false;
     await agendaCard.getByRole("button", { name: "Try again", exact: true }).click();
     await empty.waitFor();

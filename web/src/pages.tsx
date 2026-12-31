@@ -32,9 +32,8 @@ function InboxAddress() {
   return <Navigate to={inboxAddress(useLocation().search)} replace />;
 }
 
-function OldJobsAddress() {
-  const { pathname, search } = useLocation();
-  return <Navigate to={jobsAddress(pathname, search)} replace />;
+function OldJobsAddress({ from }: { from: "board" | "all" }) {
+  return <Navigate to={jobsAddress(from, useLocation().search)} replace />;
 }
 
 /** The old address of the lead's chat. */
@@ -106,8 +105,8 @@ export const pages: readonly Page[] = [
   { path: "/inbox", element: <InboxAddress /> },
   { path: "/coordinator", element: <CoordinatorAddress /> },
   { path: "/schedules/new", element: <OldSchedulePage /> },
-  { path: "/board", element: <OldJobsAddress /> },
-  { path: "/threads", element: <OldJobsAddress /> },
+  { path: "/board", element: <OldJobsAddress from="board" /> },
+  { path: "/threads", element: <OldJobsAddress from="all" /> },
   { path: "/settings", element: <Navigate to="/settings/delivery" replace /> },
 
   { path: "*", element: <NotFound />, bare: true },

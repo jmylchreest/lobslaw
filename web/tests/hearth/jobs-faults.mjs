@@ -97,6 +97,8 @@ await workshop(async ({ browser, origin }) => {
   await step("2: All jobs opens every job, from the old address and the thread page", async () => {
     const page = await open("/threads");
     await expect.poll(() => at(page)).toBe("/jobs?time=all");
+    await page.goto(origin + "/Threads/");
+    await expect.poll(() => at(page)).toBe("/jobs?time=all");
     await page.goto(origin + "/threads/nothing-here");
     await expect(page.getByRole("link", { name: "All jobs" }).last()).toHaveAttribute("href", "/jobs?time=all");
   });
@@ -138,6 +140,31 @@ await workshop(async ({ browser, origin }) => {
   });
 
   const step2 = (id, recipient, task, status) => ({ id, recipient, sender: "bot:bracken", kind: "task", status, subject: `${id} step`, task_id: task, origin_turn_id: "turn-9", priority: 0, attempts: 0, created_at: ago(3600_000) });
+
+  await step("Finished has no number while hob activity is unread, and says rows may be missing", async () => {
+    const page = await open("/jobs", { state: data => ({ ...data, jobs: [] }) });
+    await page.route(url => url.pathname === "/v1/activity", route => route.fulfill({ status: 503, json: { error: "Away" } }));
+    await page.reload();
+    const done = page.getByRole("region", { name: "Finished", exact: true });
+    await expect(done).toContainText("Couldn’t check everything that has finished.");
+    await expect(done).not.toContainText("Finished jobs land here.");
+    const some = await open("/jobs", { state: data => ({ ...data, jobs: [job("known", { state: "delivered", ended: ago(1000) })] }) });
+    await some.route(url => url.pathname === "/v1/activity", route => route.fulfill({ status: 503, json: { error: "Away" } }));
+    await some.reload();
+    await expect(section(some, "Finished").getByRole("link", { name: "known" })).toBeVisible();
+    await expect(section(some, "Finished")).toContainText("There may be more.");
+  });
+
+  await step("a full page of hob activity may have left out something just finished", async () => {
+    const old = Array.from({ length: 200 }, (_, i) => ({ ...step2(`old${i}`, "fern", "", "done"), created_at: ago((i < 199 ? 1 : 9) * DAY), origin_turn_id: undefined }));
+    const page = await open("/jobs", { state: data => ({ ...data, jobs: [job("known", { state: "delivered", ended: ago(1000) })] }) });
+    await page.route(url => url.pathname === "/v1/activity", route => route.fulfill({ json: { items: old } }));
+    await page.reload();
+    for (const time of ["today", "week", "all"]) {
+      await page.getByRole("combobox", { name: "Time" }).selectOption(time);
+      await expect(section(page, "Finished"), time).toContainText("There may be more.");
+    }
+  });
 
   await step("4: shared work is described by its uncertain step and that step's hob", async () => {
     const page = await open("/jobs", { approvals: [approval("done-task", "bot:fern", "TASK_APPROVAL_STATE_COMPLETED"), approval("stuck-task", "bot:pip", "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN")],

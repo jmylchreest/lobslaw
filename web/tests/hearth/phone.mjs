@@ -151,18 +151,16 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     assert.deepEqual(await composer.boundingBox(), composerBox, "the drawer moved the composer");
     assert.deepEqual(decided, [], "the banner decided a request");
     await assertHobAccessibility(phonePage);
-    // A job chip opens its thread, whose header keeps Work record on the title's row.
+    // A job chip opens the job, which keeps its number and section.
     const number = (await jobChip.locator(".hb-chip-number").textContent()).trim();
     await jobChip.click();
     await phonePage.waitForURL(/\/threads\/[^/]+$/);
-    await expect(jobChip).toHaveAttribute("aria-current", "page");
-    await expect(phonePage.getByRole("main").locator(".room-head .hb-thread-id")).toHaveText(number);
-    await expect(sections.getByRole("link", { name: "Jobs", exact: true })).toHaveClass(/\bactive\b/);
-    const workRecord = phonePage.getByRole("main").getByRole("link", { name: "Work record", exact: true });
-    const [recordBox, titleBox] = [await workRecord.boundingBox(), await phonePage.getByRole("main").locator(".room-head h1").boundingBox()];
-    assert.ok(recordBox.y < titleBox.y + titleBox.height && recordBox.y + recordBox.height > titleBox.y, "Work record wrapped below the thread title");
-    assert.ok(recordBox.x + recordBox.width <= 390, "Work record overflowed the phone");
-    await assertTapArea("Work record", workRecord);
+    const jobPage = phonePage.getByRole("main");
+    await jobPage.getByRole("heading", { name: "What Fern has done", exact: true }).waitFor();
+    await expect(jobPage.locator(".hb-job-facts").getByText(number, { exact: true })).toBeVisible();
+    await expect(sections.getByRole("link", { name: "Jobs", exact: true }).and(phonePage.locator('.active[aria-current="true"]')), "a job names no section").toBeVisible();
+    assert.ok(await phonePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "a job scrolls sideways on a phone");
+    await assertTapArea("Review", jobPage.locator(".hb-job-board-record").getByRole("link", { name: "Review request", exact: true }));
     // The bottom bar reaches Files and Schedules; More reaches Team, Settings and Search.
     for (const [tab, path, heading] of [["Files", "/artifacts", "Files"], ["Schedules", "/schedules", "Schedules"]]) {
       await sections.getByRole("link", { name: tab, exact: true }).click();

@@ -117,13 +117,14 @@ await workshop(async ({ browser, origin }) => {
     const fitContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
     const fitPage = await fitContext.newPage();
     const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
-    // Only full chats and job threads list the hobs; every other page fills the width under the header.
-    for (const [tab, path, heading, hobs] of [["Home", "/", /\.$/, 0], ["Jobs", "/jobs", "Jobs", 0], ["Files", "/inbox/morning-note", "Your morning brief", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Files", "/artifacts", "Files", 0], ["Team", "/hobs", "Your team", 0]]) {
+    // Only full chats list the hobs; other pages fill the width.
+    for (const [tab, path, heading, hobs] of [["Home", "/", /\.$/, 0], ["Jobs", "/jobs", "Jobs", 0], ["Jobs", "/jobs/pricing-scan", "Competitor pricing scan", 0], ["Files", "/inbox/morning-note", "Your morning brief", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Files", "/artifacts", "Files", 0], ["Team", "/hobs", "Your team", 0]]) {
       await fitPage.setViewportSize({ width: 1440, height: 950 });
       await fitPage.goto(origin + path);
       await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
-      // A page under a section lights its tab without being it.
-      await fitSections.getByRole("link", { name: tab, exact: true }).and(fitPage.locator(path === "/inbox/morning-note" ? ".active:not([aria-current])" : '[aria-current="page"]')).waitFor();
+      // A page inside a section lights its tab without being it.
+      const lit = ["/inbox/morning-note", "/jobs/pricing-scan"].includes(path) ? "true" : "page";
+      await fitSections.getByRole("link", { name: tab, exact: true }).and(fitPage.locator(`.active[aria-current="${lit}"]`)).waitFor();
       const wide = await shellFit(fitPage);
       assert.deepEqual(wide.problems, [], `the shell overflowed on ${path} at 1440px`);
       assert.deepEqual([wide.seen.brand, wide.seen.workshop, wide.seen.tabs, wide.seen.search, wide.seen.account, wide.seen.hobs ?? 0], [1, 1, 5, 1, 1, hobs], `the shell on ${path} is missing a part at 1440px`);
@@ -260,9 +261,9 @@ await workshop(async ({ browser, origin }) => {
     const { x, width } = await rail.boundingBox();
     assert.deepEqual([x, width], [originalBox.x, originalBox.width]);
   };
-  // Chat and job threads share the hob list, which stays put between them.
-  await conversations.getByRole("link", { name: /Competitor pricing scan/ }).click();
-  await page.waitForURL(origin + "/threads/pricing-scan");
+  // Chats share the hob list, which stays put between them.
+  await conversations.getByRole("link", { name: /^Fern, / }).click();
+  await page.waitForURL(origin + "/bots/fern");
   await keepsChannels();
   await conversations.getByRole("link", { name: /^Bracken, / }).click();
   await page.waitForURL(origin + "/bots/bracken");
@@ -270,10 +271,18 @@ await workshop(async ({ browser, origin }) => {
   await page.getByText("What's on the bench today?", { exact: true }).waitFor();
   await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(animation => animation.effect.getTiming().iterations !== Infinity).map(animation => animation.finished)));
   await keepsChannels();
+  // The list opens a job's page, then steps aside for it.
+  await conversations.getByRole("link", { name: /Competitor pricing scan/ }).click();
+  await page.waitForURL(origin + "/threads/pricing-scan");
+  await page.getByRole("heading", { name: "Competitor pricing scan", level: 1, exact: true }).waitFor();
+  await expect(conversations).toHaveCount(0);
+  await expect(workspace.getByRole("link", { name: "Jobs", exact: true }), "a job names no section to a screen reader").toHaveAttribute("aria-current", "true");
+  await page.goBack();
+  await expect(conversations.getByRole("link")).toHaveText(roster);
   await openSettings(page);
   await page.waitForURL(origin + "/settings/delivery");
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
-  await expect(workspace.locator('[aria-current="page"]'), "a section tab claimed Settings").toHaveCount(0);
+  await expect(workspace.locator("[aria-current]"), "a section tab claimed Settings").toHaveCount(0);
   await expect(conversations).toHaveCount(0);
   // Every other page fills the width under the header; the hob list steps aside and comes back unchanged.
   for (const [name, path] of [["Files", "/artifacts"], ["Home", "/"], ["Team", "/hobs"], ["Schedules", "/schedules"]]) {

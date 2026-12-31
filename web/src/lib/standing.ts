@@ -8,6 +8,17 @@ import { underway } from "./today";
 /** True when current, false when failed, "part" when more was there, unset until answered. */
 export interface Reads { workspace?: boolean; hobs?: boolean; approvals?: boolean; activity?: boolean | "part" }
 
+export const ACTIVITY_LIMIT = 200;
+// No task outlives a day, so older work can't be running.
+const TASK_LIFE = 24 * 60 * 60_000;
+
+/** A full list may have left older work out. */
+export const cutShort = (items: readonly InboxItem[]) => items.length >= ACTIVITY_LIMIT;
+
+/** Far enough back to know everything that could be running. */
+export const reachesBack = (items: readonly InboxItem[]) =>
+  !cutShort(items) || items.some(item => Date.parse(item.created_at ?? "") < Date.now() - TASK_LIFE);
+
 const SOURCES: Record<keyof Reads, string> = { workspace: "jobs and deliveries", hobs: "your hobs", approvals: "task approvals", activity: "recent hob activity" };
 const keys = Object.keys(SOURCES) as (keyof Reads)[];
 

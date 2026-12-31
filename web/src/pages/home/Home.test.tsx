@@ -7,7 +7,7 @@ import type { Snapshot } from "../../hearth/model";
 import type { Reads } from "../../lib/standing";
 import { pages } from "../../pages";
 
-const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[], phone: false }));
+const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[], phone: false, sessions: {} as object }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
   useState: (initial: unknown) => {
@@ -15,20 +15,20 @@ vi.mock("react", async original => ({
     return [index in harness.values ? harness.values[index] : typeof initial === "function" ? initial() : initial, vi.fn()];
   },
 }));
-vi.mock("../../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: {}, draft: () => {} }), useChatAsks: () => ({}), useChatReports: () => ({ reports: {}, attach: () => {} }) }));
+vi.mock("../../components/ChatSessions", () => ({ useChatSessions: () => ({ sessions: harness.sessions, draft: () => {} }), useChatAsks: () => ({}), useChatReports: () => ({ reports: {}, attach: () => {} }) }));
 vi.mock("../../hearth/WorkspaceHeader", async original => ({ ...await original<typeof import("../../hearth/WorkspaceHeader")>(), usePhoneLayout: () => harness.phone }));
 
 beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
-afterEach(() => { harness.phone = false; vi.unstubAllGlobals(); });
+afterEach(() => { harness.phone = false; harness.sessions = {}; vi.unstubAllGlobals(); });
 
 const bots = [{ id: "bracken", display_name: "Bracken", enabled: true, is_coordinator: true, group_id: "ours" }, { id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }];
 const current = { workspace: true, hobs: true, approvals: true, activity: true };
 const job = (id: string, task = "task-1") => ({ id, bot: "fern", team: "ours", state: "waiting", task, title: id, created: "2026-12-06T12:00:00Z" });
 
-function render(path: string, fields: Partial<Snapshot> = {}, roster: unknown[] = bots, read: Reads = current) {
+function render(path: string, fields: Partial<Snapshot> = {}, roster: unknown[] = bots, read: Reads = current, approvals: object[] = []) {
   const snapshot = { jobs: [], artifacts: [], deliveries: [], schedules: [], monitors: [], last: "", now: "", demo: false, prefs: { timezone: "UTC" }, ...fields };
   harness.index = 0;
-  harness.values = [false, [], [], snapshot, roster, [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
+  harness.values = [false, approvals, [], snapshot, roster, [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
   harness.values[11] = read;
   return renderToStaticMarkup(<MemoryRouter initialEntries={[path]}><Hearth pages={pages} /></MemoryRouter>);
 }
@@ -48,12 +48,26 @@ it("answers the sample workshop's request in one click", () => {
   expect(main(render("/", { demo: true, jobs: [job("scan", "sample")] as Snapshot["jobs"] }))).toContain(">Approve once</button>");
 });
 
+it("sends you to the approvals list only when it holds every request", () => {
+  const asks = (...ids: string[]) => Object.fromEntries(ids.map(id => [id, { ask: { id: `ask-${id}`, reason: "Which one?" } }]));
+  const team = ["fern", "pip", "moss"].map(id => ({ ...bots[1], id }));
+  const approval = (id: string) => ({ id, actor: "bot:fern", state: "TASK_APPROVAL_STATE_WAITING", revision: "1", createdAt: "2026-12-06T12:00:00Z", operation: { action: "tool:web_fetch", resource: id, summary: id } });
+  const home = (sessions: object, approvals: object[]) => {
+    harness.sessions = sessions;
+    return main(render("/", {}, [bots[0], ...team], current, approvals));
+  };
+  expect(home({}, ["a", "b", "c"].map(approval))).toMatch(/href="\/approvals"[^>]*>See all 3 requests</);
+  expect(home(asks("fern", "pip", "moss"), [])).toMatch(/<button[^>]*>See all 3 requests</);
+  // Some of each: the approvals list would leave the questions out.
+  expect(home(asks("fern", "pip"), ["a", "b"].map(approval))).toMatch(/<button[^>]*>See all 4 requests</);
+});
+
 it("shows two of many requests and links to all, or one at a time on a phone", () => {
   const jobs = ["a", "b", "c", "d", "e"].map(id => job(id)) as Snapshot["jobs"];
   const desk = main(render("/", { jobs }));
   expect(desk.match(/class="hb-request-card"/g)).toHaveLength(2);
-  // Jobs with no approval record are not on the approvals list, so Jobs holds them.
-  expect(desk).toMatch(/href="\/jobs"[^>]*>See all 5 requests</);
+  // Jobs with no approval record are not on the approvals list, so Home shows them itself.
+  expect(desk).toMatch(/<button[^>]*>See all 5 requests</);
   expect(desk).not.toContain(">Later</button>");
   harness.phone = true;
   const phone = main(render("/", { jobs }));

@@ -52,7 +52,7 @@ HOB_PREVIEW_BIN=/absolute/path/to/hob-preview npm --prefix web run test:hearth
 
 Set `CHROME_BIN` to use an already installed Chromium or Chrome. CI builds the binary and runs this target with Playwright's Chromium.
 
-The checks are in `web/tests/hearth`, one script per page or feature, each with its own workshop and sample data. They run three at a time, and one that runs past four minutes is stopped and reported. Name some to run only those, such as `npm --prefix web run test:hearth -- jobs home`, or run one on its own with `node web/tests/hearth/jobs.mjs`.
+The checks are in `web/tests/hearth`, one script per page or feature, each with its own workshop and sample data. They need Linux or macOS. They run three at a time, and one that runs past four minutes is stopped with everything it started, and reported. Name some to run only those, such as `npm --prefix web run test:hearth -- jobs home`, or run one on its own with `node web/tests/hearth/jobs.mjs`.
 
 ## Enable on a node
 
