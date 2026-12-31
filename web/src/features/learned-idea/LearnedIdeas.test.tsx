@@ -72,11 +72,12 @@ it("counts the warnings beside the buttons, with a link to them", () => {
 });
 
 it("offers only the same answer again while one is unconfirmed", () => {
-  const answer: Answer = { review, approve: true, phase: "lost", tries: 1 };
+  const answer: Answer = { review, approve: true, phase: "lost", tries: 1, at: 1 };
   const html = draw({}, answer);
   expect(html).toContain("Send “Good idea, keep it” again");
   expect(html).not.toContain("No thanks");
   expect(draw({}, { ...answer, phase: "sending" })).toContain("Sending “Good idea, keep it”…");
-  // A newer version needs a fresh choice.
-  expect(draw({ revision: "3" }, answer)).toContain("No thanks");
+  const checked = draw({}, { ...answer, checked: true });
+  expect(checked).toContain("No thanks");
+  expect(checked).toContain("It is still waiting. If your first answer arrives late, whichever is taken first counts.");
 });

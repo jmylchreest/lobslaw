@@ -2,16 +2,17 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, ApiError, type LearnedReview } from "../api";
 import { REPLY_MS } from "./decisions";
 import { kept } from "./kept";
-import { answer, noAnswers, see, type LearnedState } from "./learnedAnswers";
+import { answer, noAnswers, readList, see, versionOf, waiting, type LearnedState } from "./learnedAnswers";
 
 const idea = { id: "skill:first", name: "first", revision: "7", digest: "shown" } as LearnedReview;
 const newer = { ...idea, revision: "8", digest: "newer" };
 const unsure = "We could not confirm your answer on “first”. It may still go through.";
+const ACTIVE = "The reviewed skill is installed and active on this node.";
 const said = vi.fn();
 const ask = () => vi.spyOn(api, "decideLearnedReview");
 const listed = (rows: LearnedReview[]) => vi.spyOn(api, "learnedReviews").mockResolvedValue(rows);
 let store = kept<LearnedState>(noAnswers);
-const phase = () => store.get().answers[idea.id]?.phase;
+const phase = (version = idea) => store.get().answers[versionOf(version)]?.phase;
 
 beforeEach(() => { store = kept<LearnedState>(noAnswers); });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); said.mockReset(); });
@@ -37,7 +38,6 @@ it("never sends the opposite answer until the first is known", async () => {
   listed([idea]);
   const first = answer(store, idea, true, said);
   void answer(store, idea, false, said);
-  void answer(store, newer, false, said);
   await first;
   await answer(store, idea, false, said);
   expect(send).toHaveBeenCalledOnce();
@@ -57,16 +57,24 @@ it("never settles a lost answer by a refused repeat", async () => {
   expect(said).toHaveBeenLastCalledWith(`${unsure} The server said: already decided. Open Learned to check.`);
   list.mockResolvedValue([]);
   await answer(store, idea, true, said);
-  expect(phase()).toBeUndefined();
+  expect(phase()).toBe("past");
   expect(said).toHaveBeenLastCalledWith("“first” is no longer waiting. We cannot tell whether your answer settled it.");
+  // Should that list have been wrong, a refusal still proves nothing.
+  list.mockResolvedValue([idea]);
+  await answer(store, idea, false, said);
+  expect(phase()).toBe("lost");
+  expect(said).not.toHaveBeenCalledWith(expect.stringMatching(/not taken|already decided\.$/));
 });
 
 it("frees an idea that changed after a lost answer", async () => {
   ask().mockRejectedValue(new TypeError("lost"));
-  listed([idea]);
+  const list = listed([idea]);
   await answer(store, idea, true, said);
-  see(store, [newer], said);
-  expect(phase()).toBeUndefined();
+  see(store, { rows: [newer], since: 0 }, said);
+  expect(phase()).toBe("lost");
+  list.mockResolvedValue([newer]);
+  see(store, await readList(store), said);
+  expect(phase()).toBe("past");
   expect(said).toHaveBeenLastCalledWith("“first” has changed since you answered. We cannot tell whether that answer counted. Read it again before choosing.");
 });
 
@@ -106,9 +114,62 @@ it("lets a newer try speak for an older one that fails late", async () => {
 });
 
 it("tells its news on the page when that is open", async () => {
-  ask().mockResolvedValue({ message: "Approval recorded." });
+  ask().mockResolvedValue({ message: `Approval recorded. ${ACTIVE}` });
   store.set(state => ({ ...state, here: () => true }));
   await answer(store, idea, true, said);
   expect(said).not.toHaveBeenCalled();
-  expect(store.get().news).toEqual({ failed: false, text: "“first”: Approval recorded. A hob with a set list of tools can only use a skill its list names." });
+  expect(store.get().news).toEqual({ failed: false, text: "“first”: Approval recorded. The reviewed skill is installed and active on this node. A hob with a set list of tools can only use a skill its list names." });
+});
+
+it("leaves the tool list out when the skill is not in use", async () => {
+  ask().mockResolvedValue({ message: "Approval recorded, but local skill activation failed: disk full" });
+  await answer(store, idea, true, said);
+  expect(said.mock.calls).toEqual([["“first”: Approval recorded, but local skill activation failed: disk full"]]);
+});
+
+it("treats a name used again as another idea", async () => {
+  const reused = { ...idea, digest: "second" };
+  const send = ask().mockResolvedValueOnce({ message: "Proposal denied." }).mockRejectedValue(new TypeError("lost"));
+  const list = listed([idea]);
+  const old = await readList(store);
+  await answer(store, idea, false, said);
+  expect(waiting(store.get().answers, await readList(store))).toEqual([]);
+  // An older list may still show an earlier version.
+  expect(waiting(store.get().answers, { ...old, rows: [reused] })).toEqual([]);
+  list.mockResolvedValue([reused]);
+  expect(waiting(store.get().answers, await readList(store))).toEqual([reused]);
+  await answer(store, reused, true, said);
+  expect(send.mock.calls.map(([review]) => review.digest)).toEqual(["shown", "second"]);
+  expect(phase(reused)).toBe("lost");
+});
+
+it("never doubts an answer once it is confirmed", async () => {
+  vi.useFakeTimers();
+  const go: ((value: { message: string }) => void)[] = [];
+  ask().mockImplementation(() => new Promise(resolve => { go.push(resolve); }));
+  listed([idea]);
+  void answer(store, idea, true, said);
+  await vi.advanceTimersByTimeAsync(REPLY_MS);
+  void answer(store, idea, true, said);
+  go[0]({ message: "Approval recorded." });
+  await vi.advanceTimersByTimeAsync(REPLY_MS);
+  expect(phase()).toBe("accepted");
+  expect(said).toHaveBeenLastCalledWith("“first”: Approval recorded.");
+});
+
+it("offers both choices once a lost answer is checked and still waiting", async () => {
+  const send = ask().mockRejectedValue(new TypeError("lost"));
+  listed([idea]);
+  const old = await readList(store);
+  await answer(store, idea, true, said);
+  see(store, old, said, idea.id);
+  await answer(store, idea, false, said);
+  expect(send).toHaveBeenCalledOnce();
+  see(store, await readList(store), said, idea.id);
+  expect(said).toHaveBeenLastCalledWith("“first” is still waiting, so you can choose again.");
+  await answer(store, idea, false, said);
+  expect(send).toHaveBeenCalledTimes(2);
+  // The new answer is unknown too, so it holds in turn.
+  await answer(store, idea, true, said);
+  expect(send).toHaveBeenCalledTimes(2);
 });
