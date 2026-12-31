@@ -9,14 +9,15 @@ import { underway } from "./today";
 export interface Reads { workspace?: boolean; hobs?: boolean; approvals?: boolean; activity?: boolean | "part" }
 
 export const ACTIVITY_LIMIT = 200;
-// No task outlives a day.
+// No task outlives a day, so older work can't be running.
 const TASK_LIFE = 24 * 60 * 60_000;
 
-/** The latest that hob work missing from a full list could have ended, 0 when none is. */
-export function unreadUntil(items: readonly InboxItem[]) {
-  if (items.length < ACTIVITY_LIMIT) return 0;
-  return Math.min(Date.now(), ...items.map(item => Date.parse(item.created_at ?? "")).filter(Number.isFinite)) + TASK_LIFE;
-}
+/** A full list may have left older work out. */
+export const cutShort = (items: readonly InboxItem[]) => items.length >= ACTIVITY_LIMIT;
+
+/** Far enough back to know everything that could be running. */
+export const reachesBack = (items: readonly InboxItem[]) =>
+  !cutShort(items) || items.some(item => Date.parse(item.created_at ?? "") < Date.now() - TASK_LIFE);
 
 const SOURCES: Record<keyof Reads, string> = { workspace: "jobs and deliveries", hobs: "your hobs", approvals: "task approvals", activity: "recent hob activity" };
 const keys = Object.keys(SOURCES) as (keyof Reads)[];

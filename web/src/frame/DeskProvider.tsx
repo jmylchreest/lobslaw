@@ -11,7 +11,7 @@ import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
 import { approvalReader } from "../lib/approvalReader";
 import { inTime, whyNot } from "../lib/inTime";
-import { ACTIVITY_LIMIT, unreadUntil, type Reads } from "../lib/standing";
+import { ACTIVITY_LIMIT, reachesBack, type Reads } from "../lib/standing";
 import { takingTurns } from "../lib/takingTurns";
 import type { PrefPatch } from "../hearth/prefQueue";
 import { usePrefSaving } from "./usePrefSaving";
@@ -175,7 +175,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     try {
       const items = await api.activity(ACTIVITY_LIMIT, inTime());
       setWork(items);
-      mark("activity", unreadUntil(items) < Date.now() || "part");
+      mark("activity", reachesBack(items) || "part");
     } catch {
       mark("activity", false);
     }

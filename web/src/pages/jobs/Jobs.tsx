@@ -2,7 +2,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useChatAsks } from "../../components/ChatSessions";
 import { JobSection } from "../../features/job-row";
 import { useDesk } from "../../frame/DeskProvider";
-import { BOARD_COLUMNS, BOARD_TIMES, DEFAULT_BOARD_TIME, inBoardTime, type BoardColumn } from "../../hearth/boardCards";
+import { BOARD_COLUMNS, BOARD_TIMES, DEFAULT_BOARD_TIME, type BoardColumn } from "../../hearth/boardCards";
 import { botName } from "../../hearth/presentation";
 import { serverNow } from "../../hearth/progress";
 import { scheduleZone } from "../../hearth/schedule";
@@ -10,7 +10,7 @@ import { useRoutineHistories } from "../../hearth/useRoutineHistories";
 import { usePhoneLayout } from "../../hearth/WorkspaceHeader";
 import { homeRequests } from "../../lib/homeRequests";
 import { jobList, runList } from "../../lib/jobRows";
-import { known, unreadUntil } from "../../lib/standing";
+import { cutShort, known } from "../../lib/standing";
 import { PanelPage } from "../../templates/panel-page";
 import { Button } from "../../ui/button";
 import { Columns } from "../../ui/columns";
@@ -61,8 +61,8 @@ export function Jobs() {
     : routines.history === "loading" ? "Checking bot routines." : name ? `Nothing is scheduled for ${name}.` : "Nothing is scheduled.";
 
   const { needsKnown, runningKnown, checking, notes } = known(state, read);
-  const unread = unreadUntil(work);
-  const finishedKnown = needsKnown && !!read.activity && (!unread || !inBoardTime({ ended: unread }, time, now, zone));
+  // A full list may lack old work that has just finished.
+  const finishedKnown = needsKnown && !!read.activity && !cutShort(work);
   // An empty list is only "0" once it has been read.
   const counted = (read: boolean, rows: readonly unknown[]) => read || rows.length ? rows.length : undefined;
   const unsure = (what: string) => checking ? `Checking ${what}.` : `Couldn’t check ${what}.`;

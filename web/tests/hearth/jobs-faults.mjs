@@ -155,14 +155,15 @@ await workshop(async ({ browser, origin }) => {
     await expect(section(some, "Finished")).toContainText("There may be more.");
   });
 
-  await step("a full page of hob activity covers this week but not all time", async () => {
+  await step("a full page of hob activity may have left out something just finished", async () => {
     const old = Array.from({ length: 200 }, (_, i) => ({ ...step2(`old${i}`, "fern", "", "done"), created_at: ago((i < 199 ? 1 : 9) * DAY), origin_turn_id: undefined }));
     const page = await open("/jobs", { state: data => ({ ...data, jobs: [job("known", { state: "delivered", ended: ago(1000) })] }) });
     await page.route(url => url.pathname === "/v1/activity", route => route.fulfill({ json: { items: old } }));
     await page.reload();
-    await expect(page.getByRole("region", { name: "Finished, 1" })).not.toContainText("There may be more.");
-    await page.getByRole("combobox", { name: "Time" }).selectOption("all");
-    await expect(section(page, "Finished")).toContainText("There may be more.");
+    for (const time of ["today", "week", "all"]) {
+      await page.getByRole("combobox", { name: "Time" }).selectOption(time);
+      await expect(section(page, "Finished"), time).toContainText("There may be more.");
+    }
   });
 
   await step("4: shared work is described by its uncertain step and that step's hob", async () => {
