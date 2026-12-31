@@ -10,9 +10,9 @@ Give a job to your chief of staff, follow the handoffs to specialists, and read 
 
 **[Try the workshop](#try-the-workshop)** · **[Run Hob on your own node](#run-hob-on-your-own-node)** · **[Read the architecture](docs/dev/ARCHITECTURE.md)**
 
-![Hob’s main chat shows Bracken handing work to Fern and Pip, then replying with a summary and a Markdown attachment. The channel list keeps all three hobs and their job threads in reach, beside the Today panel.](docs/images/hob/chat.png)
+![Home in Hob: what needs you, what is new, what is running and what is coming up, below a painted cottage on a lane. Beside it, Bracken’s chat shows work handed to Fern and Pip, with a summary and a file to download.](docs/images/hob/home.png)
 
-*The Hearth, Hob’s workspace, running with the built-in sample team.*
+*Home, with the lead’s chat beside it, running with the built-in sample team.*
 
 ## Try the workshop
 
@@ -45,16 +45,16 @@ These are the roles in the sample workshop. On your own node, you can add agents
 4. **Keep the result in Files.** Read the report in the browser, download available PDF, CSV, or Markdown files, or ask the author a follow-up about a specific version. Request a revision, compare versions, or share an approved version with a named account.
 5. **Set work for later.** Ask for a one-time reminder, schedule a recurring brief, or have a monitor check a configured source. Scheduled work runs on the node without an open browser tab.
 
-![Hob’s Inbox shows Fern’s pending approval request beside a readable report from Pip with PDF and CSV downloads.](docs/images/hob/inbox.png)
+![Hob’s full chat. Bracken hands work to Fern and Pip, then replies with a summary and a Markdown attachment. The list on the left keeps all three hobs and their jobs in reach.](docs/images/hob/chat.png)
 
-*Inbox puts work that needs you next to work that’s ready to read.*
+*Handoffs, replies and files stay in one conversation.*
 
-![A saved report in Hob’s Files view, with its version picker, delivery history, and account-specific sharing controls.](docs/images/hob/report.png)
+![A saved report in Files, with its version picker and buttons to download it, share it, ask Pip about it or keep it. Pip’s chat is open beside it.](docs/images/hob/report.png)
 
-*Files keeps versions and sharing together. Archiving an Inbox delivery leaves the saved report available.*
+*Files keeps each report with its versions, downloads and sharing.*
 
 <p align="center">
-  <img src="docs/images/hob/phone.png" width="320" alt="Hob on a phone showing a banner for Fern’s pending request, chips for Bracken, Fern, Pip and the open job, and the bottom navigation for Chat, Board, Inbox, Schedules, and More." />
+  <img src="docs/images/hob/phone.png" width="320" alt="Home on a phone: Fern’s request with Approve once, Deny and Ask why, a message box, what is new, and a bottom bar with Home, Jobs, Schedules, Files and More." />
 </p>
 
 ## Run Hob on your own node
