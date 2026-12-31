@@ -1,5 +1,5 @@
 import type { Bot, InboxItem, TaskApproval } from "../api";
-import type { Snapshot } from "../hearth/model";
+import { date, type Snapshot } from "../hearth/model";
 import { inboxSummary } from "../hearth/presentation";
 import { homeRequests } from "./homeRequests";
 import { underway } from "./today";
@@ -21,7 +21,8 @@ export interface StandingFacts {
   read: Reads;
 }
 
-const STALLED = 45_000;
+// A round of checks with sites that never answer can take over a minute.
+const STALLED = 3 * 60_000;
 
 /** What the reader should know about the rest of the page. */
 function notes(state: Snapshot, read: Reads) {
@@ -30,7 +31,7 @@ function notes(state: Snapshot, read: Reads) {
   return [
     missing.length && `Some records did not load: ${missing.join(", ")}.`,
     read.activity === "part" && "Only the latest hob activity was checked.",
-    checked > 0 && Date.parse(state.now) - checked > STALLED && "Schedules and watches have stopped running.",
+    checked > 0 && Date.parse(state.now) - checked > STALLED && `Schedules and watches may have stopped. They were last checked ${date(state.last)}.`,
   ].filter(note => typeof note === "string");
 }
 

@@ -43,8 +43,8 @@ it("says what is known, and names what failed", () => {
 
 it("says when nothing is running the schedules", () => {
   const at = (last: string) => of({ state: { ...state(), last } as Snapshot }).notes;
-  expect(at("2026-12-09T11:59:30Z")).toEqual([]);
-  expect(at("2026-12-09T11:50:00Z")).toEqual(["Schedules and watches have stopped running."]);
+  expect(at("2026-12-09T11:58:00Z")).toEqual([]);
+  expect(at("2026-12-09T11:50:00Z")).toEqual([expect.stringMatching(/^Schedules and watches may have stopped\. They were last checked .*:50.*\.$/)]);
   // A new workshop has not checked anything yet.
   expect(at("0001-01-01T00:00:00Z")).toEqual([]);
 });
