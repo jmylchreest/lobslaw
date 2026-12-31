@@ -104,7 +104,7 @@
 /* clip, not hidden: no scroll container, so sticky children still stick to the page. */
 .hb-layout > main { min-width: 0; min-height: calc(100dvh - var(--hb-chrome)); border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); overflow: clip; }
 /* Pages with a side column are two cards, so main steps back. */
-.hb-layout > main:has(> :is(.hb-board-layout.docked, .hb-team-page)) { border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
+.hb-layout > main:has(> .hb-team-page) { border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
 
 .hb-channels { display: flex; flex-direction: column; gap: 16px; align-self: start; position: sticky; top: var(--hb-gap); height: calc(100dvh - var(--hb-chrome)); overflow-y: auto; padding: 16px 10px; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); }
 .hb-channel-list { display: grid; gap: 16px; }
@@ -290,7 +290,7 @@
 .hb-receipt { display: flex; justify-content: space-between; gap: 12px; background: var(--hb-moss-light); }
 .hb-receipt button { border: 0; background: none; padding: 0 7px; }
 .hb-layout > main > :is(.hb-notice, .hb-receipt) { margin: 16px 16px 0; }
-.hb-layout > main:has(> :is(.hb-board-layout.docked, .hb-team-page)) > :is(.hb-notice, .hb-receipt) { margin: 0 0 var(--hb-gap); }
+.hb-layout > main:has(> .hb-team-page) > :is(.hb-notice, .hb-receipt) { margin: 0 0 var(--hb-gap); }
 
 .hb-empty { padding: 18px 21px; color: var(--hb-muted); }
 .hb-empty > p,.hb-empty > .hb-btn { margin-top: 8px; }

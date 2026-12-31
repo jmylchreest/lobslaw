@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { request } from "../../api";
-import { pollSerially, Switch } from "../../components/ui";
+import { useMemo, useRef, useState } from "react";
+import { Switch } from "../../components/ui";
 import { CheckHistory, RunHistory } from "../../features/run-history";
 import { WeekColumns, WeekList, type WeekColumn } from "../../features/week-ahead";
 import { useDesk } from "../../frame/DeskProvider";
 import { HobPortrait } from "../../hearth/HobPortrait";
-import { date, type Monitor, type RoutineHistory } from "../../hearth/model";
+import { date, type Monitor } from "../../hearth/model";
 import { botName } from "../../hearth/presentation";
 import { asPressed, cadenceShort, clockTime, isFinished, nextRunOnly, routineFrequency, scheduleSuggestions, scheduleZone, weekAhead } from "../../hearth/schedule";
 import { receiptCadence } from "../../hearth/scheduleReceiptTime";
 import { browserTimeZone } from "../../hearth/timezone";
 import { usePhoneLayout } from "../../hearth/WorkspaceHeader";
+import { useRoutineHistories } from "../../hearth/useRoutineHistories";
 import { PanelPage } from "../../templates/panel-page";
 import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";
@@ -21,7 +21,6 @@ import { Notice } from "../../ui/notice";
 import { Row, RowActions, RowList } from "../../ui/row-list";
 import { Section } from "../../ui/section";
 
-const routineHistoryPollMs = 30_000;
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 const nothingDue = { read: "No upcoming runs", loading: "Checking for upcoming runs…", failed: "No upcoming runs could be read" };
@@ -31,27 +30,7 @@ export function Schedules() {
   const { state, team, bots, mutate, setMessage } = useDesk();
   const phone = usePhoneLayout();
   const zone = scheduleZone(state.prefs.timezone);
-  const [histories, setHistories] = useState<RoutineHistory[]>([]);
-  const [history, setHistory] = useState<"loading" | "read" | "failed">("loading");
-  // History changes at most once a run, so poll slowly.
-  useEffect(() => {
-    const controller = new AbortController();
-    const stop = pollSerially(async () => {
-      try {
-        setHistories(await request<RoutineHistory[]>("/v1/hearth/routine-history", { signal: controller.signal }));
-        setHistory("read");
-      } catch {
-        if (!controller.signal.aborted) {
-          setHistories([]);
-          setHistory("failed");
-        }
-      }
-    }, routineHistoryPollMs);
-    return () => {
-      stop();
-      controller.abort();
-    };
-  }, []);
+  const { histories, history } = useRoutineHistories();
 
   // One write at a time for each row; other rows carry on.
   const sending = useRef(new Map<string, string>());

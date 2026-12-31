@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { useChatAsks } from "../components/ChatSessions";
 import { TASK_DECIDED } from "../hearth/ApprovalDrawer";
@@ -11,16 +11,10 @@ import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
 import { approvalReader } from "../lib/approvalReader";
 import { inTime, whyNot } from "../lib/inTime";
-import type { Reads } from "../lib/standing";
+import { ACTIVITY_LIMIT, reachesBack, type Reads } from "../lib/standing";
 import { takingTurns } from "../lib/takingTurns";
 import type { PrefPatch } from "../hearth/prefQueue";
 import { usePrefSaving } from "./usePrefSaving";
-
-const ACTIVITY_LIMIT = 200;
-// No task outlives a day, so older work can't be running.
-const TASK_LIFE = 24 * 60 * 60_000;
-const reachesBack = (items: readonly InboxItem[]) =>
-  items.length < ACTIVITY_LIMIT || items.some(item => Date.parse(item.created_at ?? "") < Date.now() - TASK_LIFE);
 
 export interface Desk {
   state: Snapshot;
@@ -45,8 +39,6 @@ export interface Desk {
   newJob: (job?: Partial<JobDraft>) => void;
   debug: boolean;
   setDebug: (value: boolean) => void;
-  dock: boolean;
-  setDock: Dispatch<SetStateAction<boolean>>;
   /** Where a chat puts its buttons on phones. */
   topActions: HTMLDivElement | null;
   prefSaving: ReturnType<typeof usePrefSaving>;
@@ -93,7 +85,6 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [contextError, setContextError] = useState("");
   // A failed hob list is asked for again with each poll.
   const hobsFailed = useRef(false);
-  const [dock, setDock] = useState(false);
   const seen = useRef<Set<string> | null>(null);
   const [jobDraft, setJobDraft] = useState<JobDraft>();
   // Keeps what was typed when New job closes.
@@ -250,7 +241,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const desk = {
     state, user, team, bots, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob,
-    debug, setDebug, dock, setDock, topActions, setTopActions, prefSaving,
+    debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
     jobDraft, jobAttempts, keepJob: (draft: JobDraft) => { keptJob.current = draft; }, closeJob: () => setJobDraft(undefined),
   };

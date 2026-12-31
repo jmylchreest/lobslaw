@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Markdown } from "../components/Markdown";
 import { useBotChat } from "../components/ChatSessions";
@@ -8,7 +8,7 @@ import { PendingRequestCard } from "./ApprovalDrawer";
 import { useDesk } from "../frame/DeskProvider";
 import { HobPortrait as Portrait } from "./HobPortrait";
 import type { MessageFile } from "../uploads";
-import { chatRequests, chatWorkEntries, hearthJobEntries, safeTitle, sendReply, threadLabel, threadName, threadPath, threadOrder, type JobThread, type ThreadEntry } from "./jobThreads";
+import { chatRequests, chatWorkEntries, hearthJobEntries, safeTitle, sendReply, threadLabel, threadName, threadPath, type JobThread, type ThreadEntry, ALL_JOBS_PATH } from "./jobThreads";
 import { botName, deliveryKind, deliveryTag, fileKilobytes, listTime, plainText } from "./presentation";
 import { personName } from "./WorkspaceIdentity";
 
@@ -29,22 +29,8 @@ export function JobThreadRows({ threads, current, labelId }: { threads: readonly
   return <div className="hb-thread-group" role="group" aria-labelledby={labelId}>
     <div className="hb-eyebrow" id={labelId}>Job threads</div>
     {threads.map(thread => <ThreadRow key={thread.id} thread={thread} current={thread.id === current} />)}
-    <Link className="hb-channel-link" to="/threads">All jobs</Link>
+    <Link className="hb-channel-link" to={ALL_JOBS_PATH}>All jobs</Link>
   </div>;
-}
-
-/** Every job the workshop holds, open ones first. */
-export function AllJobs() {
-  const { threads } = useDesk();
-  const open = threads.filter(t => t.open).sort(threadOrder), done = threads.filter(t => !t.open).sort(threadOrder);
-  return <section className="hb-page hb-all-jobs" aria-labelledby="all-jobs-title">
-    <h1 id="all-jobs-title">All jobs</h1>
-    {!threads.length && <p className="hb-empty">No jobs yet. Ask in the main chat, or start one from Schedules.</p>}
-    {([["Open", open], ["Finished", done]] as const).map(([heading, list]) => list.length > 0 && <section key={heading} aria-labelledby={`all-jobs-${heading}`}>
-      <h2 id={`all-jobs-${heading}`} className="hb-eyebrow">{heading}</h2>
-      <ul className="hb-thread-index">{list.map(thread => <li key={thread.id}><ThreadRow thread={thread} /></li>)}</ul>
-    </section>)}
-  </section>;
 }
 
 /** A job's thread: what was asked, who took it, progress, any request waiting on you, deliveries and your messages about it. */
@@ -52,12 +38,12 @@ export function JobThreadView() {
   const { threadId = "" } = useParams();
   const { threads } = useDesk();
   const thread = threads.find(t => t.id === threadId);
-  if (!thread) return <div className="hb-page"><h1>Job not found</h1><p>This job isn’t in the workshop now.</p><Link className="hb-btn primary" to="/threads">All jobs</Link></div>;
+  if (!thread) return <div className="hb-page"><h1>Job not found</h1><p>This job isn’t in the workshop now.</p><Link className="hb-btn primary" to={ALL_JOBS_PATH}>All jobs</Link></div>;
   return <ThreadRoom key={thread.id} thread={thread} />;
 }
 
-/** A thread and its composer; the Board's dock passes its own head in place of the page header. */
-export function ThreadRoom({ thread, head }: { thread: JobThread; head?: ReactNode }) {
+/** A thread and its composer. */
+function ThreadRoom({ thread }: { thread: JobThread }) {
   const { state, bots, taskRecords, user } = useDesk();
   const { session, send, stop, history, showsReplies } = useBotChat(thread.bot);
   useStoredConversation(thread.bot, history);
@@ -95,14 +81,14 @@ export function ThreadRoom({ thread, head }: { thread: JobThread; head?: ReactNo
   </p>;
   return <div className="hb-conversation">
     <div className="chat hb-room hb-job-thread">
-      {head ?? <header className="room-head">
+      <header className="room-head">
         <Portrait bot={thread.bot} size={24} />
         <div className="grow">
           <div className="room-nm">{label && <span className={`hb-thread-id ${thread.tone}`}>{label}</span>}<h1><bdi dir="auto">{thread.title}</bdi></h1></div>
           <div className="meta">{name} · {thread.state.replace(/^./, c => c.toUpperCase())}</div>
         </div>
         {thread.job && <div className="room-actions"><Link className="hb-btn hb-head-btn" to={`/jobs/${encodeURIComponent(thread.job.id)}`}>Work record</Link></div>}
-      </header>}
+      </header>
       <div ref={element => { pane.current = element; return showsReplies(element); }} className="thread" tabIndex={0} aria-label={`${called} thread`}>
         <div className="thread-in">
           <div className="col gap-lg">

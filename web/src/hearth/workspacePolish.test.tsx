@@ -144,10 +144,10 @@ it("lays pages out the same for every form of a URL the router accepts", () => {
   for (const path of ["/inbox/", "/Inbox/delivery-1/not-a-route"]) expect(layout(path), path).not.toContain("hb-focused");
   const coordinatorLink = (path: string) => render(path).match(/<nav class="hb-channel-list".*?<\/nav>/s)![0].match(/<a [^>]*>/)![0];
   for (const path of ["/bots/bracken", "/bots/bracken/", "/bots/%62racken"]) expect(coordinatorLink(path), path).toContain('aria-current="page"');
-  expect(coordinatorLink("/threads")).not.toContain('aria-current="page"');
+  expect(coordinatorLink("/jobs/job-1")).not.toContain('aria-current="page"');
   // Only chat and job threads keep the hob list; every other page fills the width under the header.
   for (const path of ["/", "/inbox", "/inbox/delivery-1", "/hobs", "/hobs/fern", "/schedules", "/schedules/new", "/schedules/monitor", "/artifacts", "/settings/delivery", "/approvals", "/learned", "/inbox/delivery-1/not-a-route"]) expect(render(path), path).not.toContain('class="hb-channel-list"');
-  for (const path of ["/bots/fern", "/threads", "/threads/scan", "/jobs/job-1"]) expect(render(path), path).toContain('class="hb-channel-list"');
+  for (const path of ["/bots/fern", "/threads/scan", "/jobs/job-1"]) expect(render(path), path).toContain('class="hb-channel-list"');
 });
 
 it("gives an unknown address a page that leads home and to Files", () => {

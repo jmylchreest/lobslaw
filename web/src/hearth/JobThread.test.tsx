@@ -13,7 +13,7 @@ it("lists each job by its number, coloured and named by state, with its requests
   expect(html).toContain('<a class="hb-thread-row attention" href="/threads/scan"><span class="hb-thread-number">HOB-142</span><span class="hb-thread-title"><bdi dir="auto">Competitor pricing scan</bdi></span><span class="sr-only">, needs you, 1 request</span><span class="hb-count" aria-hidden="true">1</span></a>');
   expect(html).toContain('<a class="hb-thread-row working" href="/threads/notes"><span class="hb-thread-number">HOB-143</span><span class="hb-thread-title"><bdi dir="auto">Workshop notebook summary</bdi></span><span class="sr-only">, working</span></a>');
   expect(html).toContain('<a class="hb-thread-row done" href="/threads/brief"><span class="hb-thread-number">HOB-139</span>');
-  expect(html).toMatch(/<a class="hb-channel-link" href="\/threads">All jobs<\/a><\/div>$/);
+  expect(html).toMatch(/<a class="hb-channel-link" href="\/jobs\?time=all">All jobs<\/a><\/div>$/);
 });
 
 it("marks the open thread as the current page with the leading bar's class", () => {

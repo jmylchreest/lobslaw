@@ -5,7 +5,7 @@ import { jobStepTitle, liveJobStatus, type LiveJob, type LiveJobStatus } from ".
 import type { Delivery, Job, JobReply, Progress } from "./model";
 import { progressForWork } from "./progress";
 
-/** Rows the channel list shows under Job threads; the rest are under All jobs. */
+/** Rows the channel list shows under Job threads; the rest are on Jobs. */
 export const JOB_THREAD_ROWS = 6;
 /** How long a finished job stays in the channel list. */
 export const FINISHED_THREAD_MS = 24 * 60 * 60_000;
@@ -83,6 +83,9 @@ export function jobThreads({ jobs, live, lead, deliveries }: {
   ];
   return threads.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
 }
+
+/** Every job, finished ones of any age included. */
+export const ALL_JOBS_PATH = "/jobs?time=all";
 
 /** A thread's address in the console. */
 export const threadPath = (id: string) => `/threads/${encodeURIComponent(id)}`;
