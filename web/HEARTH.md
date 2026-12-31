@@ -38,7 +38,7 @@ Your bot routines are listed under **Bot routines**. The week shows only their n
 
 **Appearance** in Settings switches between **System**, **Light** and **Dark**. System follows the device; the choice is saved in this browser. The lane behind each page follows your clock, with a rough sunrise and sunset for your time zone. Turn off **Follow my time of day** to keep it daytime, or **Let the house move** to keep it still.
 
-On a phone, **Home** shows one request at a time, with **Later** moving to the next, and a message box that opens the lead’s chat with what you typed. **Jobs** can show one group at a time. Other pages have a row of hobs and open jobs at the top, starting with whatever needs you. Slide it along to see the rest. On a hob’s chat a banner names the first request that needs you; **Review** opens it. The bottom bar holds **Home**, **Jobs**, **Schedules**, **Files** and **More**, which has Hobs, Settings, Search, Help and your workshops.
+On a phone, **Home** shows one request at a time, with **Later** moving to the next, and a message box that opens the lead’s chat with what you typed. **Jobs** can show one group at a time. Lists, forms, settings and chats have a row of hobs and open jobs at the top, starting with whatever needs you. Slide it along to see the rest. Home, and the page of a single hob, job, report or request, leave it out. On a hob’s chat a banner names the first request that needs you; **Review** opens it. The bottom bar holds **Home**, **Jobs**, **Schedules**, **Files** and **More**, which has Hobs, Settings, Search, Help and your workshops.
 
 ![A new custom schedule on Mondays and Thursdays, with its plain-English summary and next four runs.](../docs/images/hob/new-schedule.png)
 
