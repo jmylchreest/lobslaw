@@ -1,10 +1,9 @@
-// Chat about a report: the panel follows the page's hob, keeps the reader's place and attaches the right version.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { workshop } from "./workshop.mjs";
 
 await workshop(async ({ browser, origin, post, snapshot }) => {
-  // The panel follows the page's hob, and closing, widening or switching keeps the reader's place.
+  // Closing, widening or switching the panel keeps the reader's place.
   {
     const besideContext = await browser.newContext({ viewport: { width: 1280, height: 700 }, serviceWorkers: "block" });
     const besidePage = await besideContext.newPage();
@@ -15,7 +14,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       const response = await route.fetch(), body = await response.json();
       await route.fulfill({ response, json: { ...body, artifacts: [...body.artifacts, brief], deliveries: [...body.deliveries, entry] } });
     });
-    // An earlier job sits above the brief, and can be made to load late.
+    // The earlier job sits above the brief and can load late.
     const early = new Date(Date.now() - 3600_000).toISOString();
     const earlier = { id: "earlier-job", recipient: "bracken", sender: "operator", kind: "task", status: "done", priority: 0, attempts: 1, subject: "An earlier job", result: "One.\n\nTwo.\n\nThree.", created_at: early, completed_at: early };
     let loads = Promise.resolve();
@@ -36,7 +35,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     const place = (root, words) => root.getByText(words, { exact: true }).evaluate(el => Math.round(el.getBoundingClientRect().top));
     const near = (words, before, why) => expect.poll(async () => Math.abs(await place(main, words) - before) <= 3, why).toBe(true);
 
-    // A hob picked on Files gives way to a report's own hob, even when that is the lead.
+    // A report's own hob beats one picked on Files, even lead.
     await besidePage.goto(origin + "/artifacts");
     await inPanel("Chat with Fern").click();
     await expect(hobName).toHaveText("Fern");
@@ -82,7 +81,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await panel.getByText("An earlier job").first().waitFor();
     await kept("an earlier job moved the chat when it loaded");
 
-    // Of two lines that say the same, it returns to the one being read.
+    // Of two identical lines, return to the one being read.
     const done = panel.getByText("Done.", { exact: true }).first();
     const doneTop = async () => await done.evaluate(el => Math.round(el.getBoundingClientRect().top - el.closest('[aria-label="Conversation"]').getBoundingClientRect().top));
     await done.evaluate(el => {
@@ -177,7 +176,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await about(main, "What people keep asking us").waitFor();
     await sends(main, "support-report", pipVersion, "opening a hob from the list lost its report");
 
-    // An old link to a version that is gone leaves the draft's report alone.
+    // A link to a gone version leaves the draft's report alone.
     const follow = to => besidePage.evaluate(to => {
       history.pushState({ key: `link-${to}` }, "", to);
       dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
@@ -192,7 +191,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     if (await inPanel("Chat with Bracken").count()) await inPanel("Chat with Bracken").click();
     await sends(panel, "long-brief", 1, "a link to a missing version took the report off the draft");
 
-    // A link can arrive before its version does. The draft takes it once it is there.
+    // A link can beat its version; the draft takes it later.
     const refreshed = () => besidePage.waitForResponse(response => new URL(response.url()).pathname === "/v1/hearth");
     await follow("/bots/bracken?report=long-brief&version=2");
     await refreshed();
@@ -226,7 +225,6 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     assert.ok(close.x > name.x + name.width && close.y < card.y + 80, "many hobs pushed Close onto its own row");
     await besideContext.close();
   }
-  // A question about a report, asked beside it and then in the full chat.
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const link = (name) => page.getByRole("link", { name, exact: true });

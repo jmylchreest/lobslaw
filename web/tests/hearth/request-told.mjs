@@ -1,4 +1,3 @@
-// What a request says after an answer, a change or a failed read.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { gate, operation, request, requestDesk } from "./helpers/requests.mjs";

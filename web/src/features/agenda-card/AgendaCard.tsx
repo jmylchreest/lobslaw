@@ -20,7 +20,7 @@ export interface AgendaCardProps {
   onRetry: () => void;
 }
 
-/** Today's calendar and the runs coming up, with why the calendar is missing. */
+/** Says why when the calendar is missing. */
 export function AgendaCard({ title, rows, agenda, loading, failed, moreEvents, noSchedules, onRetry }: AgendaCardProps) {
   const missing = !!agenda && unconnected.has(agenda.reason);
   return <Card title={title} busy={loading && !agenda} icon={<Icon name="calendar" />} foot={<>

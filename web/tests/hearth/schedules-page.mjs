@@ -1,4 +1,3 @@
-// Schedules: the week ahead, run now, pause and resume, refused writes, watches and history.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { assertHobAccessibility, assertNoBreadcrumb, assertTapArea, workshop } from "./workshop.mjs";
@@ -74,7 +73,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect(chips.getByText("Paused")).toHaveCount(0);
   await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
 
-  // The switch and the week show a pause while the server is still answering, and go back if it refuses.
+  // A pause shows while the server answers, and reverts if refused.
   let refuseHeld;
   const holding = async route => { await new Promise(done => { refuseHeld = done; }); await route.fulfill({ status: 409, json: { error: "Too late" } }); };
   await page.route("**/v1/hearth/schedules/**", holding);
@@ -156,7 +155,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await page.waitForURL(/\/jobs\//);
   await page.context().close();
 
-  // Two rows act at once; a second press on a busy row waits.
+  // Two rows act at once; a busy row's second press waits.
   page = await open(1440, 950);
   const brief = page.getByRole("switch", { name: "Morning brief", exact: true });
   const tokyo = page.getByRole("switch", { name: "Tokyo digest", exact: true });

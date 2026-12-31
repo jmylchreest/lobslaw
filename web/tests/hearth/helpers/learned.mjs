@@ -1,4 +1,3 @@
-// The proposals waiting and the replies each step decides.
 // "listed" is an older list than the ideas themselves.
 export const proposal = (id, over = {}) => ({ id: `skill:${id}`, name: id, author: "bot:pip", revision: "9007199254740993", digest: `digest-${id}`,
   active: false, origin: "review", description: `How to ${id}.`, body: `Steps for ${id}.`, files: {}, turnId: "turn-1", ...over });

@@ -1,4 +1,3 @@
-// New job and Watch: what a lost reply may claim, and what the form keeps.
 import assert from "node:assert/strict";
 import { expect as base } from "playwright/test";
 import { answeredOnLeaving } from "./helpers/leaving.mjs";

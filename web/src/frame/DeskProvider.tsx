@@ -27,7 +27,7 @@ import { usePrefSaving } from "./usePrefSaving";
 
 interface JobMemory extends Saving {
   draft: FormDraft; attempts: Attempts;
-  /** What a button brought, until New job reads it. Never kept in history. */
+  /** Held until New job reads it; never kept in history. */
   handover?: Partial<JobDraft>;
 }
 
@@ -278,7 +278,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     };
   }, [refresh, load, loadContext]);
 
-  // A hob added elsewhere may be asking. Deleted ones are looked for once.
+  // A hob added elsewhere may be asking. Deleted ones looked up once.
   const lookedFor = useRef(new Set<string>());
   const strangers = read.hobs ? [...new Set([...approvals.map(task => task.actor.replace(/^bot:/, "")), ...(state?.jobs ?? []).map(job => job.bot)])]
     .filter(id => id && !id.includes(":") && !roster.some(bot => bot.id === id)).sort().join() : "";

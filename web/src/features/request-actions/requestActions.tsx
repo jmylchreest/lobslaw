@@ -10,7 +10,7 @@ import type { Job } from "../../lib/model";
 import { isSampleRequest, requestCopy } from "../../lib/presentation";
 
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
-/** How long to wait for the page to catch up before giving up on focus. */
+/** Give up on moving focus if the page hasn't caught up. */
 const FOCUS_WAIT_MS = 15_000;
 
 type SampleAction = "approve" | "deny";
@@ -119,7 +119,7 @@ export function RequestActionsProvider({ decideSample, announce, threadPath, qui
   return <RequestContext value={{ decideSample: answer, askWhy, asking, quietSample }}>{children}</RequestContext>;
 }
 
-/** Ask the hob why: posts a question to its thread, and can't approve or deny anything. */
+/** Only posts a question; it can't approve or deny anything. */
 export function AskWhy({ request, label, describedBy }: { request: AskWhyRequest; label: string; describedBy?: string }) {
   const context = useRequestContext();
   if (!context) return null;
@@ -156,7 +156,7 @@ function SampleActions({ job, describedBy, children }: { job: string; describedB
   </div>;
 }
 
-/** One click in the sample workshop; a real request only links to its page. */
+/** One click only in the sample; real requests link to their page. */
 export function RequestActions({ bot, name, job, approval, task, demo, describedBy, fallback, namedAsk }: {
   bot: string;
   name: string;

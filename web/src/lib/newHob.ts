@@ -45,7 +45,7 @@ export const asSent = (draft: HobDraft): HobDraft => ({
 export const sameText = (a: HobDraft, b: HobDraft) => a.id === b.id && a.display_name === b.display_name
   && a.description === b.description && a.instructions === b.instructions;
 
-/** Whether two lists allow the same tools. An empty list allows every one. */
+/** An empty list allows every tool. */
 export function sameTools(a: readonly string[] = [], b: readonly string[] = []) {
   const allowed = new Set(b);
   return new Set(a).size === allowed.size && a.every(name => allowed.has(name));

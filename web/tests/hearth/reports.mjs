@@ -55,7 +55,6 @@ await workshop(async ({ browser, origin, post }) => {
   await switchAccount("Use sample owner");
   await page.goto(origin+path);
   await button("Share").click();
-  // Slow and refused answers, and a report that changes while it is open.
   {
     const reportContext = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
     const reportPage = await reportContext.newPage();
@@ -125,7 +124,7 @@ await workshop(async ({ browser, origin, post }) => {
     await press("Keep it").waitFor({ state: "detached" });
     await expect(picker).toBeFocused();
     assert.ok(Math.abs(await titleTop() - place) <= 2, "keeping a report scrolled it");
-    // A version that arrives while the report is open is read once, and only when shown.
+    // A version arriving while open is read once, only when shown.
     brief.versions.push(version(2));
     entries.push(entry(2));
     await press("Show version 2").click();
@@ -147,7 +146,7 @@ await workshop(async ({ browser, origin, post }) => {
       await expect(picker.getByRole("option")).toHaveCount(number);
       assert.equal(reads.length, sent, "a version nobody has looked at was marked read");
     };
-    // A refused Mark read still lets the version be read when it is opened.
+    // A refused Mark read still lets opening it mark it.
     await arrive(3);
     offline = true;
     await press("More actions").click();
@@ -185,7 +184,7 @@ await workshop(async ({ browser, origin, post }) => {
     await picker.selectOption("2");
     await expect(press("Compare")).toBeVisible();
     await expect(picker, "the comparison opened again by itself").toBeFocused();
-    // A long name gives way to the other actions, and an empty bar takes no room.
+    // Long names give way to actions; an empty bar takes no room.
     name = "Bartholomew the Researcher";
     await reportPage.setViewportSize({ width: 320, height: 844 });
     await reportPage.reload();

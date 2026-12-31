@@ -145,7 +145,7 @@ describe("removeHob", () => {
 
 describe("notes", () => {
   const kept = (bot: string) => keptNote(noteKey("ann", bot))!;
-  /** A server that checks the note a save was written over, and the page's own copy. */
+  /** This fake server checks which note a save was written over. */
   const saving = (bot: string, saved: string, server = saved, checksNotes = true) => {
     const key = noteKey("ann", bot), at = { note: server, revision: server === saved ? 1 : 2 }, page = { note: saved, revision: 1 }, setMessage = vi.fn();
     const store = (note: string) => { at.note = note; at.revision++; return { revision: `${at.revision}` }; };
@@ -166,7 +166,7 @@ describe("notes", () => {
     expect(noteView(undefined, "a")).toEqual({ text: "a", from: "a" });
     expect(noteView({ text: "mine", from: "a" }, "a")).toEqual({ text: "mine", from: "a" });
     expect(noteView({ text: "mine", from: "a" }, "theirs")).toEqual({ text: "mine", from: "a", newer: "theirs" });
-    // Put back as it was, so the newer note is the one being changed.
+    // Reverted to the old text, so the newer note is now changing.
     expect(noteView({ text: "a", from: "a" }, "theirs")).toEqual({ text: "theirs", from: "theirs" });
   });
 

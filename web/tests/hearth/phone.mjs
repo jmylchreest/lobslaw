@@ -18,7 +18,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     }), "phone workspace header wrapped or overflowed");
   };
   await assertPhoneWorkspaceHeader();
-  // The header is the same on every page that has one, apart from the open room's own buttons.
+  // Same header everywhere, apart from the open room's buttons.
   const phoneHeader = () => page.locator(".hb-top").evaluate(header => [...header.querySelectorAll(".hb-workshop, .hb-chips a")].map(el => el.textContent.trim()));
   const phoneChatHeader = await phoneHeader();
   for (const [path, heading] of [["/artifacts", "Files"], ["/schedules", "Schedules"]]) {
@@ -29,7 +29,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     assert.deepEqual(await phoneHeader(), phoneChatHeader);
   }
 
-  // What needs you leads the row, then goes back to its place once answered.
+  // What needs you leads, then returns to its place once answered.
   const chips = page.locator(".hb-chips a"), row = page.locator(".hb-chips");
   const chipOrder = () => chips.evaluateAll(all => all.map(el => (el.getAttribute("aria-label") ?? el.querySelector(".sr-only").textContent).split(",")[0]));
   assert.deepEqual(await chipOrder(), ["Fern", "HOB-2", "Bracken", "Pip"]);
@@ -119,7 +119,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await phoneContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [phoneTask] } }));
     await phoneContext.route(url => url.pathname === "/v1/task-approvals/phone-task", route => route.fulfill({ json: { record: phoneTask } }));
     await phoneContext.route("**/v1/task-approvals/phone-task/decide", route => { decided.push(route.request().url()); return route.fulfill({ status: 409, json: { error: "not here" } }); });
-    // The sample's waiting job names the real task routed above, so its Review goes to that request rather than the one-click sample buttons.
+    // Review goes to the real task routed above, not sample buttons.
     await phoneContext.route(url => url.pathname === "/v1/hearth", async route => {
       const response = await route.fetch();
       const body = await response.json();
@@ -131,7 +131,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await phonePage.getByRole("textbox", { name: "Message", exact: true }).waitFor();
     assert.ok(await phonePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the phone chat scrolls sideways");
     const top = phonePage.locator(".hb-top");
-    // Home and Jobs live in the bottom bar only, and the room's buttons share the top row, so the chat starts under 160px.
+    // No View tabs up top, so chat starts under 160px.
     assert.equal(await top.getByRole("group", { name: "View" }).count(), 0, "the phone header still has a view switch");
     const threadBox = await phonePage.locator(".thread").boundingBox();
     assert.ok(threadBox.y < 160, "the phone header is 160px or taller");
@@ -147,7 +147,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       ...["Home", "Jobs", "Schedules", "Files"].map(tab => [`the ${tab} tab`, sections.getByRole("link", { name: tab, exact: true })]), ["More", sections.getByRole("button", { name: "More", exact: true })]]) {
       await assertTapArea(name, target);
     }
-    // One line says what waits on you; Review opens a real request's page, and decides nothing.
+    // Review opens a real request's page and decides nothing.
     const banner = phonePage.getByRole("main").locator(".hb-phone-banner");
     await expect(banner).toContainText(/^HOB-\d+ · Fern needs permission/);
     await expect(banner).toContainText(/Review$/);
@@ -228,7 +228,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await phoneContext.close();
   }
 
-  // Every tab is wide enough to tap, and large text takes a second row that the page makes room for.
+  // Tabs stay tappable; large text takes a second row with room.
   {
     const context = await browser.newContext({ viewport: { width: 320, height: 640 }, serviceWorkers: "block", timezoneId: "UTC" });
     const page = await context.newPage();

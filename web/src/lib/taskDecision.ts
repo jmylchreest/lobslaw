@@ -1,6 +1,6 @@
 import type { TaskApproval, TaskChoice } from "../api";
 
-/** Fired once a decision is accepted, so lists of requests refresh at once. */
+/** Lets request lists refresh as soon as a decision is accepted. */
 export const TASK_DECIDED = "lobslaw:task-decided";
 
 export function taskState(task: TaskApproval): string {
@@ -78,6 +78,6 @@ export function extraBudget(calls: string, spend: string, data: string, dataUnit
 /** Running out of time changes the state but not the revision. */
 export const version = (task: TaskApproval) => `${task.revision} ${taskState(task)}`;
 
-/** True when the request on screen was changed by something other than this reader. */
+/** True if someone else changed the request on screen. */
 export const changedUnder = (seen: TaskApproval, now: TaskApproval, own?: string) =>
   version(now) !== version(seen) && now.revision !== own && (undecided(seen) || undecided(now));

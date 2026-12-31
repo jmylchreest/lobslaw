@@ -6,7 +6,6 @@ import "./job-summary.css";
 // In the order of the drawn hobs: Bracken, Fern, Pip.
 const TINTS = ["green", "peach", "blue"];
 
-/** What is about to happen, in words, with the buttons that do it. */
 export function JobSummary({ bot, sentence, runs, status, statusId, sending, note, children }: {
   bot: string; sentence: SentencePart[]; runs?: { at: string; label: string }[]; status?: ReactNode; statusId?: string; sending?: string; note: string; children: ReactNode;
 }) {

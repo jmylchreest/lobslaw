@@ -1,4 +1,3 @@
-// The hob pages left open or returned to, unclear deletes, and the hob's settings.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { workshop } from "./workshop.mjs";

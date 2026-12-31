@@ -36,7 +36,7 @@ function handedOver(job: Job, state: Pick<Snapshot, "deliveries" | "artifacts">)
   return new Intl.ListFormat("en-GB").format(["Report", ...formats]);
 }
 
-/** The step of shared-out work that is waiting on the reader, uncertain first. */
+/** Uncertain steps come first. */
 function waitingStep(thread: JobThread) {
   const steps = thread.live?.steps ?? [];
   return steps.find(step => step.status === "uncertain") ?? steps.find(step => step.status === "waiting");
@@ -79,7 +79,7 @@ function claims({ job, approval }: HomeRequest, thread: JobThread) {
   return !!approval && !!thread.live?.steps.some(step => step.item.task_id === approval.id);
 }
 
-/** A question or a request that belongs to no job, linked as Home links it. */
+/** Questions and requests with no job link as Home links them. */
 function requestRow({ key, bot, approval, question }: HomeRequest, { bots, state }: RowFacts): JobRow {
   const name = botName(bots as Bot[], bot);
   const row = { key, bot, hob: name, end: "", tone: "attention" as const };

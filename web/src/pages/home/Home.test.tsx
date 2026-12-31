@@ -66,7 +66,7 @@ it("shows two of many requests and links to all, or one at a time on a phone", (
   const jobs = ["a", "b", "c", "d", "e"].map(id => job(id)) as Snapshot["jobs"];
   const desk = main(render("/", { jobs }));
   expect(desk.match(/class="hb-request-card"/g)).toHaveLength(2);
-  // Jobs with no approval record are not on the approvals list, so Home shows them itself.
+  // Jobs without approval records aren't on the list, so Home shows them.
   expect(desk).toMatch(/<button[^>]*>See all 5 requests</);
   expect(desk).not.toContain(">Later</button>");
   harness.phone = true;

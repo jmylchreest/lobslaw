@@ -1,4 +1,3 @@
-// Work handed out from chat: the example's live card, its finished steps and stopping one.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { assertHobAccessibility, workshop } from "./workshop.mjs";
@@ -117,7 +116,7 @@ await workshop(async ({ browser, origin }) => {
   assert.ok(summary.y >= thread.y && summary.y + summary.height <= thread.y + thread.height, `Job details scrolled out of view: summary ${summary.y}, thread ${thread.y}-${thread.y + thread.height}`);
   assert.equal(await job.getByText("This is only the activity summary.", { exact: true }).count(), 0);
   await page.getByRole("link",{name:/workshop-brief\.md/}).waitFor();
-  // An old link to one of the job's steps reaches the lead's chat, opens its closed Job details and shows the step.
+  // An old step link opens the closed Job details and shows it.
   const stepID = await job.locator(".hb-live-job-steps > li").first().getAttribute("data-work-id");
   await page.goto(`${origin}/?work=${encodeURIComponent(stepID)}`);
   await page.waitForURL(`${origin}/bots/bracken?work=${encodeURIComponent(stepID)}`);

@@ -22,7 +22,6 @@ export interface RequestCardProps {
   focusLater?: boolean;
 }
 
-/** One thing waiting on the reader, with what can be done about it. */
 export function RequestCard({ bot, name, job, approval, demo, question, onLater, focusLater }: RequestCardProps) {
   const heading = useId();
   const later = useRef<HTMLButtonElement>(null);

@@ -54,7 +54,7 @@ if (typeof window !== "undefined") window.addEventListener("lobslaw:unauthorized
 
 const announce = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(TASK_DECIDED)); };
 
-/** Sends one answer at a time for a task; resolves once it is known how it went. */
+/** One answer per task at a time; resolves when outcome known. */
 export function send(task: TaskApproval, offer: Offer, call: () => Promise<{ record: TaskApproval }>): Promise<Decision> | undefined {
   if (decisions.get(task.id)?.phase === "sending") return;
   const sending: Decision = { offer, asked: task, phase: "sending" };

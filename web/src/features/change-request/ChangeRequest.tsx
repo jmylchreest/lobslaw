@@ -9,7 +9,7 @@ export function focusChangeRequest() {
   document.getElementById("hb-revision")?.focus({ preventScroll: true });
 }
 
-/** React resets a form after its action, which would undo the chosen hob. */
+/** React resets forms after actions, which would undo the chosen hob. */
 function keepFields(form: HTMLFormElement) {
   const keep = (event: Event) => event.preventDefault();
   form.addEventListener("reset", keep);

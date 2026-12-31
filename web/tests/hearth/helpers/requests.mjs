@@ -20,7 +20,7 @@ export function gate() {
 export function requestDesk(browser) {
   const desk = {
     records: [], posted: [], failures: [],
-    /** Set to answer in place of the server; `accept` does what it would. */
+    /** Set to answer for the server; `accept` does what it would. */
     answer: undefined,
     put: (...records) => { Object.assign(desk, { records, posted: [], answer: undefined }); },
     ids: () => desk.posted.map(({ id }) => id),
@@ -56,9 +56,9 @@ export function requestDesk(browser) {
         read: () => page.clock.runFor(5000),
         /** Waits for something while time stands still, a little at a time. */
         shows: target => expect.poll(async () => { await page.clock.runFor(20); return target.isVisible(); }, { timeout: 10_000, intervals: [20] }).toBe(true),
-        /** Lets time pass until a control can be pressed. Anything loading late holds it again. */
+        /** Late loads hold the control again, so let time pass. */
         async settle(control) {
-          // A page slides in by the real clock, whatever the page's own says.
+          // Pages slide in on real time, despite the faked clock.
           await settled(main);
           await expect.poll(async () => { await page.clock.runFor(1000); return control.getAttribute("aria-disabled"); }, { timeout: 10_000, intervals: [50] }).toBe(null);
         },

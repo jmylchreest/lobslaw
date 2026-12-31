@@ -5,7 +5,7 @@ const HOUSE_BASE = 656 / 900;
 /** How far the roof and chimney rise above the base. */
 const HOUSE_HEIGHT = 170 / 900;
 
-/** Slides the scenery so the house stands at the foot of this element. */
+/** Slides the scenery so the house stands at this element's foot. */
 export function useHousePlace(ground: RefObject<HTMLElement | null>, longTitle = false) {
   // Placed before the first paint, and let go before the page does.
   useLayoutEffect(() => {
@@ -16,12 +16,12 @@ export function useHousePlace(ground: RefObject<HTMLElement | null>, longTitle =
       if (!picture || !frame) return;
       const box = picture.getBoundingClientRect();
       const lifted = parseFloat(root.style.getPropertyValue("--scene-lift")) || 0;
-      // The page may scroll on the window or on an element above this one.
+      // The page may scroll on the window or a parent element.
       let scrolled = 0;
       for (let above = element!.parentElement; above; above = above.parentElement) scrolled += above.scrollTop;
       const top = box.top + lifted - frame.top;
       const wanted = top + box.height * HOUSE_BASE - (element!.getBoundingClientRect().bottom + scrolled - frame.top);
-      // Lower than this would show the picture's top edge. Below, the ground colour carries on.
+      // Going lower shows the picture's top edge; ground colour continues below.
       const lift = `${Math.round(Math.max(wanted, top))}px`;
       if (root.style.getPropertyValue("--scene-lift") !== lift) root.style.setProperty("--scene-lift", lift);
       const head = longTitle ? main!.querySelector(".hb-page-head > div") : null;

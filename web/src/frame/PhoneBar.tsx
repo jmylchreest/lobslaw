@@ -8,7 +8,7 @@ import type { Snapshot } from "../lib/model";
 import { hobRequests, jobChips, phoneDecisions, type PhoneDecision } from "./phone";
 import { botName, hobStatus, isSampleRequest, type InboxSummary } from "../lib/presentation";
 
-/** The phone's row of hobs, then open jobs. Whatever needs you comes first until it is answered. */
+/** Whatever needs you comes first until answered. */
 export function PhoneChips({ bots, coordinator, state, approvals, work, inbox, threads, currentBot }: {
   bots: Bot[]; coordinator?: Bot; state?: Snapshot; approvals: TaskApproval[]; work: InboxItem[]; inbox: InboxSummary;
   threads: readonly JobThread[]; currentBot?: string;
@@ -49,7 +49,7 @@ const decisionText = (decision: PhoneDecision, name: string) =>
     : decision.kind === "job" && decision.job.state === "uncertain" || decision.kind === "task" && decision.approval.state === "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN" ? `${name} needs you to check a step`
       : `${name} needs permission`;
 
-/** The phone's one-line needs-you banner. Review opens the page for a real request; the sample's one-click request and a hob's question open where they are answered. */
+/** Real requests open their page; others open where they are answered. */
 export function NeedsYouBanner() {
   const { inbox, threads, bots, state } = useDesk();
   const navigate = useNavigate();

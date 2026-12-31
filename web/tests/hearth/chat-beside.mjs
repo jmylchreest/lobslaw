@@ -1,4 +1,4 @@
-// The chat panel beside a page: what it keeps, and late answers that leave the view and focus alone.
+// The chat panel keeps state; late answers mustn't move view or focus.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { workshop } from "./workshop.mjs";

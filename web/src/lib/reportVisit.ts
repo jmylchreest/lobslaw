@@ -1,4 +1,4 @@
-/** Which version a visit to a report shows. Only the reader changes it. */
+/** Only the reader changes which version a visit shows. */
 export interface ReportVisit {
   shown: number;
   /** The version the address asks for. */
@@ -17,5 +17,5 @@ export function reportVisit(was: ReportVisit | undefined, asked: string | null, 
   return was && was.shown === shown && was.asked === asked && was.known === known ? was : { shown, asked, opened, known };
 }
 
-/** The version that arrived since, if the reader has yet to see it. */
+/** Only if the reader hasn't seen it. */
 export const arrivedSince = (visit: ReportVisit, versions: number[]) => versions[versions.length - 1] > visit.known ? versions[versions.length - 1] : undefined;

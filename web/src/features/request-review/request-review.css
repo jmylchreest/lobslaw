@@ -1,4 +1,3 @@
-/* The request on the left, what to check and what it has used on the right, standing on the ground. */
 .hb-request-review { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 486px) minmax(16px, 1fr) minmax(0, 288px); grid-template-rows: 1fr auto; grid-template-areas: "card . ." "card . used"; gap: 16px 0; align-items: end; min-width: 0; }
 .hb-review-card { grid-area: card; }
 .hb-review-used { grid-area: used; }

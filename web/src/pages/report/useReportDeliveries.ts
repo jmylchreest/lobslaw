@@ -6,12 +6,12 @@ import type { MenuItem } from "../../ui/menu";
 
 const RETRY = 10_000, TRIES = 5;
 
-/** Marks a report or note read when seen, and offers its actions while its entry lasts. */
+/** Actions last as long as the entry does. */
 export function useReportDeliveries(artifact: string | undefined, version: number | undefined, note?: string) {
   const { state, mutate, setMessage } = useDesk();
   const [updating, startUpdate] = useTransition();
   const atOpening = useRef<Set<string>>(undefined);
-  /** Read, or marked by hand, for this visit. Only a write that worked counts. */
+  /** Includes marks by hand. Only successful writes count. */
   const settled = useRef(new Set<string>());
   const sending = useRef(new Set<string>());
   // Writes pressed and not yet answered.
@@ -35,7 +35,7 @@ export function useReportDeliveries(artifact: string | undefined, version: numbe
     }
   }
 
-  // Everything there on opening, then each new version once it is on screen. A failed write is tried again, a few times.
+  // Marks each version once seen; failed writes are retried a few times.
   useEffect(() => {
     if (!shown) return;
     atOpening.current ??= new Set(deliveries.map(d => d.id));

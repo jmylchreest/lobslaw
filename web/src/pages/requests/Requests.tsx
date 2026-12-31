@@ -9,7 +9,7 @@ import { Pills } from "../../ui/pills";
 
 export function Requests() {
   const { taskRecords: records, roster, read, check } = useDesk();
-  // The filter and the page live in the address, so Back finds them.
+  // Filter and page live in the address, so Back finds them.
   const [params, setParams] = useSearchParams();
   const filter = requestFilters.find(([value]) => value === params.get("show"))?.[0] ?? "all";
   const after = params.get("after") ?? "";

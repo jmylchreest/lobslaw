@@ -24,7 +24,6 @@ type Props = JobSources & {
   reachable?: boolean;
 };
 
-/** What was said about one job, any request waiting, and a box to reply. */
 export function JobConversation({ ref, thread, name, you, lead, botName, startedBy, reachable = true, ...sources }: Props) {
   const { session, send, stop, history, aside, showsReplies } = useBotChat(thread.bot);
   useStoredConversation(thread.bot, history);
@@ -64,8 +63,8 @@ export function JobConversation({ ref, thread, name, you, lead, botName, started
     setSending(true);
     void sendReply(send, thread, draft.trim(), name, ids, files).finally(() => setSending(false));
   };
+  // The composer's hint is hidden here, so say who's busy.
   const busy = elsewhere ? `${name} is busy. You can reply when it finishes.` : undefined;
-  // The composer's hint is hidden here, so this line says who is busy.
   // A main chat send in doubt isn't something the hob said.
   const failed = !answering && session.turnId && ours.has(session.turnId) && !isUnconfirmed(session.error) ? session.error : null;
   const context = <p className={`hb-thread-context${busy ? " busy" : ""}`}>

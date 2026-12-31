@@ -11,7 +11,7 @@ type Props = {
   groups?: Group[]; team?: Group; onGroupChange?: (id: string) => void;
 };
 
-/** The phone's More tab: pages the bar has no room for, then Search and Help. */
+/** Holds pages the bar has no room for. */
 export function MoreTab({ page, places, ...rest }: Props) {
   const [open, setOpen] = useState(false);
   const elsewhere = places.some(place => place.path === litPath(page));

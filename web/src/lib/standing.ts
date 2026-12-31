@@ -5,7 +5,7 @@ import { scheduleZone } from "./schedule";
 import { homeRequests } from "./homeRequests";
 import { underway } from "./today";
 
-/** True when current, false when failed, "part" when more was there, unset until answered. */
+/** False means failed, "part" there's more, unset not yet answered. */
 export interface Reads { workspace?: boolean; hobs?: boolean; approvals?: boolean; activity?: boolean | "part" }
 
 export const ACTIVITY_LIMIT = 200;
@@ -33,7 +33,7 @@ export interface StandingFacts {
   read: Reads;
 }
 
-// A round of checks with sites that never answer can take over a minute.
+// Checking sites that never answer can take over a minute.
 const STALLED = 3 * 60_000;
 
 /** What the reader should know about the rest of the page. */

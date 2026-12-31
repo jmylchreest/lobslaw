@@ -19,7 +19,7 @@ if (typeof window !== "undefined") {
     setTimeout(() => { if (began.get(by) === at) began.delete(by); }, after);
   };
   const answers = (event: KeyboardEvent) => event.key === "Enter" || event.key === " ";
-  // A Mac says nothing when a key pressed with Command is let go.
+  // Macs send no keyup for keys released while Command is held.
   const withCommand = new Set<string>();
   window.addEventListener("pointerdown", event => { if (!event.button) start("pointer"); }, true);
   for (const type of ["mouseup", "pointercancel"]) window.addEventListener(type, () => end("pointer"), true);
@@ -42,7 +42,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("blur", event => { if (event.target === window) for (const key of ["Enter", " "]) began.delete(key); });
 }
 
-/** Holds the buttons in `box` until still for a moment, and again when `shown` changes or they move. */
+/** Holds `box` buttons until still, again if `shown` changes or they move. */
 export function useHeldWhileNew(shown: string) {
   const [free, setFree] = useState<string>();
   const since = useRef(Infinity);

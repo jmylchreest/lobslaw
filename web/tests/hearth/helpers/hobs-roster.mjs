@@ -1,5 +1,4 @@
-// A stand-in roster over the sample workshop, which cannot change hobs itself.
-// Statuses and words follow internal/gateway/rest_bots.go and internal/console/bots.go.
+// A stand-in roster: the sample workshop cannot change hobs.
 export const family = [["bracken", "Bracken", "Briefs & triage"], ["fern", "Fern", "Research"], ["pip", "Pip", "Reports & summaries"]];
 const hob = ([id, display_name, description], i, group_id = "hollow") => ({
   id, display_name, description, group_id, enabled: true, is_coordinator: i === 0, instructions: "", tools: [], may_message: [], revision: 1,
@@ -12,6 +11,7 @@ export const tools = [{ name: "web_search", description: "Find and compare sourc
   { name: "github_merge", description: "Merge a pull request" }, { name: "memory_save", description: "Remember things" },
   { name: "current_time", description: "Check the time" }, { name: "watch_create", description: "Keep an eye on a page" }, { name: "inbox_list", description: "See what is waiting" },
   { name: "skill_view", description: "Read a skill" }, { name: "tidy-notes", description: "How to tidy notes", kind: "prose_skill" }];
+// Statuses and words follow internal/gateway/rest_bots.go and internal/console/bots.go.
 const FOREIGN = "that bot is not owned by this account";
 
 export async function fakeRoster(page, { bots = hobs(3), groups = [{ id: "hollow", name: "Hollow Lane workshop", is_default: true }], demo = false } = {}) {
@@ -45,7 +45,7 @@ export async function fakeRoster(page, { bots = hobs(3), groups = [{ id: "hollow
     if (method === "DELETE") {
       const led = groups.find(g => g.id === hobNow.group_id && hobNow.is_coordinator);
       if (led) return json(route, { error: `revision conflict: "${id}" still leads the team "${led.name}"; give that team another coordinator or delete the team first` }, 409);
-      // A proxy gives up while the server is still deleting, or never did.
+      // A proxy gives up whether or not the server deletes.
       if (fake.gateway) {
         if (fake.gateway === "late") setTimeout(() => { fake.bots = fake.bots.filter(b => b.id !== id); }, 1500);
         return json(route, { error: "gateway timeout" }, 504);

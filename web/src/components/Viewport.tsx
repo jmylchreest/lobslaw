@@ -16,7 +16,7 @@ export function Viewport() {
         root.style.setProperty("--visible-height", `${Math.round(viewport.height)}px`);
         root.style.setProperty("--visible-top", `${Math.round(viewport.offsetTop)}px`);
         root.classList.toggle("keyboard-open", window.innerHeight - viewport.height > 120);
-        // A keyboard that shrinks the page can cover the field being typed in.
+        // A keyboard shrinking the page can cover the focused field.
         const field = document.activeElement;
         if (tall - window.innerHeight > 120 && field?.matches("input, textarea")) field.scrollIntoView({ block: "nearest" });
         tall = window.innerHeight;

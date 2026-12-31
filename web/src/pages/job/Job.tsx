@@ -28,7 +28,7 @@ export function Job() {
   const { jobId, threadId } = useParams();
   const id = jobId ?? threadId;
   const { state, threads } = useDesk();
-  // Alerts can name a job from another workshop, which the threads leave out.
+  // Alerts can name another workshop's job, which threads leave out.
   const thread = threads.find(t => t.id === id)
     ?? jobThreads({ jobs: (state.jobs ?? []).filter(job => job.id === id), live: [], deliveries: state.deliveries ?? [] })[0];
   if (thread) return <JobView key={thread.id} thread={thread} />;

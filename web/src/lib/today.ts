@@ -45,7 +45,7 @@ export function comingUp(state: Snapshot, team: string | undefined) {
     .sort((a, b) => Date.parse(a.next) - Date.parse(b.next));
 }
 
-/** A job in flight: a workshop job, or work the lead handed out from chat. */
+/** A workshop job, or work the lead handed out from chat. */
 export interface UnderwayJob { id: string; bot: string; title: string; to: string; step?: string; percent?: number }
 
 const resumed = new Set<TaskApproval["state"]>(["TASK_APPROVAL_STATE_READY", "TASK_APPROVAL_STATE_RUNNING", "TASK_APPROVAL_STATE_RESUMING"]);
@@ -101,11 +101,10 @@ export function hourIn(now: number, zone: string) {
   catch { return new Date(now).getHours(); }
 }
 
-/** Calendar events and scheduled runs in time order, titled for what they cover. */
 export function laterRows(state: Snapshot, team: string | undefined, agenda: DailyAgenda | undefined, now: number, zone: string) {
   const today = agendaDay(now, zone);
   const starts = (agenda?.events ?? []).map(event => event.allDay ? 0 : Date.parse(event.start));
-  // Events carry no end, so the last to start may still be on.
+  // Events have no end, so the last started may still run.
   const latest = Math.max(0, ...starts.filter(at => at <= now));
   const events = (agenda?.events ?? []).map((event, index) => {
     const at = starts[index], shownIn = agenda?.timezone || zone;

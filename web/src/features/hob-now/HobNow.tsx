@@ -11,7 +11,6 @@ import "./hob-now.css";
 const jobPath = (id: string) => `/jobs/${encodeURIComponent(id)}`;
 const number = (n?: number) => n ? <span className="hb-now-number">HOB-{n} </span> : null;
 
-/** The bold line on what a hob is doing, and what goes with it. */
 export function HobNow({ now }: { now: HobNowView }) {
   const question = useId();
   const { bot, name, status, question: asked, unsure, blind, request, approval, ask, review, active, handed, delivery, next, progress, demo } = now;

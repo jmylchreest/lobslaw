@@ -17,7 +17,7 @@ export function shown(row: SettingRow, value: number | undefined) {
 /** Whether a blank or zero can mean no limit here. */
 export const unlimited = (row: SettingRow) => !!row.zero_means && (row.value === 0 || row.min === 0);
 
-// Server errors carry Go prefixes and config keys; people only need the rest.
+// Server errors carry Go prefixes and config keys; strip them.
 export function tidy(message: string): string {
   const text = message.replace(/^settings:\s*/, "").replace(/^[a-z ]+:\s+/, "").replace(/^[a-z_]+(\.[a-z_]+)+\s+/, "")
     .replace("compute.context.compact_max_summary_tokens", "the summary budget");

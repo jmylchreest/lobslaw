@@ -32,7 +32,7 @@ function given(part) {
   return new Set(rows.filter(([, marked]) => marked).map(([id]) => Number(id)));
 }
 
-/** Follows all that a part starts. Its browser leads a group of its own, and helpers outlive their parents. */
+/** Its browser leads its own group, and helpers outlive their parents. */
 function follow(child, part) {
   const groups = new Set([child.pid]);
   const look = () => {
@@ -57,7 +57,7 @@ function follow(child, part) {
   return { look, end };
 }
 
-/** Runs each part as its own process, a few at a time. None can hold up the rest. */
+/** Separate processes, so no part can hold up the rest. */
 export function runParts({ folder, names, atOnce = 3, timeout = 4 * 60_000, grace = 10_000, every = 1_000, log = console.log }) {
   if (!linux && process.platform !== "darwin") throw new Error("The browser walkthrough runs on Linux and macOS only.");
   const queue = [...names], failed = [], stops = new Set(), began = Date.now();

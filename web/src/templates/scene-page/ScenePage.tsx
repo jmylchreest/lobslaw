@@ -6,7 +6,6 @@ import "./scene-page.css";
 /** Past this many characters a title takes a smaller step. */
 const LONG_TITLE = 60;
 
-/** A heading on the sky, cards along the bottom and the house standing on them. */
 export function ScenePage({ note, more, close, high, low, children, ...layout }: PageLayoutProps & {
   note?: string; more?: ReactNode;
   /** Brings the cards up over the house, to stay on screen. */

@@ -6,7 +6,7 @@ export function Sentence({ children }: { children: ReactNode }) {
   return <div className="hb-sentence">{children}</div>;
 }
 
-/** One blank: a control named for screen readers, sized to what it holds. */
+/** Named for screen readers, sized to what it holds. */
 export function Blank({ label, chars, children }: { label: string; chars: number; children: (props: { id: string; size: number }) => ReactNode }) {
   const id = useId();
   return <span className="hb-blank">

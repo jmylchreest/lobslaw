@@ -28,11 +28,10 @@ export type InboxSummary = ReturnType<typeof inboxSummary>;
 
 export const isActiveJob = (job: Pick<Job, "state">) => ["queued", "admitted", "working"].includes(job.state);
 
-/** A task waiting for a decision, or one that may or may not have run. */
 export const awaitsReader = (approval: Pick<TaskApproval, "state">) =>
   approval.state === "TASK_APPROVAL_STATE_WAITING" || approval.state === "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN";
 
-/** A waiting job whose task has already moved on is no longer the reader's to answer. */
+/** If its task has moved on, the reader can't answer it. */
 export function needsReview(job: Pick<Job, "state" | "task">, approvals: readonly Pick<TaskApproval, "id" | "state">[] = []) {
   if (job.state === "uncertain") return true;
   const approval = approvals.find(a => a.id === job.task);
@@ -146,7 +145,6 @@ export const deliveryTag = (files: readonly { format: string }[] = []) => files[
 const listNames = (names: string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 const NUMBER_WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 
-/** The line under the Hobs heading: who needs you, who is working and who is free. */
 export function teamSummary(people: readonly { name: string; status: HobStatus }[]) {
   const named = (status: HobStatus) => people.filter(p => p.status === status).map(p => p.name);
   const needs = named("Needs you").length, working = named("Working"), free = named("Available");
@@ -253,7 +251,7 @@ function noteFile(delivery: Delivery, { search, format }: FileQuery) {
   return { item, match };
 }
 
-/** The report a hob can be asked about, if its team still has that version. */
+/** Only if its team still has that version. */
 export function reportVersion(state: Pick<Snapshot, "artifacts">, team: string | undefined, bot: string, about: ReportReference) {
   const artifact = state.artifacts?.find(a => a.id === about.id && a.bot === bot && (!team || a.team === team));
   return artifact?.versions.some(v => v.number === about.version) ? artifact : undefined;

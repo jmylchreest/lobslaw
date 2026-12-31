@@ -23,7 +23,6 @@ export interface JobBriefProps {
   busy?: boolean;
 }
 
-/** What was asked, where it came from and what can be done about it. */
 export function JobBrief({ title, request, facts, error, links, message, onMessage, onStop, onRetry, again, busy }: JobBriefProps) {
   const actions = useRef<HTMLDivElement>(null);
   // Where the keyboard goes when a pressed button becomes a link.

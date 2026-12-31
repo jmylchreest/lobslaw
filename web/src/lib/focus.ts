@@ -1,7 +1,7 @@
-/** A new page's heading, focused until the page or the person moves on. */
+/** Kept focused until the page or the person moves on. */
 let landed: Element | null = null;
 
-/** Moves focus on after an action, unless the person already has. The page stays where it is. */
+/** Moves focus after an action, unless the person already has. No scroll. */
 export function moveFocus(from: Element | null, to: HTMLElement | null | undefined, options: FocusOptions = { preventScroll: true }) {
   const now = document.activeElement;
   if (!now || now === document.body || now === from || now === landed) to?.focus(options);

@@ -1,4 +1,3 @@
-// A report that changes while open, and what a lost reply may claim.
 import assert from "node:assert/strict";
 import { expect as base } from "playwright/test";
 import { assertHobAccessibility, workshop } from "./workshop.mjs";
@@ -73,7 +72,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(news).toHaveCount(0);
     await button("Keep it").click();
     await expect.poll(() => kept).toEqual([1, 2]);
-    // Going back shows the first again, and version 2 is not news twice.
+    // Going back shows the first; version 2 isn't news twice.
     await page.goBack();
     await main.getByText("Findings, take 1.").waitFor();
     await polled(page);

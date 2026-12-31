@@ -1,4 +1,4 @@
-/** Never runs a job twice at once. A pressing call waits its turn; others are skipped. */
+/** Never overlaps runs. Pressing calls wait their turn; others are skipped. */
 export function takingTurns(job: (pressing: boolean) => Promise<void>) {
   let last: Promise<void> | undefined;
   return function run(pressing = false) {

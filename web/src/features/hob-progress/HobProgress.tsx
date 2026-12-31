@@ -14,7 +14,7 @@ export function ProgressNote({ view, name }: { view: ProgressView; name?: string
   </span>;
 }
 
-/** What a piece of work is up to: percent, bar and the hob's step, or the step count when the hob has said nothing. The Team card uses it; name is left out where the card already names the hob. */
+/** The name is left out where the card already shows the hob. */
 export function WorkProgress({ view, name, fallback, label }: { view?: ProgressView; name?: string; fallback: string; label: string }) {
   return <div className="hb-work-progress">
     {view?.percent !== undefined && <ProgressBar percent={view.percent} label={label} />}

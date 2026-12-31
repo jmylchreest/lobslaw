@@ -49,5 +49,5 @@ export function matchPage(pages: readonly Page[], location: Pick<Location, "path
 
 export const litPath = (page?: Page) => page && (page.parent ?? page.path);
 
-/** A link's aria-current: "page" on the page itself, "true" on one inside its section. */
+/** "page" on the page itself, "true" inside its section. */
 export const currentMark = (page: Page | undefined, to: string) => litPath(page) !== to ? undefined : page!.path === to ? "page" : "true";

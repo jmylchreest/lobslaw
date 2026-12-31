@@ -1,4 +1,3 @@
-// Home on a busy or struggling workshop: thousands of tasks, slow and hung reads, hobs added elsewhere.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { workshop } from "./workshop.mjs";
@@ -19,7 +18,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     page.setDefaultTimeout(8000);
     page.asked = [];
     await page.clock.install({ time: new Date(NOON) });
-    // Long waits are cut short, so a read with no answer is given up soon.
+    // Cuts long waits short, so unanswered reads give up soon.
     await page.addInitScript(() => {
       const real = AbortSignal.timeout.bind(AbortSignal);
       AbortSignal.timeout = ms => real(Math.min(ms, 1500));
@@ -47,7 +46,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
   const title = page => page.getByRole("heading", { level: 1 });
   const note = page => page.locator(".hb-scene-note");
 
-  // The newest of thousands of tasks still reaches Home, and later polls ask only for what can change.
+  // Newest of thousands reaches Home; later polls fetch only changeable ones.
   {
     const records = [...Array.from({ length: 1100 }, (_, n) => task(n)), task(1100, "WAITING")];
     const page = await open("/", { records: () => records });
@@ -62,7 +61,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.context().close();
   }
 
-  // A long history of finished work is not a fault; a day too full to list in one read is said plainly.
+  // Long finished history isn't a fault; an overfull day is stated.
   {
     const old = await open("/", { activity: Array.from({ length: 200 }, (_, n) => work(n, n * 60)) });
     await expect(title(old)).toHaveText("All clear.");
@@ -74,7 +73,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await full.context().close();
   }
 
-  // Reads that never answer are given up on, and Home stops claiming what they would have said.
+  // Home gives up on hung reads and drops their claims.
   {
     const page = await open("/", { slow: { "/v1/task-approvals": Infinity } });
     await expect(title(page)).toHaveText("Not everything loaded.");
@@ -95,7 +94,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.context().close();
   }
 
-  // The hobs failing is said once and steadily, without claiming nothing needs you.
+  // Failing hobs are reported once, never claiming nothing needs you.
   {
     const page = await open("/", { bots: () => ({ status: 503, json: { error: "the node is starting" } }) });
     await page.getByText("Couldn’t check what needs you.").waitFor();
@@ -112,7 +111,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.context().close();
   }
 
-  // The lead's old address waits for the hobs rather than settling on Home.
+  // The lead's old address waits for hobs, not settling on Home.
   {
     const page = await open("/coordinator?draft=1", { slow: { "/v1/bots": 1200 } });
     await page.waitForURL(origin + "/bots/bracken?draft=1");
@@ -126,7 +125,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.context().close();
   }
 
-  // On a small or zoomed-in window, the check button stays off the house.
+  // Small or zoomed windows keep the check button off the house.
   {
     const page = await open("/", { width: 720, height: 450, records: () => [task(1, "WAITING")] });
     await expect(title(page)).toHaveText("One thing needs you.");

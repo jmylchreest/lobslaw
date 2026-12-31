@@ -74,7 +74,7 @@ export function NewJob() {
     setChanged(false);
   }
 
-  // The address says only whether this is a schedule, so a reload keeps that.
+  // The address only keeps "schedule", so a reload keeps that.
   function address(when: FormDraft["when"]) {
     const search = !when || when === "now" ? "" : `?repeat=${when}`;
     if (search !== location.search) navigate({ pathname: location.pathname, search }, { replace: true, state: { visit } });
@@ -87,7 +87,7 @@ export function NewJob() {
     if (!sending) for (const [key, request] of memory.attempts) {
       if (key !== attempt && startedAs(state.jobs, request)) memory.attempts.delete(key);
     }
-    // What arrived is read once, so Back and reload can't bring it again.
+    // Read arrivals once, so Back and reload can't bring them again.
     address(opening.draft.when);
     if (opening.focus) moveFocus(document.activeElement, field.current);
   }, []);
@@ -166,7 +166,7 @@ export function NewJob() {
     }
   }
 
-  // The same request ID until the job is known to have started, so it never starts twice.
+  // Same request ID until known started, so it never starts twice.
   async function start(keep: boolean, another = false) {
     const sent = draft.text;
     if (another) memory.attempts.delete(attempt);

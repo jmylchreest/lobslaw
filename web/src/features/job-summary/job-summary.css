@@ -22,7 +22,7 @@
   .hb-job-summary, .hb-job-summary-body { display: contents; }
   .hb .hb-job-summary-body > p, .hb-job-summary ul { padding: 0 4px; }
   .hb .hb-job-actions { position: sticky; z-index: 1; bottom: calc(var(--hb-phone-bar) + 2px); padding: 8px; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-bar); }
-  /* Fields low in the form would sit under the buttons, so they unstick. */
+  /* Fields low in the form would sit under the buttons: unstick. */
   .hb-columns:has(:is(textarea:not([required]), input:not([type="radio"], [type="checkbox"], [type="file"]), select):focus) .hb-job-actions { position: static; }
   .hb-job-actions .hb-filter-row { flex-wrap: nowrap; }
   .hb .hb-job-actions .hb-filter-row > .hb-btn { flex: 1 1 0; min-width: 0; padding: 0 10px; }

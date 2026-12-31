@@ -59,7 +59,7 @@ export function sunTimes(now: Date, zone: string) {
   return { rise: noon - length / 2, set: noon + length / 2 };
 }
 
-/** From -1 at midnight, through 0 at sunrise and sunset, to 1 at noon. */
+/** -1 is midnight, 0 sunrise or sunset, 1 noon. */
 export function sunHeight(minutes: number, { rise, set }: { rise: number; set: number }) {
   const up = minutes >= rise && minutes < set;
   return up ? Math.sin(Math.PI * (minutes - rise) / (set - rise)) : -Math.sin(Math.PI * ((minutes - set + DAY) % DAY) / (DAY - set + rise));

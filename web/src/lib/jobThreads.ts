@@ -5,7 +5,7 @@ import { jobStepTitle, liveJobStatus, type LiveJob, type LiveJobStatus } from ".
 import type { Delivery, Job, JobReply, Progress } from "./model";
 import { progressForWork } from "./progress";
 
-/** Rows the channel list shows under Job threads; the rest are on Jobs. */
+/** The rest are on Jobs. */
 export const JOB_THREAD_ROWS = 6;
 /** How long a finished job stays in the channel list. */
 export const FINISHED_THREAD_MS = 24 * 60 * 60_000;

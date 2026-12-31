@@ -37,7 +37,7 @@ const words: Record<Offer, RegExp> = {
 };
 function offered(html: string, record: TaskApproval) {
   return controls(html).flatMap(({ label, disabled }) => {
-    // Recover and restart share words on the page, so the record says which.
+    // Recover and restart share page words, so the record decides.
     const found = (Object.keys(words) as Offer[]).filter(offer => words[offer].test(label) && taskOffers(record).includes(offer));
     if (!found.length && Object.values(words).some(pattern => pattern.test(label))) return [`unexpected ${label}`];
     return found.map(offer => `${offer}${disabled ? " (disabled)" : ""}`);
