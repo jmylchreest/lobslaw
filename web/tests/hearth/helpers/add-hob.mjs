@@ -16,6 +16,11 @@ export const workshopOf = (browser, origin) => async (options = {}) => {
       world.sent.push(body);
       await world.hold;
       const hob = { ...body, enabled: true, revision: "1", tools: body.tools ?? [], may_message: [] };
+      if (world.made.some(bot => bot.id === body.id)) return route.fulfill({ status: 409, json: { error: `claim conflict: bot "${body.id}" changed; read it again and retry` } });
+      if (world.reply === "full") { world.hobs = 10; return route.fulfill({ status: 409, json: { error: "claim conflict: this workshop already has 10 hobs" } }); }
+      // A newer and an older node say a write timed out differently.
+      if (world.reply === "timeout") return route.fulfill({ status: 503, json: { error: "bots: couldn't confirm this was saved: timed out" } });
+      if (world.reply === "timeout-old") return route.fulfill({ status: 400, json: { error: "bots: raft apply: timed out" } });
       if (world.reply === "refused") return route.fulfill({ status: 400, json: { error: "instructions are too long" } });
       if (world.reply === "refused-landed") { world.made.push(hob); return route.fulfill({ status: 400, json: { error: "timed out" } }); }
       if (world.reply === "lost-unmade") return route.abort();
@@ -34,7 +39,7 @@ export const workshopOf = (browser, origin) => async (options = {}) => {
     const id = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1));
     const hob = world.made.find(bot => bot.id === id);
     if (hob) return route.fulfill({ json: hob });
-    // The server answers 403, not 404, for an ID that does not exist.
+    // The server answers 403, not 404, for an unknown ID.
     try {
       const response = await route.fetch();
       await route.fulfill(response.status() === 404 ? { status: 403, json: { error: "not permitted" } } : { response });

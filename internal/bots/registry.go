@@ -8,6 +8,9 @@ import (
 )
 
 var ErrNotFound = errors.New("bots: no such bot")
+
+// ErrUnconfirmed marks a bot write that may still have been kept.
+var ErrUnconfirmed = errors.New("couldn't confirm this was saved")
 var ErrInboxNotFound = errors.New("inbox: no such item")
 var ErrInboxFull = errors.New("inbox: recipient's queue is full")
 

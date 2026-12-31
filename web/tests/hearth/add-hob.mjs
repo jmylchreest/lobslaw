@@ -1,4 +1,4 @@
-// Adding a hob: each starter, your own, refused and lost replies, a full workshop and focus.
+// Adding a hob: starters, your own, refusals, lost replies and focus.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { EVERY, workshopOf } from "./helpers/add-hob.mjs";
@@ -66,14 +66,14 @@ await workshop(async ({ browser, origin }) => {
     await expect(panel(page).getByRole("button", { name: "Welcome Researcher in" })).toBeEnabled();
   }
 
-  // Your own role, a long name, and switching cards keeps what was typed.
+  // Your own role, a long name, and drafts kept between cards.
   {
     const { page, world } = await open();
     await page.goto(origin + "/bots/new");
     await card(page, "Your own hob").click();
     const welcome = panel(page).getByRole("button", { name: /^Welcome/ });
     await expect(welcome).toBeDisabled();
-    await expect(panel(page)).toContainText("The usual tools. Change one on its page and tools added later start off.");
+    await expect(panel(page)).toContainText("Every tool this node has, except its own GitHub write tools, and tools kept for the lead.");
     const long = "Sorrel" + "l".repeat(70);
     await page.getByLabel("Name", { exact: true }).fill(long);
     assert.equal((await page.getByLabel("ID", { exact: true }).inputValue()).length, 63);
@@ -101,7 +101,7 @@ await workshop(async ({ browser, origin }) => {
     await expect(welcome).toBeFocused();
     assert.equal(world.sent.length, 1, "one press sent twice");
 
-    // A lost reply for a hob that was not made says so and sends only when asked.
+    // A lost reply says so, and is sent again only when asked.
     world.reply = "lost-unmade";
     await welcome.click();
     await panel(page).getByRole("alert").filter({ hasText: "did not find" }).waitFor();
@@ -114,7 +114,7 @@ await workshop(async ({ browser, origin }) => {
     await page.close();
   }
 
-  // A lost reply for a hob that was made finds it and does not send again.
+  // A lost reply for a hob that landed finds it.
   {
     const { page, world } = await open();
     world.reply = "lost-made";
@@ -171,7 +171,7 @@ await workshop(async ({ browser, origin }) => {
     await page.close();
   }
 
-  // Narrow screens: the panel follows the cards, and choosing one goes to it.
+  // Narrow screens: choosing a card goes to the panel below.
   for (const [width, height] of [[390, 844], [320, 700], [768, 1024], [1024, 768], [1180, 800], [1920, 1080]]) {
     const { page } = await open({ viewport: { width, height }, hasTouch: width < 500 });
     await page.goto(origin + "/bots/new");

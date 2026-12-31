@@ -188,12 +188,22 @@ func (s *BotService) Put(ctx context.Context, rec *lobslawv1.BotRecord, expected
 	}
 	res, err := s.raft.ApplyOrForward(ctx, data, botApplyTimeout)
 	if err != nil {
-		return nil, fmt.Errorf("bots: raft apply: %w", err)
+		return nil, botApplyError(err)
 	}
 	if applyErr, ok := res.(error); ok && applyErr != nil {
 		return nil, applyErr
 	}
 	return rec, nil
+}
+
+// botApplyError calls a failed write unconfirmed unless the leader refused it.
+func botApplyError(err error) error {
+	for _, refused := range []error{ErrClaimConflict, ErrProposalRefused, ErrForwardRejected} {
+		if errors.Is(err, refused) {
+			return fmt.Errorf("bots: %w", err)
+		}
+	}
+	return fmt.Errorf("bots: %w: %w", bots.ErrUnconfirmed, err)
 }
 
 // Delete retires an identity permanently. Its retained records must never
@@ -218,7 +228,7 @@ func (s *BotService) Delete(ctx context.Context, id string) error {
 	}
 	res, err := s.raft.ApplyOrForward(ctx, data, botApplyTimeout)
 	if err != nil {
-		return fmt.Errorf("bots: raft apply: %w", err)
+		return botApplyError(err)
 	}
 	if applyErr, ok := res.(error); ok && applyErr != nil {
 		return applyErr
