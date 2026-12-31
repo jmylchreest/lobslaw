@@ -245,23 +245,24 @@ per-call execution evidence.
 
 ### Reviewing learned proposals
 
-Open **Learned proposals** (`/learned`) in either console layout. Its notification
-count shows proposals and amendments awaiting your review, including proposals
-authored by bots you own. Your account also needs policy permission for
-`command:exec` on `learned`, as it does for Telegram's `/learned` command. Being
-an operator does not give access to somebody else's proposals.
+Open `/learned` in the console. It shows proposals and amendments awaiting your
+review, including proposals authored by bots you own. Your account also needs
+policy permission for `command:exec` on `learned`, as it does for Telegram's
+`/learned` command. Being an operator does not give access to somebody else's
+proposals.
 
-Choose **Inspect** to see all instructions, current and proposed reference files,
-the amendment rationale and source turn. After inspecting the content, confirm
-the checkbox and choose **Approve reviewed proposal** or **Reject reviewed
-proposal**. An amendment rejection leaves the existing approved version intact.
-The receipt reports whether activation actually succeeded, is pending on a
-compute node, or failed; recorded approval alone is not proof of activation.
+One proposal is open at a time; the **Proposal 1 of 5** menu lists the others.
+The page says where the proposal came from, shows any warnings, and shows all
+instructions and reference files, current and proposed, with changed lines
+marked. Tick the box to say you have read it, then choose **Good idea, keep it**
+or **No thanks**. Turning down an amendment leaves the approved version in use.
+The reply reports whether activation succeeded, is pending on a compute node,
+or failed; recorded approval alone is not proof of activation.
 
-If the revision or content changed during inspection, the decision returns a
-conflict. Use **Reload proposal**, inspect the new content and confirm again.
-The console never automatically retries a decision or approves newer content
-using an older inspection. **Task approvals** remain separate: allowing a task
+If the proposal changed while you were reading it, the decision returns a
+conflict. Use **Read it again**, check the new content and tick the box again.
+The console never retries a decision by itself or approves newer content from an
+older reading. **Task approvals** remain separate: allowing a task
 to continue does not approve a learned skill for activation.
 
 ## Telegram

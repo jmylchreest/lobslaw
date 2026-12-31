@@ -3,8 +3,9 @@ import { useDesk } from "./frame/DeskProvider";
 import type { Page } from "./frame/page";
 import { Conversation, NotFound } from "./hearth/Hearth";
 import { chatPath } from "./hearth/presentation";
-import { LearnedReviews } from "./routes/LearnedReviews";
 import { inboxAddress, isOldChatLink, jobsAddress } from "./lib/oldAddresses";
+import { AddHobPage } from "./pages/add-hob/AddHobPage";
+import { Learned } from "./pages/learned/Learned";
 import { Files } from "./pages/files/Files";
 import { Hob } from "./pages/hob/Hob";
 import { Hobs } from "./pages/hobs/Hobs";
@@ -21,7 +22,6 @@ import { SystemSettings } from "./pages/system-settings/SystemSettings";
 import { Request } from "./pages/request/Request";
 import { Requests } from "./pages/requests/Requests";
 import { Watch } from "./pages/watch/Watch";
-import { NewBot } from "./routes/NewBot";
 
 function HomeAddress() {
   const { coordinator } = useDesk();
@@ -73,11 +73,6 @@ function WatchPage() {
   return <Watch key={search} />;
 }
 
-function AddHobPage() {
-  const { team, reloadTeam } = useDesk();
-  return <NewBot hearth group={team} onCreated={reloadTeam} />;
-}
-
 /** Every page. More and search list them in this order. */
 export const pages: readonly Page[] = [
   { path: "/", title: "Home", element: <HomeAddress />, detail: true, chat: () => undefined, menu: { icon: "home", label: "Home", tab: 1 } },
@@ -96,11 +91,11 @@ export const pages: readonly Page[] = [
   { path: "/jobs/new", title: "New job", element: <NewJobPage />, parent: "/jobs", chat: () => undefined },
   { path: "/schedules/monitor", title: "Watch for a change", element: <WatchPage />, parent: "/schedules", chat: () => undefined },
   { path: "/settings/system", title: "Settings", element: <SystemSettings />, chat: () => undefined, parent: "/settings/delivery" },
-  { path: "/bots/new", title: "Add a hob", element: <AddHobPage /> },
+  { path: "/bots/new", title: "Add a hob", element: <AddHobPage />, parent: "/hobs", chat: () => undefined },
   { path: "/bots/:botId", element: <Conversation />, layout: "chat", parent: "/" },
   { path: "/approvals", title: "Requests", element: <Requests />, parent: "/", chat: () => undefined },
   { path: "/approvals/:taskId", title: "Requests", element: <Request />, parent: "/", detail: true, chat: ({ taskId }, desk) => desk.taskRecords.find(task => task.id === taskId)?.actor.replace(/^bot:/, "") },
-  { path: "/learned", title: "Learned", element: <LearnedReviews /> },
+  { path: "/learned", title: "Learned", element: <Learned />, parent: "/hobs", chat: () => undefined },
 
   // Old addresses.
   { path: "/inbox", element: <InboxAddress /> },

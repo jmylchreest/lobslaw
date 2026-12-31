@@ -117,7 +117,7 @@ describe("create bot button", () => {
     await Promise.all(state.tasks);
     expect(onCreated).toHaveBeenCalledOnce();
     expect(state.notify).toHaveBeenCalledWith("Fern created");
-    expect(state.navigate).toHaveBeenCalledWith("/bots/fern%2Fone%3Ftwo", { state: undefined });
+    expect(state.navigate).toHaveBeenCalledWith("/bots/fern%2Fone%3Ftwo");
   });
 
   it("keeps a creation error and allows another attempt", async () => {
@@ -126,7 +126,7 @@ describe("create bot button", () => {
     const { submit, onCreated } = newBot();
     submit();
     await Promise.all(state.tasks);
-    expect(state.setters[3]).toHaveBeenCalledWith(error);
+    expect(state.setters[1]).toHaveBeenCalledWith(error);
     expect(onCreated).not.toHaveBeenCalled();
     expect(state.navigate).not.toHaveBeenCalled();
     submit();

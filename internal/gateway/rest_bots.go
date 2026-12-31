@@ -329,6 +329,8 @@ func botStatusFor(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, types.ErrConflict):
 		return http.StatusConflict
+	case errors.Is(err, bots.ErrUnconfirmed):
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusBadRequest
 	}

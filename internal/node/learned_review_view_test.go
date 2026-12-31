@@ -129,6 +129,20 @@ func TestLearnedReviewFromEachRoute(t *testing.T) {
 	}
 }
 
+func TestLearnedReviewSaysWhatIsInUse(t *testing.T) {
+	t.Parallel()
+	for state, want := range map[pb.SelfTaughtState]bool{
+		pb.SelfTaughtState_SELF_TAUGHT_STATE_PROPOSED: false,
+		pb.SelfTaughtState_SELF_TAUGHT_STATE_ACTIVE:   true,
+		pb.SelfTaughtState_SELF_TAUGHT_STATE_STALE:    true,
+		pb.SelfTaughtState_SELF_TAUGHT_STATE_ARCHIVED: false,
+	} {
+		if got := learnedReviewView(&pb.SelfTaughtRecord{State: state}).Active; got != want {
+			t.Errorf("%v: active = %v, want %v", state, got, want)
+		}
+	}
+}
+
 func TestAmendmentRationaleStillNotesFindings(t *testing.T) {
 	t.Parallel()
 	n := reviewNodeWithBot(t)

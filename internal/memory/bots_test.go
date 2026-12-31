@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jmylchreest/lobslaw/internal/bots"
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -315,6 +316,39 @@ func TestArchiveStillExcludesCredentials(t *testing.T) {
 	for _, k := range archiveKinds {
 		if k.bucket == BucketCredentials {
 			t.Errorf("%q is in archiveKinds; credentials must never be exported", BucketCredentials)
+		}
+	}
+}
+
+func TestBotWriteThatFailsToApplyIsUnconfirmed(t *testing.T) {
+	t.Parallel()
+	raft, fsm := newTestRaft(t)
+	svc := NewBotService(raft, fsm.store)
+	rec := &lobslawv1.BotRecord{Id: "sorrel", Owner: identity.User("alice").String()}
+	if _, err := svc.Put(t.Context(), rec, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := raft.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	late := &lobslawv1.BotRecord{Id: "late", Owner: rec.Owner}
+	if _, err := svc.Put(t.Context(), late, 0); !errors.Is(err, bots.ErrUnconfirmed) {
+		t.Errorf("Put = %v, want unconfirmed", err)
+	}
+	if err := svc.Delete(t.Context(), "sorrel"); !errors.Is(err, bots.ErrUnconfirmed) {
+		t.Errorf("Delete = %v, want unconfirmed", err)
+	}
+	// Refused before it was sent, so nothing can land later.
+	if _, err := svc.Put(t.Context(), rec, 0); !errors.Is(err, ErrClaimConflict) || errors.Is(err, bots.ErrUnconfirmed) {
+		t.Errorf("stale Put = %v, want only a conflict", err)
+	}
+}
+
+func TestBotWriteTheLeaderRefusedIsNotUnconfirmed(t *testing.T) {
+	t.Parallel()
+	for _, refusal := range []error{ErrClaimConflict, ErrForwardRejected, proposalRefusedError{errors.New("bad entry")}} {
+		if err := botApplyError(refusal); !errors.Is(err, refusal) || errors.Is(err, bots.ErrUnconfirmed) {
+			t.Errorf("botApplyError(%v) = %v", refusal, err)
 		}
 	}
 }

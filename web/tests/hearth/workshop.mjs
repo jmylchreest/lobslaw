@@ -211,3 +211,16 @@ export async function pipsWork({ post, snapshot }) {
   const request = await post("/v1/hearth/jobs", { ...asPip, request: "inbox-request", title: "Inbox notebook check", outcome: "Check the inbox source [sample approval]", formats: [] });
   return { report, request, deliveries };
 }
+
+/** Runs every step, so one failure does not hide the rest. */
+export function steps(browser) {
+  const failed = [];
+  return {
+    async step(name, run) {
+      try { await run(); console.log(`ok ${name}`); }
+      catch (error) { failed.push(name); console.log(`Error in ${name}: ${String(error.message).split("\n")[0]}`); }
+      for (const context of browser.contexts()) await context.close();
+    },
+    done() { if (failed.length) throw new Error(`${failed.length} steps failed: ${failed.join("; ")}`); },
+  };
+}

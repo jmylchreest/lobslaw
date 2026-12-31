@@ -18,6 +18,7 @@ import { saveOnce, startedAs } from "../../hearth/sent";
 import { browserTimeZone, isTimeZone } from "../../hearth/timezone";
 import { moveFocus } from "../../lib/focus";
 import { inTime } from "../../lib/inTime";
+import { useOpenPage } from "../../lib/openPage";
 import { PanelPage } from "../../templates/panel-page";
 import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";
@@ -60,7 +61,7 @@ export function NewJob() {
   const [shown, setShown] = useState(round);
   const field = useRef<HTMLTextAreaElement>(null);
   const starter = useRef<HTMLButtonElement>(null);
-  const live = useRef(true);
+  const open = useOpenPage();
   const running = useRef(false);
   const statusId = useId();
 
@@ -80,7 +81,6 @@ export function NewJob() {
   }
 
   useEffect(() => {
-    live.current = true;
     memory.draft = opening.draft;
     delete memory.handover;
     // Starts that worked are forgotten, unless their words are still here.
@@ -90,7 +90,6 @@ export function NewJob() {
     // What arrived is read once, so Back and reload can't bring it again.
     address(opening.draft.when);
     if (opening.focus) moveFocus(document.activeElement, field.current);
-    return () => { live.current = false; };
   }, []);
 
   // Whatever had focus may have gone with the draft.
@@ -130,7 +129,7 @@ export function NewJob() {
   }, [previewKey, retry]);
 
   function change(patch: Partial<FormDraft>) {
-    if (running.current || sending || !live.current) return;
+    if (running.current || sending || !open()) return;
     memory.draft = { ...memory.draft, ...patch };
     setDraft(memory.draft);
     setError("");
@@ -159,7 +158,7 @@ export function NewJob() {
     try {
       await action();
     } catch (error) {
-      if (live.current) setError((error as Error).message);
+      if (open()) setError((error as Error).message);
       else setMessage((error as Error).message);
     } finally {
       running.current = false;
@@ -182,7 +181,7 @@ export function NewJob() {
       throw error;
     }
     started();
-    if (live.current) navigate(threadPath(job.id));
+    if (open()) navigate(threadPath(job.id));
     else setMessage("Job started.");
     if (!keep) jobForm.clear(sent);
   }
@@ -201,12 +200,12 @@ export function NewJob() {
       press: "Start the schedule",
     });
     if (saved === "changed") {
-      if (live.current) setChanged(true);
+      if (open()) setChanged(true);
       else setMessage("Your earlier try was saved with other settings.");
       return;
     }
     setMessage("Schedule saved.");
-    if (live.current) navigate("/schedules");
+    if (open()) navigate("/schedules");
     jobForm.clear(sent);
   }
 

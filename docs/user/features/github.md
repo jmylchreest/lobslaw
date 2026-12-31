@@ -166,9 +166,10 @@ within this scope from the app's installation inventory.
 
 ## Review a pull request with a Hob
 
-Choose **Code Reviewer** from **Add agent** in the Hob catalog. When the connector
-is enabled, its Reviewer tools are available in the tool picker. Connect your
-account, create the Hob and send its suggested first task with a PR link.
+On **Add a hob**, choose the **Code Reviewer** card. When the connector is
+enabled, its Reviewer tools are listed under **Will be able to**. Connect your
+account, choose **Welcome Code Reviewer in** and send its suggested first message
+with a PR link.
 
 The starter reads the repository's own rules before reviewing correctness,
 security, tests and docs. Findings cite a file and line and stay short. It cannot
