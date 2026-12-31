@@ -313,7 +313,8 @@ export const api = {
 
   logout: async () => {
     cancelActiveStreams();
-    await clearLocalPush();
+    // This page may be old, and the server refuse it.
+    await clearLocalPush(account);
     return request<{ status: string }>("/v1/session", { method: "DELETE" });
   },
 

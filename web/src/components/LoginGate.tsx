@@ -48,7 +48,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
   }, []);
   const leave = useCallback(() => {
     asked.current++;
-    if (owner.current) void clearLocalPush().catch(() => {});
+    if (owner.current) void clearLocalPush(owner.current).catch(() => {});
     setNeedLogin(true);
     setUserId(null);
     setError(null);
