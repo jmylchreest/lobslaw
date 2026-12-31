@@ -6,19 +6,22 @@ afterEach(() => vi.restoreAllMocks());
 
 const hob: NewHob = { group_id: "crew", id: "sorrel", display_name: "Sorrel", description: "Watches", instructions: "Watch the page" };
 const bot = { ...hob } as unknown as Bot;
-const absent = new ApiError(404, "not found");
+// The server answers 403 for an ID that does not exist.
+const absent = new ApiError(403, "not permitted");
 
 it("makes an id from a name", () => {
   expect(hobId(" Sorrel, the 2nd! ")).toBe("sorrel-the-2nd");
   expect(hobId("x".repeat(80))).toHaveLength(63);
+  expect(hobId(`${"x".repeat(62)} y`)).toBe("x".repeat(62));
+  expect(hobId("Zoë Ångström")).toBe("zoe-angstrom");
 });
 
 it("sends once and reports a refusal in the server's words", async () => {
   const create = vi.spyOn(api, "createBot").mockRejectedValue(new ApiError(400, "instructions are too long"));
-  const look = vi.spyOn(api, "getBot");
+  const look = vi.spyOn(api, "getBot").mockRejectedValue(absent);
   expect(await addHob(hob)).toEqual({ kind: "refused", message: "instructions are too long" });
   expect(create).toHaveBeenCalledOnce();
-  expect(look).not.toHaveBeenCalled();
+  expect(look).toHaveBeenCalledOnce();
 });
 
 it("says a taken id is taken, and a full workshop is full", async () => {
@@ -61,4 +64,10 @@ it("sends nothing while it cannot tell", async () => {
   look.mockResolvedValueOnce(bot);
   expect(await addHob({ ...hob, id: "other" }, sent)).toMatchObject({ kind: "made", bot });
   expect(create).not.toHaveBeenCalled();
+});
+
+it("finds a hob that landed although the reply was a refusal", async () => {
+  vi.spyOn(api, "createBot").mockRejectedValue(new ApiError(400, "timed out"));
+  vi.spyOn(api, "getBot").mockResolvedValue(bot);
+  expect(await addHob(hob)).toMatchObject({ kind: "made", bot });
 });

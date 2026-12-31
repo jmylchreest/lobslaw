@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Bot, Group, ToolInfo } from "../../api";
 import { hobStarters } from "../../hearth/hobStarters";
+import { kept } from "../../lib/kept";
+import { emptyAdd } from "../../lib/newHob";
 import { AddHob } from "./AddHob";
 
 const tools = vi.hoisted(() => ({ data: null as ToolInfo[] | null, error: null as Error | null, loading: false }));
@@ -10,7 +12,8 @@ vi.mock("../../components/ui", () => ({ useLoad: () => ({ ...tools, reload: vi.f
 
 const team = { id: "crew", name: "Crew", bots: 3 } as Group;
 const page = (props: { asked?: string; team?: Group; hobs?: Bot[] } = {}) =>
-  renderToStaticMarkup(<AddHob team={props.team ?? team} hobs={props.hobs ?? []} asked={props.asked} reload={async () => {}} />);
+  renderToStaticMarkup(<AddHob team={props.team ?? team} hobs={props.hobs ?? []} asked={props.asked} reload={async () => {}}
+    kept={kept(emptyAdd)} arrive={() => {}} say={() => {}} />);
 
 beforeEach(() => Object.assign(tools, { data: hobStarters.flatMap(s => s.tools).map(name => ({ name })), error: null, loading: false }));
 

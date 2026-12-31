@@ -1,53 +1,13 @@
 // Adding a hob: each starter, your own, refused and lost replies, a full workshop and focus.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
+import { EVERY, workshopOf } from "./mocks/add-hob.mjs";
 import { assertHobAccessibility, assertTapArea, shellFit, workshop } from "./workshop.mjs";
 
-const EVERY = ["web_search", "fetch_url", "current_time", "watch_create", "inbox_list", "read_file", "post_hob_delivery",
-  "github_repos", "github_pull_requests", "github_pull_request", "github_pull_request_diff", "github_file", "github_check_runs",
-  "github_combined_status", "github_pull_request_commits", "github_pull_request_reviews", "github_pull_request_comments",
-  "github_compare", "github_comment", "github_review", "github_create_branch", "github_commit", "github_open_pull_request"];
 const STARTERS = [["Researcher", 3], ["Daily Brief", 2], ["Report Writer", 2], ["Watchkeeper", 3], ["Code Reviewer", 13], ["Code Engineer", 14]];
 
 await workshop(async ({ browser, origin }) => {
-  // A workshop whose hobs, tools and replies each step decides.
-  const open = async (options = {}) => {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block", timezoneId: "UTC", ...options });
-    const world = { tools: EVERY, hobs: 3, made: [], sent: [], reply: "ok", look: "ok", hold: undefined, turns: 0 };
-    await page.route("**/v1/tools", route => world.tools
-      ? route.fulfill({ json: { tools: world.tools.map(name => ({ name })) } })
-      : route.fulfill({ status: 503, json: { error: "tools offline" } }));
-    await page.route("**/v1/groups", route => route.fulfill({ json: { groups: [{ id: "hollow", name: "Hollow Lane workshop", is_default: true, bots: world.hobs + world.made.length, revision: 1 }] } }));
-    await page.route("**/v1/bots", async route => {
-      if (route.request().method() === "POST") {
-        const body = route.request().postDataJSON();
-        world.sent.push(body);
-        await world.hold;
-        const hob = { ...body, enabled: true, revision: "1", tools: body.tools ?? [], may_message: [] };
-        if (world.reply === "refused") return route.fulfill({ status: 400, json: { error: "instructions are too long" } });
-        if (world.reply === "lost-unmade") return route.abort();
-        world.made.push(hob);
-        if (world.reply === "lost-made") return route.abort();
-        return route.fulfill({ json: hob });
-      }
-      // A page closing mid-read is not a fault.
-      try {
-        const response = await route.fetch(), payload = await response.json();
-        await route.fulfill({ response, json: { bots: [...payload.bots, ...world.made] } });
-      } catch (error) { if (!/disposed|closed/i.test(String(error))) throw error; }
-    });
-    await page.route("**/v1/bots/*", route => {
-      if (world.look === "down") return route.abort();
-      const id = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1));
-      const hob = world.made.find(bot => bot.id === id);
-      return hob ? route.fulfill({ json: hob }) : route.fulfill({ status: 404, json: { error: "not found" } });
-    });
-    await page.route("**/v1/chat-turns**", route => {
-      if (route.request().method() === "POST") world.turns++;
-      return route.continue();
-    });
-    return { page, world };
-  };
+  const open = workshopOf(browser, origin);
   const panel = page => page.locator(".hb-add-hob-panel");
   const card = (page, name) => page.getByRole("group", { name: "Who to add" }).getByRole("button", { name: new RegExp(`^${name}`) });
 
@@ -144,7 +104,7 @@ await workshop(async ({ browser, origin }) => {
     // A lost reply for a hob that was not made says so and sends only when asked.
     world.reply = "lost-unmade";
     await welcome.click();
-    await panel(page).getByRole("alert").filter({ hasText: "is not there" }).waitFor();
+    await panel(page).getByRole("alert").filter({ hasText: "did not find" }).waitFor();
     assert.equal(world.sent.length, 2);
     world.reply = "ok";
     await panel(page).getByRole("button", { name: /^Send .* again$/ }).click();
@@ -233,6 +193,11 @@ await workshop(async ({ browser, origin }) => {
     await page.goto(origin + "/bots/new");
     await panel(page).getByRole("button", { name: "Welcome Researcher in" }).waitFor();
     if (scheme.colorScheme) await assertHobAccessibility(page);
+    else {
+      // The chosen card keeps a heavy border when colours are forced.
+      await expect(card(page, "Researcher")).toHaveCSS("border-top-width", "4px");
+      await expect(card(page, "Watchkeeper")).toHaveCSS("border-top-width", "1px");
+    }
     await page.close();
   }
 });

@@ -8,11 +8,13 @@ const review: LearnedReview = {
   description: "[a link](https://example.test)", body: "# old <img src=x>", files: { "gone.txt": "was here", "same.txt": "same" },
   pending: { description: "better", body: "new\u200b steps", rationale: "**why**", files: { "same.txt": "same", "new.txt": "added" } },
 };
-const draw = (over: Partial<LearnedReview> = {}) => renderToStaticMarkup(<Proposal review={{ ...review, ...over }} idea="Pip’s idea" busy={false} onDecide={() => {}} />);
+review.origin = "review";
+const draw = (over: Partial<LearnedReview> = {}) => renderToStaticMarkup(<Proposal review={{ ...review, ...over }} hob="Pip" busy={false} onDecide={() => {}} />);
 
 it("keeps a hob's words as plain text, with hidden characters shown", () => {
   const html = draw();
-  expect(html).not.toMatch(/<img|<a |<strong>why/);
+  // The only link is the console's own, to the first change.
+  expect(html).not.toMatch(/<img|<a (?!class="hb-learned-first")|<strong>why/);
   expect(html).toContain("&lt;img src=x&gt;");
   expect(html).toContain("tidy\\u{202e}");
   expect(html).toContain("new\\u{200b} steps");
@@ -22,13 +24,38 @@ it("keeps a hob's words as plain text, with hidden characters shown", () => {
 
 it("shows both versions in full, marking what changes", () => {
   const html = draw();
-  for (const text of [">Now</h3>", ">Pip’s idea</h3>", "was here", "added", "removed by this change", "(new)", "(unchanged)", "**why**"]) expect(html).toContain(text);
+  for (const text of [">Now</h3>", ">The change</h3>", "was here", "added", "removed by this change", "(new)", "(unchanged)", "**why**"]) expect(html).toContain(text);
 });
 
 it("shows one side for a new proposal", () => {
   const html = draw({ pending: undefined, active: false });
   expect(html.match(/<section/g)).toHaveLength(1);
   expect(html).toContain("It is not in use unless you keep it.");
+});
+
+it("names the source in the console's words, and what it does not know", () => {
+  expect(draw({ origin: "job", pending: undefined })).toContain("You saved this from a job.");
+  const unknown = draw({ origin: undefined, pending: undefined });
+  expect(unknown).toContain("Hob doesn’t know where this came from.");
+  expect(draw()).toContain("This changes something already learned.");
+});
+
+it("puts the server's warnings first, and never calls the rest clean", () => {
+  const quiet = draw();
+  expect(quiet).not.toContain("Before you choose");
+  expect(quiet).toContain("<dt>Outside content</dt><dd>Not known</dd>");
+  expect(draw({ outsideContent: true })).toContain("This drew on outside content");
+  expect(draw({ outsideContent: true, warnings: ["Names another host."] })).toContain("Names another host.");
+});
+
+it("says when the current version is not in use", () => {
+  expect(draw({ active: false })).toContain("Current version, not in use");
+});
+
+it("counts changed lines, and survives a file named like a built-in", () => {
+  const body = Array.from({ length: 300 }, (_, i) => `step ${i}`).join("\n");
+  expect(draw({ body, pending: { body: body.replace("step 150", "other") } })).toContain("1 of 300 lines changed");
+  expect(draw({ files: { constructor: "x" }, pending: { body: "b", files: {} } })).toContain("removed by this change");
 });
 
 it("offers neither choice until you have read it", () => {

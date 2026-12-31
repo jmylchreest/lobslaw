@@ -6,6 +6,8 @@ import { jobThreads, type JobThread } from "../hearth/jobThreads";
 import { liveJobsForRoom } from "../hearth/liveJobs";
 import { hearthApi, inQuietHours, type Snapshot } from "../hearth/model";
 import { emptyDraft, type Attempts, type JobDraft } from "../hearth/newJobDraft";
+import { kept, type Kept } from "../lib/kept";
+import { emptyAdd, type AddState } from "../lib/newHob";
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
@@ -22,6 +24,8 @@ const reachesBack = (items: readonly InboxItem[]) =>
   items.length < ACTIVITY_LIMIT || items.some(item => Date.parse(item.created_at ?? "") < Date.now() - TASK_LIFE);
 
 export interface Desk {
+  /** What Add a hob holds for a workshop. */
+  keptAdd: (team: string) => Kept<AddState>;
   state: Snapshot;
   user: string;
   team?: Group;
@@ -99,6 +103,12 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const keptJob = useRef(emptyDraft);
   // Stops a job starting twice if its reply is lost.
   const [jobAttempts] = useState<Attempts>(() => new Map());
+  const [addStores] = useState(() => new Map<string, Kept<AddState>>());
+  const keptAdd = useCallback((team: string) => {
+    const store = addStores.get(team) ?? kept(emptyAdd);
+    addStores.set(team, store);
+    return store;
+  }, [addStores]);
   const newJob = useCallback((job?: Partial<JobDraft>) => setJobDraft(keptJob.current = { ...(keptJob.current.text.trim() ? keptJob.current : emptyDraft), ...job }), []);
 
   function setDebug(value: boolean) {
@@ -251,7 +261,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob,
     debug, setDebug, dock, setDock, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
-    jobDraft, jobAttempts, keepJob: (draft: JobDraft) => { keptJob.current = draft; }, closeJob: () => setJobDraft(undefined),
+    jobDraft, keptAdd, jobAttempts, keepJob: (draft: JobDraft) => { keptJob.current = draft; }, closeJob: () => setJobDraft(undefined),
   };
   return <Context value={desk}>{children}</Context>;
 }

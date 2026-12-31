@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type Bot, type Group } from "../../api";
 import { useFeedback } from "../../components/Motion";
@@ -6,7 +6,8 @@ import { useLoad } from "../../components/ui";
 import { workshopCapacity } from "../../hearth/HobPortrait";
 import { hobStarters } from "../../hearth/hobStarters";
 import { moveFocus } from "../../lib/focus";
-import { addHob, hobId, type NewHob, type Sent } from "../../lib/newHob";
+import type { Kept } from "../../lib/kept";
+import { addHob, hobId, sameHob, type AddState, type HobDraft, type NewHob } from "../../lib/newHob";
 import { toolDisplayName } from "../../toolNames";
 import { Button } from "../../ui/button";
 import { Field } from "../../ui/field";
@@ -15,14 +16,14 @@ import { painting } from "../hob-art/paintings";
 import "./add-hob.css";
 
 type Starter = (typeof hobStarters)[number];
-type Draft = Pick<NewHob, "id" | "display_name" | "description" | "instructions">;
-
 // The painting beside each starter, in their listed order.
 const ART = [3, 0, 2, 4, 1, 7];
 const OWN = "own";
 
-const blank: Draft = { id: "", display_name: "", description: "", instructions: "" };
-const draftOf = (starter?: Starter): Draft => starter
+const without = <T,>(all: Record<string, T>, key: string) => Object.fromEntries(Object.entries(all).filter(([name]) => name !== key));
+
+const blank: HobDraft = { id: "", display_name: "", description: "", instructions: "" };
+const draftOf = (starter?: Starter): HobDraft => starter
   ? { id: hobId(starter.name), display_name: starter.name, description: starter.job, instructions: starter.brief }
   : blank;
 
@@ -34,15 +35,18 @@ function sentence(names: readonly string[]) {
 }
 
 /** A card for each starter and a panel to welcome the chosen one in. */
-export function AddHob({ team, hobs, asked, reload }: {
-  team?: Group; hobs: readonly Bot[]; asked?: string | null; reload: () => Promise<void>;
+export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
+  team?: Group; hobs: readonly Bot[]; asked?: string | null; kept: Kept<AddState>;
+  reload: () => Promise<void>; arrive: (bot: Bot) => void; say: (message: string) => void;
 }) {
-  const [choice, setChoice] = useState<string>(() => hobStarters.find(s => s.name === asked)?.name ?? hobStarters[0].name);
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState("");
-  const [sent, setSent] = useState<Sent & { first?: string }>();
-  const running = useRef(false), live = useRef(true);
+  // An address that names a starter chooses it.
+  useState(() => {
+    const named = hobStarters.find(s => s.name === asked)?.name;
+    if (named) kept.set(state => ({ ...state, choice: named }));
+  });
+  const { choice = hobStarters[0].name, drafts, refusals, sent, sending, arrived } = useSyncExternalStore(kept.subscribe, kept.get, kept.get);
+  const [roleOpen, setRoleOpen] = useState(false);
+  const live = useRef(true);
   const cards = useRef<HTMLDivElement>(null), heading = useRef<HTMLHeadingElement>(null);
   const navigate = useNavigate();
   const notify = useFeedback();
@@ -58,20 +62,23 @@ export function AddHob({ team, hobs, asked, reload }: {
   const taken = sent?.hob.id !== draft.id && hobs.some(bot => bot.id === draft.id);
   const name = draft.display_name.trim() || draft.id;
   const unsure = sent?.state === "unsure" ? sent.hob.display_name : undefined;
+  const busy = !!sending, refusal = refusals[choice];
   const reason = full ? "There is no room until a hob is moved or removed."
     : starter && !tools.data ? tools.error ? "The tools could not be listed, so this one cannot start yet." : "Checking which tools are here."
     : starter && !available.length ? "Connect one of its tools first."
-    : !draft.id ? "Give your hob a name."
+    : !draft.id ? draft.display_name.trim() ? "Give it an ID." : "Give your hob a name."
     : !draft.instructions.trim() ? "Write its instructions."
     : taken ? "Change the name or the ID." : "";
 
-  function change(next: Partial<Draft>) {
-    setDrafts(all => ({ ...all, [choice]: { ...(all[choice] ?? draftOf(starter)), ...next } }));
-    setRefusal("");
+  function change(next: Partial<HobDraft>) {
+    const changed = { ...draft, ...next };
+    // A name with no usable letters leaves the ID to be typed.
+    if (next.display_name?.trim() && !changed.id) setRoleOpen(true);
+    kept.set(state => ({ ...state, arrived: undefined, drafts: { ...state.drafts, [choice]: changed }, refusals: without(state.refusals, choice) }));
   }
   function pick(next: string, event: MouseEvent<HTMLButtonElement>) {
-    setChoice(next);
-    setRefusal("");
+    setRoleOpen(false);
+    kept.set(state => ({ ...state, choice: next }));
     // Stacked under the cards, the panel is out of sight.
     const panel = heading.current?.parentElement, list = cards.current;
     if (panel && list && panel.getBoundingClientRect().top >= list.getBoundingClientRect().bottom) {
@@ -81,35 +88,49 @@ export function AddHob({ team, hobs, asked, reload }: {
   }
 
   async function welcome() {
-    if (running.current || (reason && !unsure)) return;
-    running.current = true;
-    setBusy(true);
-    setRefusal("");
+    if (kept.get().sending || (reason && !unsure)) return;
     const hob: NewHob = {
       group_id: team?.id, id: draft.id.trim(), display_name: draft.display_name.trim() || draft.id.trim(),
       description: draft.description.trim(), instructions: draft.instructions.trim(),
       ...(starter ? { tools: available } : {}),
     };
-    try {
-      const added = await addHob(hob, sent);
-      if (added.kind === "refused") {
-        setSent(undefined);
-        setRefusal(added.message);
-        // A full workshop or a taken ID shows once the hobs are read again.
-        await reload();
-      } else if (added.kind === "lost") {
-        setSent({ ...added.sent, first: added.sent.hob === hob ? starter?.first : sent?.first });
-      } else {
-        setSent(undefined);
-        const first = added.hob === hob ? starter?.first : sent?.first;
-        await reload();
-        notify(`${added.bot.display_name || added.bot.id} created`);
-        if (live.current) navigate(`/bots/${encodeURIComponent(added.bot.id)}`, { state: first ? { firstTask: first } : undefined });
-      }
-    } finally {
-      running.current = false;
-      if (live.current) setBusy(false);
+    const earlier = sent;
+    kept.set(state => ({ ...state, sending: true, arrived: undefined, refusals: without(state.refusals, choice) }));
+    const added = await addHob(hob, earlier);
+    // Told where they are now, if the card or page has gone.
+    const elsewhere = () => !live.current || (kept.get().choice ?? hobStarters[0].name) !== choice;
+    if (added.kind === "refused") {
+      kept.set(state => ({ ...state, sending: false, sent: undefined, refusals: { ...state.refusals, [choice]: added.message } }));
+      if (elsewhere()) say(`${hob.display_name} was not added. ${added.message}`);
+      // Reading the hobs again shows a full workshop or taken ID.
+      await reload();
+      return;
     }
+    const first = added.kind === "made" && added.hob === hob;
+    if (added.kind === "lost") {
+      const mine = added.sent.hob === hob;
+      kept.set(state => ({ ...state, sending: false, sent: { ...added.sent, choice: mine ? choice : earlier!.choice, first: mine ? starter?.first : earlier!.first } }));
+      if (!live.current) say(added.sent.state === "unsure"
+        ? `The reply was lost, so we cannot tell whether ${added.sent.hob.display_name} was added. Open Add a hob to check.`
+        : `${added.sent.hob.display_name} was not found after the reply was lost. Open Add a hob to send it again.`);
+      return;
+    }
+    arrive(added.bot);
+    void reload();
+    const made = first ? choice : earlier!.choice;
+    kept.set(state => ({ ...state, sending: false, sent: undefined, drafts: without(state.drafts, made) }));
+    const who = added.bot.display_name || added.bot.id;
+    // An older send landed, not the one just asked for.
+    if (!first && !unsure && !sameHob(added.bot, hob)) {
+      const message = `${who} arrived after all. ${hob.display_name} has not been added.`;
+      kept.set(state => ({ ...state, arrived: message }));
+      if (!live.current) say(message);
+      return;
+    }
+    kept.set(state => ({ ...state, choice: undefined }));
+    notify(`${who} created`);
+    const task = first ? starter?.first : earlier?.first;
+    if (live.current) navigate(`/bots/${encodeURIComponent(added.bot.id)}`, { state: task ? { firstTask: task } : undefined });
   }
 
   const label = unsure ? `Check for ${unsure}`
@@ -159,7 +180,8 @@ export function AddHob({ team, hobs, asked, reload }: {
         <h3>Will be able to</h3>
         {!starter ? <p>The usual tools. Change one on its page and tools added later start off.</p>
           : tools.loading && !tools.data ? <p role="status">Checking this node’s tools…</p>
-          : !tools.data ? <><p role="alert">Tools could not be listed. {tools.error?.message}</p><Button onClick={() => void tools.reload()}>Try again</Button></>
+          : !tools.data ? <><p role="alert">Tools could not be listed. {tools.error?.message}</p>
+            <Button onClick={() => { moveFocus(document.activeElement, heading.current); void tools.reload(); }}>Try again</Button></>
           : !available.length ? <p>Nothing yet. It needs one of these connected first: {missing.map(toolDisplayName).join(", ")}.</p>
           : <>
             {available.length > 4
@@ -175,15 +197,16 @@ export function AddHob({ team, hobs, asked, reload }: {
           <p>“{starter.first}”</p>
           <p className="hb-add-hob-note">Nothing is sent until you send it.</p>
         </div>
-        <details>
+        <details open={roleOpen} onToggle={event => setRoleOpen(event.currentTarget.open)}>
           <summary>Role and instructions</summary>
           <div className="hb-add-hob-role">{roleFields}</div>
         </details>
       </>}
       {refusal && <Notice>{refusal}</Notice>}
+      {arrived && <Notice>{arrived}</Notice>}
       {sent && <Notice>{sent.state === "unsure"
         ? `The reply was lost, and we cannot tell whether ${sent.hob.display_name} was added. Nothing more is sent until we can look.`
-        : `The reply was lost. We looked, and ${sent.hob.display_name} is not there. Sending it again will not add it twice.`}</Notice>}
+        : `The reply was lost. We looked, and did not find ${sent.hob.display_name} among your hobs. Sending it again will not add it twice.`}</Notice>}
       {reason && <p className="hb-add-hob-note" id={reasonId}>{reason}</p>}
       <Button tone="primary" busy={busy} disabled={!!reason && !unsure} describedBy={reason ? reasonId : undefined} onClick={() => void welcome()}>
         {busy ? "Welcoming…" : label}

@@ -20,9 +20,9 @@ import { ButtonLink } from "../../ui/button-link";
 import { Card } from "../../ui/card";
 import { KeepFocus } from "../../ui/keep-focus";
 import { LinkList } from "../../ui/link-list";
+import { numberWord } from "../../lib/words";
 import { useChecked, useToday } from "./useToday";
 
-const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 /** Requests in the row, beside Running and the day. */
 const ROW = 2;
 const firstStarters = ["Daily Brief", "Researcher", "Report Writer"].map(name => hobStarters.find(starter => starter.name === name)!);
@@ -31,7 +31,7 @@ export function Home() {
   const { user, team, bots } = useDesk();
   // Until the session answers, an empty roster means nothing.
   if (user && !bots.length) return <ScenePage title="The house is ready." intro="Move your first hob in. You can add more whenever you like."
-    actions={<ButtonLink to="/bots/new">See all {COUNTS[hobStarters.length] ?? String(hobStarters.length)}</ButtonLink>}>
+    actions={<ButtonLink to="/bots/new">See all {numberWord(hobStarters.length)}</ButtonLink>}>
     {firstStarters.map((starter, index) => <StarterCard key={starter.name} name={starter.name} description={starter.description} slot={index} primary={!index} />)}
   </ScenePage>;
   // Another reader or workshop starts again.

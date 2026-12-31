@@ -212,3 +212,16 @@ export async function fillBoard({ post, snapshot }) {
   await expect.poll(states, { timeout: 30_000 }).toEqual(jobs.map(() => "waiting"));
   for (const { id } of jobs.slice(3)) await post(`/v1/hearth/jobs/${id}`, { action: "deny" });
 }
+
+/** Runs every step, so one failure does not hide the rest. */
+export function steps(browser) {
+  const failed = [];
+  return {
+    async step(name, run) {
+      try { await run(); console.log(`ok ${name}`); }
+      catch (error) { failed.push(name); console.log(`Error in ${name}: ${String(error.message).split("\n")[0]}`); }
+      for (const context of browser.contexts()) await context.close();
+    },
+    done() { if (failed.length) throw new Error(`${failed.length} steps failed: ${failed.join("; ")}`); },
+  };
+}

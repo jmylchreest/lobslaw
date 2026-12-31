@@ -31,7 +31,7 @@ export function NewBot({ group, onCreated }: { group?: Group; onCreated: () => v
       });
       await onCreated();
       notify(`${bot.display_name || bot.id} created`);
-      nav(`/bots/${encodeURIComponent(bot.id)}`, { state: undefined });
+      nav(`/bots/${encodeURIComponent(bot.id)}`);
     } catch (e) {
       setError(e as Error);
     }
