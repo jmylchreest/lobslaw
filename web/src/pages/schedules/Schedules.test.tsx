@@ -115,6 +115,21 @@ it("gives every time in the workspace zone, and names it when the browser's diff
   expect(html).toMatch(/Next run [^<]*(22:00|10:00)/);
 });
 
+it("calls the next seven days empty only once everything has been read", () => {
+  const later = { schedules: [{ ...schedule, cadence: "once", date: "2027-01-09", next: "2027-01-09T09:00:00Z" }] };
+  for (const phone of [false, true]) {
+    fixture.phone = phone;
+    for (const history of ["loading", "failed"]) {
+      fixture.history = history;
+      const html = render(later);
+      expect(html).not.toMatch(/Nothing in the next seven days|[^n] run · /);
+      expect(html).toContain("Next known run · ");
+    }
+    fixture.history = "read";
+    expect(render(later)).toContain("Nothing in the next seven days. Next run · ");
+  }
+});
+
 it("says a run past its time is due", () => {
   const html = render({ schedules: [{ ...schedule, cadence: "once", date: "2026-12-26", next: "2026-12-26T09:00:00Z" }] });
   expect(html).toContain("A run is due now.");

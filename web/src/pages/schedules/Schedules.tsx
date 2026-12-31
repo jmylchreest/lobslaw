@@ -25,6 +25,7 @@ const routineHistoryPollMs = 30_000;
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
 const nothingDue = { read: "No upcoming runs", loading: "Checking for upcoming runs…", failed: "No upcoming runs could be read" };
+const dueLater = { read: "Nothing in the next seven days. Next run", loading: "Checking for upcoming runs… Next known run", failed: "Next known run" };
 
 export function Schedules() {
   const { state, team, bots, mutate, setMessage } = useDesk();
@@ -135,7 +136,7 @@ export function Schedules() {
     </KeepFocus>}
     note="Pausing a schedule stops future runs. A job already running keeps going until you stop it. Jobs and watches carry on through quiet hours.">
     {!!entries.size && (phone ? <WeekList days={days} partial={!!nextOnly || history !== "read"} /> : <WeekColumns days={days} />)}
-    {days.every(day => !day.entries.length) && <p>{!nextRun ? nothingDue[history] : due(nextRun) ? "A run is due now." : `Nothing in the next seven days. Next run · ${date(nextRun, zone)}`}</p>}
+    {days.every(day => !day.entries.length) && <p>{!nextRun ? nothingDue[history] : due(nextRun) ? "A run is due now." : `${dueLater[history]} · ${date(nextRun, zone)}`}</p>}
     {weekNote && <p>{weekNote}</p>}
     <Columns>
       <Section title={schedules.length ? "On repeat" : "Start with an example"}>
