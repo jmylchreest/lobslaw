@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type Bot } from "../api";
-import { changeHob, impactText, keepNote, keptNote, latestOnly, noteView, readHob, removeHob, saveNote, stillHere } from "./hobChanges";
+import { changeHob, impactText, keepNote, keptNote, latestOnly, noteLanded, noteView, readHob, removeHob, saveNote, stillHere } from "./hobChanges";
 
 const fern = { id: "fern", display_name: "Fern", enabled: true, revision: 3, created_at: "one" } as Bot;
 const roster = () => {
@@ -153,8 +153,8 @@ describe("notes", () => {
       if (at.note !== from && at.note !== text) throw new ApiError(409, "the saved note changed elsewhere");
       at.note = text;
     });
-    const read = vi.fn(async () => ({ note: at.note, checksNotes })), show = vi.fn((note: string) => { page.note = note; });
-    return { at, setMessage, reload, post, read, save: () => saveNote(key, "Fern", page.note, { read, post, show, reload, setMessage }),
+    const read = vi.fn(async () => ({ note: at.note, checksNotes })), show = vi.fn((change: (shown: string) => string) => { page.note = change(page.note); });
+    return { at, page, setMessage, reload, post, read, save: () => saveNote(key, "Fern", page.note, { read, post, show, reload, setMessage }),
       type: (text: string) => { const { from } = noteView(kept(key), page.note); keepNote(key, { ...kept(key), from, text }); },
       view: () => noteView(kept(key), page.note) };
   };
@@ -200,6 +200,57 @@ describe("notes", () => {
     expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern saved");
     await run.save();
     expect(run.at.note).toBe("second");
+  });
+
+  it.each([["reply", undefined], ["read after a lost reply", lost]])("keeps a newer note the page has read when a slow %s settles an older one", async (_, failure) => {
+    const key = `late ${!!failure}`, run = saving(key, "original");
+    run.reload.mockImplementation(async () => {});
+    // Saved elsewhere straight after, and read by the page, before this is answered.
+    const overtaken = () => { run.type("second"); run.at.note = run.page.note = "theirs"; };
+    run.post.mockImplementationOnce(async text => { run.at.note = text; if (failure) throw failure; overtaken(); });
+    run.read.mockImplementationOnce(async () => { overtaken(); return { note: "first", checksNotes: true }; });
+    run.type("first");
+    await run.save();
+    expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern saved");
+    expect(run.view()).toEqual({ text: "second", from: "first", newer: "theirs" });
+  });
+
+  it("knows its own text when the page reads it before the reply", async () => {
+    const run = saving("ten", "original");
+    run.type("first");
+    let reply = () => {};
+    run.post.mockImplementationOnce(text => { run.at.note = text; return new Promise<void>(resolve => { reply = resolve; }); });
+    const saved = run.save();
+    run.type("second");
+    await run.reload();
+    expect(run.view()).toEqual({ text: "second", from: "first" });
+    reply();
+    await saved;
+    expect(run.view()).toEqual({ text: "second", from: "first" });
+  });
+
+  it("knows its own text when a lost save turns up later", async () => {
+    const run = saving("eleven", "original");
+    run.type("first");
+    run.post.mockImplementationOnce(async () => { throw lost; });
+    await run.save();
+    run.type("second");
+    run.at.note = "first";
+    await run.reload();
+    expect(run.view()).toEqual({ text: "second", from: "first" });
+  });
+
+  it("keeps the first text typed back in while another is on its way", async () => {
+    const run = saving("twelve", "original");
+    run.type("first");
+    let reply = () => {};
+    run.post.mockImplementationOnce(text => { run.at.note = text; return new Promise<void>(resolve => { reply = resolve; }); });
+    const saved = run.save();
+    run.type("original");
+    expect(noteLanded(kept("twelve"), run.page.note)).toBe(false);
+    reply();
+    await saved;
+    expect(run.view()).toEqual({ text: "original", from: "first" });
   });
 
   it("shows a note put back elsewhere after its own save", async () => {

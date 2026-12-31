@@ -234,6 +234,53 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     assert.equal(await page.evaluate(() => window.clashes), 0);
     await page.close();
   });
+  await step("E5 a slow reply to a save never hides a newer note already shown", async () => {
+    await note("original");
+    const { page } = await open({});
+    await expect(notes(page)).toHaveValue("original");
+    let land;
+    const held = new Promise(resolve => { land = resolve; });
+    await page.route("**/v1/hearth/notes", async route => {
+      const response = await route.fetch();
+      await note("theirs");
+      await held;
+      await page.route(url => url.pathname === "/v1/hearth", other => other.abort());
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await notes(page).fill("first");
+    await page.getByRole("button", { name: "Save notes" }).click();
+    await notes(page).fill("second");
+    await expect.poll(saved).toBe("theirs");
+    await comeBack(page);
+    const newer = page.getByRole("group", { name: "The saved note changed" });
+    await expect(newer).toContainText("theirs");
+    land();
+    await see(page, "Notes for Fern saved");
+    await expect(newer).toContainText("theirs");
+    await expect(notes(page)).toHaveValue("second");
+    await page.close();
+  });
+  await step("E6 its own save, read before the reply, is not a clash, and later typing stays", async () => {
+    await note("original");
+    const { page } = await open({});
+    await expect(notes(page)).toHaveValue("original");
+    let land;
+    const held = new Promise(resolve => { land = resolve; });
+    await page.route("**/v1/hearth/notes", async route => { const response = await route.fetch(); await held; await route.fulfill({ response }); }, { times: 1 });
+    await notes(page).fill("first");
+    await page.getByRole("button", { name: "Save notes" }).click();
+    await expect.poll(saved).toBe("first");
+    await notes(page).fill("original");
+    const read = page.waitForResponse(response => new URL(response.url()).pathname === "/v1/hearth");
+    await comeBack(page);
+    await read;
+    await see(page, "Not saved yet.");
+    await expect(page.getByRole("group", { name: "The saved note changed" })).toHaveCount(0);
+    land();
+    await see(page, "Notes for Fern saved");
+    await expect(notes(page)).toHaveValue("original");
+    await page.close();
+  });
   await step("E2 the newer note can be taken instead", async () => {
     await note("first");
     const { page } = await open({});
