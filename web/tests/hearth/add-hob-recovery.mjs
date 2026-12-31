@@ -199,6 +199,30 @@ await workshop(async ({ browser, origin }) => {
     await expect(told).toBeVisible();
   });
 
+  await step("a hob that lands with other tools than its card lists says so", async () => {
+    const { page, world } = await at();
+    world.reply = "timeout";
+    await welcome(page).click();
+    await panel(page).getByRole("button", { name: "Send Researcher again" }).waitFor();
+    // The node loses a tool while they are away.
+    world.tools = EVERY.filter(name => name !== "web_search");
+    await toHobs(page);
+    await page.goBack();
+    await panel(page).getByText("Not available here, so it starts without: Search the web.").waitFor();
+    // The first send lands just after the look, so the second is refused.
+    const release = held(world);
+    await panel(page).getByRole("button", { name: "Send Researcher again" }).click();
+    await expect.poll(() => world.sent.length).toBe(2);
+    world.made.push({ ...world.sent[0], enabled: true, revision: "1", may_message: [] });
+    release();
+    const told = panel(page).getByRole("alert").filter({ hasText: "Researcher was added as you sent it earlier." });
+    await expect(told).toContainText("not the ones its card lists now: Search the web, Read a web page, Check the time.");
+    assert.equal(page.url(), origin + "/bots/new");
+    await assertHobAccessibility(page);
+    await told.getByRole("link", { name: "Open Researcher" }).click();
+    await page.waitForURL(origin + "/bots/researcher");
+  });
+
   await step("a hob being sent cannot be edited, and another card can", async () => {
     const { page, world } = await at();
     const release = held(world);

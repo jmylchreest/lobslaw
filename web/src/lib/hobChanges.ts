@@ -204,11 +204,16 @@ export const noteLanded = (draft: NoteDraft | undefined, saved: string) => draft
 
 export const noteKey = (user: string, bot: string) => `note:${user}/${bot}`;
 
+// What each save replaces, until the page reads any other note.
+const replacing = new Map<string, string>();
+
 /** Reading our own text on the page is as good as an answer. */
 export function notesRead(user: string, notes: Record<string, string>) {
+  const start = noteKey(user, ""), read = (key: string) => notes[key.slice(start.length)] || "";
+  for (const [key, over] of replacing) if (key.startsWith(start) && read(key) !== over) replacing.delete(key);
   for (const [key, draft] of drafts) {
-    if (!key.startsWith(noteKey(user, ""))) continue;
-    const note = notes[key.slice(noteKey(user, "").length)] || "", at = draft.sent?.lastIndexOf(note) ?? -1;
+    if (!key.startsWith(start)) continue;
+    const note = read(key), at = draft.sent?.lastIndexOf(note) ?? -1;
     // The note it began from may only be an old read.
     if (at < 0 || note === draft.from) continue;
     const since = draft.sent!.slice(at + 1);
@@ -220,8 +225,8 @@ export function notesRead(user: string, notes: Record<string, string>) {
 export interface ReadNote { note: string; revision?: string }
 
 /** The later of the page's note and one just saved over another. */
-export function laterNote(page: ReadNote, saved: ReadNote, over: string): string {
-  // Without both revisions, only the note saved over is surely old.
+export function laterNote(page: ReadNote, saved: ReadNote, over: string | undefined): string {
+  // Unnumbered, the page's is old only if still the one replaced.
   const old = page.revision && saved.revision ? BigInt(page.revision) < BigInt(saved.revision) : page.note === over;
   return old ? saved.note : page.note;
 }
@@ -229,7 +234,7 @@ export function laterNote(page: ReadNote, saved: ReadNote, over: string): string
 /** Saves a note over the one it was written from, never over a newer one. */
 export async function saveNote(key: string, name: string, saved: string, deps: {
   read: () => Promise<ReadNote & { checksNotes?: boolean }>; post: (text: string, from: string) => Promise<{ revision?: string }>;
-  show: (saved: ReadNote, over: string) => void; reload: () => Promise<void>; setMessage: (message: string) => void;
+  show: (saved: ReadNote, over: string | undefined) => void; reload: () => Promise<void>; setMessage: (message: string) => void;
 }): Promise<void> {
   if (writing.has(key)) return;
   const draft = drafts.get(key), { text, from, newer } = noteView(draft, saved);
@@ -237,7 +242,7 @@ export async function saveNote(key: string, name: string, saved: string, deps: {
   if (newer !== undefined) return deps.setMessage("Choose which note to keep first.");
   // The page's note and the draft's move together, or one looks newer.
   const settle = (now: ReadNote | undefined, next: (draft: NoteDraft) => NoteDraft) => flushSync(() => {
-    if (now) deps.show(now, from);
+    if (now) deps.show(now, replacing.get(key));
     const latest = drafts.get(key);
     if (latest) keepNote(key, next(latest));
   });
@@ -249,6 +254,7 @@ export async function saveNote(key: string, name: string, saved: string, deps: {
     return { ...latest, sent: sent?.length ? sent : undefined };
   };
   if (draft) keepNote(key, { text, from, sent: [...earlier ?? [], text] });
+  replacing.set(key, from);
   mark(key, true);
   deps.setMessage("");
   try {
@@ -272,6 +278,7 @@ export async function saveNote(key: string, name: string, saved: string, deps: {
     await deps.reload();
     deps.setMessage(done);
   } finally {
+    replacing.delete(key);
     mark(key, false);
   }
 }
