@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -255,6 +256,84 @@ func TestFollowUpIsKnownAfterAnOlderNodeSavesIt(t *testing.T) {
 		if code, got := postHearth(t, s, "artifacts/report", `{`+body+`,"request":"request-1"}`); code != http.StatusOK || startedJob(t, got).ID != first.ID {
 			t.Fatalf("repeat = %d: %s, want the first job", code, got)
 		}
+	}
+}
+
+func TestFollowUpIsNotRepeatedAfterAnOlderNodePrunesIt(t *testing.T) {
+	s, err := Open(t.TempDir(), Options{Sample: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addReport(t, s)
+	body := `{` + handoffBody + `,"request":"request-1"}`
+	_, got := postHearth(t, s, "artifacts/report", body)
+	first := startedJob(t, got)
+	change := func(fn func(*workspace)) {
+		t.Helper()
+		if err := s.edit(testOwner, func(w *workspace) error { fn(w); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Older nodes write no receipt when they prune a follow-up.
+	change(func(w *workspace) { delete(w.Jobs, first.ID) })
+	if code, got := postHearth(t, s, "artifacts/report", body); code != http.StatusConflict || !strings.Contains(got, first.ID) {
+		t.Fatalf("repeat after pruning = %d: %s, want a conflict naming its job", code, got)
+	}
+	now := time.Now().UTC()
+	change(func(w *workspace) { tidyReceipts(w, now) })
+	if receipt := s.state[testOwner].JobReceipts["request-1"]; receipt.JobID != first.ID || !receipt.Expires.Equal(now.Add(jobReceiptTTL)) {
+		t.Fatalf("receipt = %+v, want 30 days from when its job was missed", receipt)
+	}
+	change(func(w *workspace) { tidyReceipts(w, now.Add(jobReceiptTTL)) })
+	if n := len(s.state[testOwner].JobReceipts); n != 0 {
+		t.Fatalf("%d receipts outlived their 30 days", n)
+	}
+}
+
+func TestFollowUpWaitsForRoomToRememberIt(t *testing.T) {
+	s, err := Open(t.TempDir(), Options{Sample: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addReport(t, s)
+	fill := func(expires time.Time) {
+		t.Helper()
+		if err := s.edit(testOwner, func(w *workspace) error {
+			for i := range jobReceiptLimit {
+				keepReceipt(w, &Job{ID: newID(), Request: fmt.Sprint("old-", i)}, expires)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body, jobs := `{`+handoffBody+`,"request":"request-1"}`, len(s.state[testOwner].Jobs)
+	fill(time.Now().Add(time.Hour))
+	if code, got := postHearth(t, s, "artifacts/report", body); code == http.StatusOK || len(s.state[testOwner].Jobs) != jobs {
+		t.Fatalf("follow-up with no room = %d: %s", code, got)
+	}
+	fill(time.Now().Add(-time.Hour))
+	_, got := postHearth(t, s, "artifacts/report", body)
+	startedJob(t, got)
+}
+
+func TestPruningAFollowUpNeedsNoSecondReceipt(t *testing.T) {
+	w, now := newWorkspace(), time.Now()
+	for i := range jobLimit {
+		id := fmt.Sprint("job-", i)
+		w.Jobs[id] = &Job{ID: id, State: "working"}
+	}
+	done := w.Jobs["job-0"]
+	done.State, done.Request, done.Origin = "delivered", "request-1", "handoff:report"
+	keepReceipt(w, done, whileKept)
+	for i := range jobReceiptLimit - 1 {
+		keepReceipt(w, &Job{ID: newID(), Request: fmt.Sprint("old-", i)}, now.Add(jobReceiptTTL))
+	}
+	if err := pruneJobs(w, now); err != nil {
+		t.Fatal(err)
+	}
+	if receipt := w.JobReceipts["request-1"]; w.Jobs["job-0"] != nil || !receipt.Expires.Equal(now.Add(jobReceiptTTL)) || len(w.JobReceipts) != jobReceiptLimit {
+		t.Fatalf("receipt = %+v of %d, want its own one dated 30 days on", receipt, len(w.JobReceipts))
 	}
 }
 
