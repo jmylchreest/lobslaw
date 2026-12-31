@@ -12,7 +12,7 @@ const card = (tools: string[], extra: { error?: string; unread?: boolean } = {})
 it("lists what the hob may use, with no switches, and links to the editor", () => {
   const html = card([]);
   expect(html).not.toContain('role="switch"');
-  expect(html).toContain("except GitHub writes, which must be named, and tools kept for the lead.");
+  expect(html).toContain("except its own GitHub write tools, and tools kept for the lead.");
   expect(html.indexOf("Search the web")).toBeLessThan(html.indexOf("Does a"));
   expect(html).toContain("Show all 13 tools");
   expect(html).toMatch(/aria-label="Change what Fern may do"[^>]*href="\/bots\/fern\?settings"/);

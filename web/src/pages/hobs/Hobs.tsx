@@ -5,6 +5,7 @@ import { useDesk } from "../../frame/DeskProvider";
 import { teamActivity, teamSummary } from "../../hearth/presentation";
 import { usePhoneLayout } from "../../hearth/WorkspaceHeader";
 import { byStatus, hobNow, hobsTitle } from "../../lib/hobNow";
+import { useKeepingUp } from "../../lib/keepingUp";
 import { known, notes } from "../../lib/standing";
 import { ScenePage } from "../../templates/scene-page";
 import { ButtonLink } from "../../ui/button-link";
@@ -13,6 +14,7 @@ export function Hobs() {
   const desk = useDesk();
   const { bots, state, user, work, inbox, read } = desk;
   const sure = known(read);
+  useKeepingUp(() => void desk.reloadTeam());
   const { sessions } = useChatSessions();
   const phone = usePhoneLayout();
   const people = bots.map(bot => hobNow(bot, desk, sessions)).sort(byStatus);

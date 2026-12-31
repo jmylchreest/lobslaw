@@ -28,6 +28,7 @@ export function HobNotes({ name, draftKey, saved, onSave }: { name: string; draf
       </div>}
       <Field label="Standing notes">{props => <textarea {...props} ref={box} rows={4} maxLength={4000} value={text}
         onChange={e => keepNote(draftKey, { from: saved, ...draft, text: e.target.value })} />}</Field>
+      {draft && draft.text !== saved && <p className="hb-hob-notes-unsaved">Not saved yet.</p>}
     </Card>
   </div>;
 }

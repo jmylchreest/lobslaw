@@ -129,7 +129,7 @@ await workshop(async ({ browser, origin }) => {
   {
     const { page, fake } = await open({}, "/hobs/fern");
     const may = page.getByRole("region", { name: "What Fern may do" });
-    await expect(may).toContainText("Every tool this node has, except GitHub writes");
+    await expect(may).toContainText("Every tool this node has, except its own GitHub write tools");
     await expect(may.getByRole("listitem").first()).toContainText("Search the web");
     await expect(may.getByRole("switch")).toHaveCount(0);
     await expect(may).not.toContainText("Merge a pull request");

@@ -13,6 +13,7 @@ import { hobRole } from "../../hearth/presentation";
 import { usePhoneLayout } from "../../hearth/WorkspaceHeader";
 import { changeHob, noteKey, removeHob, saveNote, useFreshHob, useWriting } from "../../lib/hobChanges";
 import { hobNow } from "../../lib/hobNow";
+import { useKeepingUp } from "../../lib/keepingUp";
 import { notes } from "../../lib/standing";
 import { ScenePage } from "../../templates/scene-page";
 import { ButtonLink } from "../../ui/button-link";
@@ -29,6 +30,7 @@ export function Hob() {
   const busy = useWriting(botId);
   const bot = bots.find(b => b.id === botId);
   const hob = useFreshHob(bot, { getBot: api.getBot, setRoster, lost: () => void reloadTeam(), back: () => void tools.reload() });
+  useKeepingUp(() => { void reloadTeam(); void tools.reload(); });
   const allHobs = <ButtonLink to="/hobs" icon="back">All hobs</ButtonLink>;
 
   if (!bot) return <ScenePage title={user ? "No hob here" : "Hobs"} intro={user ? "They may have been deleted, or live in another workshop." : "Looking for them…"} actions={allHobs}>{null}</ScenePage>;
@@ -48,7 +50,7 @@ export function Hob() {
       about={<AboutHob now={now} busy={busy} talk={phone} onGive={() => newJob({ bot: bot.id })}
         onRest={rest} />}
       tools={<HobTools key={bot.id} bot={hob.fresh ? bot : undefined} name={name} catalogue={tools.data ?? undefined} error={hob.error ?? tools.error?.message}
-        onRetry={() => { hob.retry(); void tools.reload(); }} change={state.demo ? undefined : `/bots/${encodeURIComponent(bot.id)}?settings`} />}>
+        onRetry={() => { hob.retry(); void tools.reload(); }} sample={state.demo && !!tools.error} change={state.demo ? undefined : `/bots/${encodeURIComponent(bot.id)}?settings`} />}>
       <HobNotes name={name} draftKey={key} saved={saved} onSave={save} />
       <WorkHistory jobs={(state.jobs || []).filter(job => job.bot === bot.id)} />
       <DeleteHob name={name} leads={team?.coordinator_bot_id === bot.id ? team.name : undefined} loadImpact={() => api.botDeleteImpact(bot.id)}

@@ -40,6 +40,9 @@ const gone = new Set<string>();
 const identity = (bot: Bot) => `${bot.id} ${bot.created_at ?? ""}`;
 export const stillHere = (bot: Bot) => !gone.has(identity(bot));
 
+/** A list read must not undo a change still being sent. */
+export const keepChanging = (read: Bot[], roster: Bot[]) => read.map(bot => writing.has(bot.id) ? roster.find(other => other.id === bot.id) ?? bot : bot);
+
 /** Puts the server's copy in the roster, only if it differs. */
 function adopt(setRoster: Roster, roster: Bot | undefined, fresh: Bot) {
   if (roster && JSON.stringify(roster) !== JSON.stringify(fresh)) setRoster(bots => bots.map(other => other.id === fresh.id ? fresh : other));
@@ -98,22 +101,24 @@ export async function changeHob(bot: Bot, enabled: boolean, deps: {
   if (writing.has(bot.id)) return;
   mark(bot.id, true);
   const show = (change: (now: Bot) => Bot) => deps.setRoster(bots => bots.map(other => other.id === bot.id ? change(other) : other));
-  deps.setMessage("");
+  // Once deleted, only the delete has anything left to say.
+  const say = (message: string) => { if (stillHere(bot)) deps.setMessage(message); };
+  say("");
   show(now => ({ ...now, enabled }));
   try {
     const saved = await deps.updateBot(bot.id, { revision: bot.revision, enabled });
     show(now => ({ ...now, ...saved }));
-    deps.setMessage(words.done);
+    say(words.done);
   } catch (error) {
     try {
       const now = await deps.getBot(bot.id);
       show(() => now);
-      deps.setMessage(now.enabled === enabled ? words.done
+      say(now.enabled === enabled ? words.done
         : `${words.refused} ${status(error) === 409 ? "They had changed meanwhile, so try again." : why(error)}`);
     } catch (unread) {
       // Take back only our own change, never over anything newer.
       show(now => now.revision === bot.revision ? { ...now, enabled: bot.enabled } : now);
-      deps.setMessage(unfindable(unread) ? `${nameOf(bot)} could not be found. They may have been deleted.`
+      say(unfindable(unread) ? `${nameOf(bot)} could not be found. They may have been deleted.`
         : refused(error) ? `${words.refused} ${said(error)}`
         : `Could not tell whether the change to ${nameOf(bot)} was saved.`);
       void deps.reload();
@@ -126,7 +131,7 @@ export async function changeHob(bot: Bot, enabled: boolean, deps: {
 /** The hob leaves at once; only the list says whether it stayed. */
 export async function removeHob(bot: Bot, deps: {
   deleteBot: (id: string) => Promise<unknown>; listBots: () => Promise<Bot[]>;
-  setRoster: Roster; reload: () => Promise<void>; leave: () => void; setMessage: (message: string) => void;
+  setRoster: Roster; reload: () => Promise<void>; leave: () => void; setMessage: (message: string) => void; wait?: () => Promise<void>;
 }): Promise<void> {
   const name = nameOf(bot);
   const without = (bots: Bot[]) => bots.filter(other => other.id !== bot.id);
@@ -135,21 +140,36 @@ export async function removeHob(bot: Bot, deps: {
   gone.add(identity(bot));
   deps.leave();
   deps.setRoster(without);
+  const look = async () => { try { return await deps.listBots(); } catch { return undefined; } };
+  const restore = (now: Bot) => { gone.delete(identity(bot)); back(now); };
+  const unknown = `Could not tell whether ${name} was deleted.`;
   try {
     await deps.deleteBot(bot.id);
     deps.setMessage(`${name} deleted`);
   } catch (error) {
-    let list: Bot[] | undefined;
-    try { list = await deps.listBots(); } catch { /* Said below. */ }
-    const now = list?.find(other => other.id === bot.id);
+    let list = await look();
+    let now = list?.find(other => other.id === bot.id);
     if (list && !now) {
       deps.setMessage(unfindable(error) ? `${name} had already been deleted.`
         : status(error) ? `${name} deleted, but some of their work may not be cancelled. ${said(error)}`
         : `${name} deleted`);
+    } else if (refused(error)) {
+      restore(now ?? bot);
+      deps.setMessage(now || !unfindable(error) ? `${name} was not deleted. ${why(error)}` : unknown);
     } else {
-      gone.delete(identity(bot));
-      back(now ?? bot);
-      deps.setMessage(now || (refused(error) && !unfindable(error)) ? `${name} was not deleted. ${why(error)}` : `Could not tell whether ${name} was deleted.`);
+      // The delete may still be running, so look once more.
+      restore(now ?? bot);
+      deps.setMessage(`Could not tell yet whether ${name} was deleted. Looking again…`);
+      await (deps.wait ?? (() => new Promise<void>(done => setTimeout(done, 5000))))();
+      // Pressed again meanwhile, so that one reports.
+      if (!stillHere(bot)) return;
+      list = await look();
+      now = list?.find(other => other.id === bot.id);
+      if (list && !now) {
+        gone.add(identity(bot));
+        deps.setRoster(without);
+        deps.setMessage(`${name} deleted`);
+      } else deps.setMessage(now ? `${name} was not deleted. ${why(error)}` : unknown);
     }
   }
   await deps.reload();

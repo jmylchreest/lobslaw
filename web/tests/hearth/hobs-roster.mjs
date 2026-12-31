@@ -15,12 +15,13 @@ export const tools = [{ name: "web_search", description: "Find and compare sourc
 const FOREIGN = "that bot is not owned by this account";
 
 export async function fakeRoster(page, { bots = hobs(3), groups = [{ id: "hollow", name: "Hollow Lane workshop", is_default: true }], demo = false } = {}) {
-  const fake = { bots, writes: [], reads: 0, refuse: "", lost: false, unread: false, partial: false, hold: undefined, impact: { queued_jobs: 2, schedules: 1, held_jobs: 1 } };
+  const fake = { bots, writes: [], reads: 0, refuse: "", lost: false, gateway: "", unread: false, partial: false, hold: undefined, impact: { queued_jobs: 2, schedules: 1, held_jobs: 1 } };
   const json = (route, body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
   await page.route(url => url.pathname === "/v1/hearth", async route => {
     if (route.request().method() !== "GET") return route.fallback();
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), demo } }).catch(() => {});
+    // The page may close while this is in flight.
+    await response.json().then(now => route.fulfill({ response, json: { ...now, demo } })).catch(() => {});
   });
   await page.route("**/v1/groups", route => json(route, { groups: groups.map(g => ({ ...g, revision: 1, bots: fake.bots.filter(b => b.group_id === g.id).length, coordinator_bot_id: fake.bots.find(b => b.group_id === g.id && b.is_coordinator)?.id })) }));
   await page.route("**/v1/tools", route => json(route, { tools }));
@@ -44,6 +45,11 @@ export async function fakeRoster(page, { bots = hobs(3), groups = [{ id: "hollow
     if (method === "DELETE") {
       const led = groups.find(g => g.id === hobNow.group_id && hobNow.is_coordinator);
       if (led) return json(route, { error: `revision conflict: "${id}" still leads the team "${led.name}"; give that team another coordinator or delete the team first` }, 409);
+      // A proxy gives up while the server is still deleting, or never did.
+      if (fake.gateway) {
+        if (fake.gateway === "late") setTimeout(() => { fake.bots = fake.bots.filter(b => b.id !== id); }, 1500);
+        return json(route, { error: "gateway timeout" }, 504);
+      }
       fake.bots = fake.bots.filter(b => b.id !== id);
       if (fake.partial) return json(route, { error: `bot "${id}" is deleted but its work was not fully cancelled: cancel schedules: timeout` }, 400);
       return fake.lost ? route.abort() : route.fulfill({ status: 204 });

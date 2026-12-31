@@ -9,7 +9,7 @@ import { emptyDraft, type Attempts, type JobDraft } from "../hearth/newJobDraft"
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
-import { stillHere } from "../lib/hobChanges";
+import { keepChanging, stillHere } from "../lib/hobChanges";
 import { approvalReader } from "../lib/approvalReader";
 import { inTime } from "../lib/inTime";
 import type { Reads } from "../lib/standing";
@@ -117,6 +117,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       const data = await hearthApi.get<Snapshot>("", inTime());
       if (turn < shown.current) return;
       shown.current = turn;
+      lastRead.current = Date.now();
       setState(data);
       setLoadError("");
       mark("workspace", true);
@@ -137,11 +138,19 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   }, []);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
+  const listAsked = useRef(0);
+  const listShown = useRef(0);
+  // When the workshop was last read, to tell an old answer apart.
+  const lastRead = useRef(0);
   const loadContext = useCallback(async () => {
+    const turn = ++listAsked.current;
     const epoch = rosterEpoch.current;
     try {
       const [bots, teams, session] = await Promise.all([api.listBots(), api.listGroups(), api.session()]);
-      if (epoch === rosterEpoch.current) setRoster(bots);
+      if (epoch === rosterEpoch.current && turn > listShown.current) {
+        listShown.current = turn;
+        setRoster(old => keepChanging(bots, old));
+      }
       setGroups(teams);
       setUser(session.user_id);
       setUserName(sessionName(session));
@@ -195,7 +204,13 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     void refresh();
     const poll = () => { if (!document.hidden) void refresh(); };
     const interval = setInterval(poll, 7000);
-    const back = () => { if (!document.hidden) { void load(); void refresh(); } };
+    const back = () => {
+      if (document.hidden) return;
+      // After a minute away, nothing read before says who is free.
+      if (lastRead.current && Date.now() - lastRead.current > 60_000) setRead(now => ({ hobs: now.hobs }));
+      void load();
+      void refresh();
+    };
     const completed = () => {
       void refresh(true);
       void loadContext();

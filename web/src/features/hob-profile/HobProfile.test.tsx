@@ -36,7 +36,13 @@ it("shows a chat question with a way to answer it", () => {
 });
 
 it("says a resting hob is finishing a job, with its link", () => {
-  const html = now({ active: { id: "j1", title: "Price scan" } as HobNowView["active"] });
+  const html = now({ active: { id: "j1", title: "Price scan", state: "working" } as HobNowView["active"] });
   expect(html).toContain("Resting");
   expect(html).toMatch(/Still finishing <a[^>]*href="\/jobs\/j1"[^>]*>Price scan/);
+});
+
+it.each(["queued", "admitted"])("does not call a %s job unfinished work", state => {
+  const html = now({ active: { id: "j1", title: "Price scan", state } as HobNowView["active"] });
+  expect(html).toMatch(/Waiting until they’re back: <a[^>]*>Price scan/);
+  expect(html).not.toContain("Still finishing");
 });

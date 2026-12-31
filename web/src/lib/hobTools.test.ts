@@ -33,8 +33,8 @@ describe("what a hob may use", () => {
   });
 
   it("sums up a long list", () => {
-    expect(toolsSummary(lead([]))).toBe("Can use every tool here except GitHub writes.");
-    expect(toolsSummary(specialist([]))).toBe("Can use every tool here except GitHub writes and the lead’s own.");
+    expect(toolsSummary(lead([]))).toBe("Can use every tool this node has, except its own GitHub write tools.");
+    expect(toolsSummary(specialist([]))).toBe("Can use every tool this node has, except its own GitHub write tools, and tools kept for the lead.");
     expect(toolsSummary(lead(["web_search", "read_file", "fetch_url", "a", "b"]))).toBe("Can use: Search the web, Read a file, Read a web page and 2 more.");
   });
 });

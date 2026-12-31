@@ -19,7 +19,7 @@ export function HobNow({ now }: { now: HobNowView }) {
   // Requests and running jobs carry on while a hob rests.
   const off = status === "Off duty";
   const finishing = off && active && <>
-    <p className="hb-now-quiet">Still finishing <Link to={jobPath(active.id)}>{active.title}</Link></p>
+    <p className="hb-now-quiet">{active.state === "working" ? "Still finishing " : "Waiting until they’re back: "}<Link to={jobPath(active.id)}>{active.title}</Link></p>
     <Link className="hb-now-link" to={threadPath(active.id)}>Open job thread</Link>
   </>;
   const resting = off && <><p className="hb-now-line">Resting</p>{!review && finishing}</>;

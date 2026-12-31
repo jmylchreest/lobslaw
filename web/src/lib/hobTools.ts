@@ -14,7 +14,7 @@ const usable = (bot: Hob) => (name: string) => bot.is_coordinator || !leadOnly(n
 const named = (bot: Hob) => [...new Set((bot.tools ?? []).map(name => name.trim()).filter(Boolean))].filter(usable(bot));
 
 export interface HobUses {
-  /** An empty list, which allows everything but GitHub writes. */
+  /** An empty list, which allows everything but its own GitHub writes. */
   every: boolean;
   tools: { name: string; label: string; hint?: string }[];
   /** Named, but not in the node's list just now. */
@@ -36,9 +36,12 @@ export function hobUses(bot: Hob, catalogue: readonly ToolInfo[]): HobUses {
   };
 }
 
+/** What an empty list allows, by the server's rules. */
+export const everyTool = (bot: Pick<Bot, "is_coordinator">) => `every tool this node has, except its own GitHub write tools${bot.is_coordinator ? "" : ", and tools kept for the lead"}`;
+
 /** A line on what a hob can use. */
 export function toolsSummary(bot: Hob) {
-  if (!bot.tools?.length) return `Can use every tool here except GitHub writes${bot.is_coordinator ? "" : " and the lead’s own"}.`;
+  if (!bot.tools?.length) return `Can use ${everyTool(bot)}.`;
   const chosen = named(bot);
   if (!chosen.length) return "Can use no tools.";
   const names = chosen.slice(0, 3).map(toolDisplayName), rest = chosen.length - names.length;

@@ -17,7 +17,7 @@ export function hobNow(bot: Bot, desk: Pick<Desk, "state" | "approvals" | "inbox
   // A task approval with no job behind it still belongs to its hob.
   const ask = request ? undefined : inbox.otherApprovals.find(a => a.actor === `bot:${bot.id}`);
   const review = request || ask ? undefined : jobs.find(j => j.state === "uncertain");
-  const active = jobs.find(isActiveJob);
+  const active = jobs.find(j => j.state === "working") ?? jobs.find(isActiveJob);
   const delivery = inbox.entries.find(d => d.bot === bot.id && !d.archived);
   const next = (state.schedules || []).filter(s => s.bot === bot.id && !s.paused && Date.parse(s.next)).sort((x, y) => Date.parse(x.next) - Date.parse(y.next))[0];
   const status = hobStatus(bot, state, approvals, sessions, work);

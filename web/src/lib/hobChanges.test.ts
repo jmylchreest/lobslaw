@@ -99,7 +99,7 @@ describe("readHob", () => {
 const removing = (hob: Bot, deleteBot: () => Promise<unknown>, list: () => Bot[] = () => [hob]) => {
   let bots = [hob];
   const setMessage = vi.fn(), reload = vi.fn(async () => {});
-  return { get: () => bots, setMessage, reload, deps: { deleteBot, listBots: async () => list(), setRoster: (update: (now: Bot[]) => Bot[]) => { bots = update(bots); }, reload, leave: vi.fn(), setMessage } };
+  return { get: () => bots, setMessage, reload, deps: { wait: async () => {}, deleteBot, listBots: async () => list(), setRoster: (update: (now: Bot[]) => Bot[]) => { bots = update(bots); }, reload, leave: vi.fn(), setMessage } };
 };
 
 describe("removeHob", () => {
