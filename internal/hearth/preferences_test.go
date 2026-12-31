@@ -6,7 +6,7 @@ import (
 )
 
 // Two people changing different preferences must both keep their change.
-func TestSettingsChangeOnlyWhatIsSent(t *testing.T) {
+func TestPreferencesChangeOnlyWhatIsSent(t *testing.T) {
 	s := timezoneService(t)
 	steps := []struct {
 		name, body string
@@ -24,7 +24,30 @@ func TestSettingsChangeOnlyWhatIsSent(t *testing.T) {
 		{"source checks are paused elsewhere", `{"checksPaused":true}`, http.StatusOK, Preferences{Timezone: "Europe/London"}},
 	}
 	for _, step := range steps {
-		if code, body := postHearth(t, s, "settings", step.body); code != step.code {
+		if code, body := postHearth(t, s, "preferences", step.body); code != step.code {
+			t.Fatalf("%s: %d %s", step.name, code, body)
+		}
+		if snap, body := timezoneSnapshot(t, s, testOwner); snap.Prefs != step.want {
+			t.Fatalf("%s: %s", step.name, body)
+		}
+	}
+}
+
+// Pages from before "preferences" send everything and expect it all to be replaced.
+func TestSettingsReplaceEveryPreference(t *testing.T) {
+	s := timezoneService(t)
+	steps := []struct {
+		name, path, body string
+		code             int
+		want             Preferences
+	}{
+		{"everything", "settings", `{"sound":true,"quietStart":"22:00","quietEnd":"07:00","timezone":"Europe/London"}`, http.StatusOK, Preferences{Sound: true, QuietStart: "22:00", QuietEnd: "07:00", Timezone: "Europe/London"}},
+		{"checks paused", "heartbeat", `{"paused":true}`, http.StatusOK, Preferences{Sound: true, QuietStart: "22:00", QuietEnd: "07:00", Timezone: "Europe/London", ChecksPaused: true}},
+		{"left out", "settings", `{"timezone":"UTC"}`, http.StatusOK, Preferences{Timezone: "UTC", ChecksPaused: true}},
+		{"half a quiet time", "settings", `{"quietStart":"22:00","timezone":"UTC"}`, http.StatusBadRequest, Preferences{Timezone: "UTC", ChecksPaused: true}},
+	}
+	for _, step := range steps {
+		if code, body := postHearth(t, s, step.path, step.body); code != step.code {
 			t.Fatalf("%s: %d %s", step.name, code, body)
 		}
 		if snap, body := timezoneSnapshot(t, s, testOwner); snap.Prefs != step.want {

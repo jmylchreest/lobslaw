@@ -84,7 +84,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await zone.selectOption("Europe/London");
   await expect.poll(async () => (await prefs()).timezone).toBe("Europe/London");
   const refuse = route => route.fulfill({ status: 500, json: { error: "the node is busy" } });
-  await page.route("**/v1/hearth/settings", refuse);
+  await page.route("**/v1/hearth/preferences", refuse);
   await zone.focus();
   await zone.selectOption("Asia/Tokyo");
   await refused("Not saved. The node is busy").waitFor();
@@ -95,7 +95,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await refused("Not saved. The node is busy").nth(1).waitFor();
   assert.equal(await sound.isChecked(), before, "a refused switch stayed moved");
   await expect(sound).toBeFocused();
-  await page.unroute("**/v1/hearth/settings", refuse);
+  await page.unroute("**/v1/hearth/preferences", refuse);
   await sound.click();
   await expect.poll(async () => (await prefs()).sound).toBe(!before);
   await expect(sound).toBeChecked({ checked: !before });

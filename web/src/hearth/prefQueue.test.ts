@@ -8,14 +8,14 @@ afterEach(() => vi.useRealTimers());
 
 /** One workspace, as the server keeps it, and any number of open tabs. */
 function workspace() {
-  const node = { prefs: start, sent: [] as PrefPatch[], refuse: false, lose: false, down: false };
+  const node = { prefs: start, sent: [] as PrefPatch[], refuse: 0, lose: false, down: false };
   const waiting: (() => void)[] = [];
   function tab() {
     const seen = { unsaved: {} as PrefPatch, said: [] as string[], shown: start };
     const queue = prefQueue({
       read: async () => { if (node.down) throw new TypeError("Failed to fetch"); return node.prefs; },
       write: patch => new Promise<void>((done, fail) => waiting.push(() => {
-        if (node.refuse) { node.refuse = false; fail(new ApiError(500, "the node is busy")); return; }
+        if (node.refuse) { fail(new ApiError(node.refuse, "the node is busy")); node.refuse = 0; return; }
         node.sent.push(patch);
         node.prefs = { ...node.prefs, ...patch };
         if (node.lose) fail(new TypeError("Failed to fetch"));
@@ -60,7 +60,7 @@ it("sends only what was changed, so two tabs at once both keep theirs", async ()
 
 it("keeps a newer choice showing when an older one is refused", async () => {
   const { node, tab, answer } = workspace(), { seen, save } = tab();
-  node.refuse = true;
+  node.refuse = 500;
   save("quiet", { quietStart: "23:00" });
   save("quiet", { quietStart: "23:30" });
   await answer();
@@ -73,7 +73,7 @@ it("keeps a newer choice showing when an older one is refused", async () => {
 
 it("drops a refused choice, so the last accepted value shows again", async () => {
   const { node, tab, answer } = workspace(), { seen, save } = tab();
-  node.refuse = true;
+  node.refuse = 500;
   save("sound", { sound: false });
   await answer();
   expect(seen).toMatchObject({ unsaved: {}, shown: start });
@@ -111,4 +111,13 @@ it("says it is saving once a choice has waited a second, even behind another", a
   expect(seen.said).toEqual([]);
   await vi.advanceTimersByTimeAsync(200);
   expect(seen.said).toEqual(["sound Saving", "quiet Saving"]);
+});
+
+it("asks for a reload when the node has no such address", async () => {
+  const { node, tab, answer } = workspace(), { seen, save } = tab();
+  node.refuse = 404;
+  save("sound", { sound: false });
+  await answer();
+  expect(seen.said).toEqual(["sound Not saved. This page and this node are on different versions. Reload the page and try again."]);
+  expect([seen.shown, node.prefs]).toEqual([start, start]);
 });

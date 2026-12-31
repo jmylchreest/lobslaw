@@ -405,6 +405,10 @@ type preferencesPatch struct {
 	Timezone     *string `json:"timezone"`
 }
 
+func (p Preferences) patch() preferencesPatch {
+	return preferencesPatch{Sound: &p.Sound, QuietStart: &p.QuietStart, QuietEnd: &p.QuietEnd, Timezone: &p.Timezone}
+}
+
 func (p preferencesPatch) apply(prefs *Preferences) error {
 	next := *prefs
 	if p.Sound != nil {
@@ -437,6 +441,13 @@ func (s *Service) updateSettings(w http.ResponseWriter, r *http.Request, owner, 
 	var err error
 	switch path {
 	case "settings":
+		// Replaces every preference, as pages from before "preferences" expect.
+		var in Preferences
+		if err = decode(w, r, &in); err == nil {
+			err = s.edit(owner, func(w *workspace) error { return in.patch().apply(&w.Prefs) })
+		}
+	case "preferences":
+		// Its own path, so an older node refuses it and changes nothing.
 		var in preferencesPatch
 		if err = decode(w, r, &in); err == nil {
 			err = s.edit(owner, func(w *workspace) error { return in.apply(&w.Prefs) })

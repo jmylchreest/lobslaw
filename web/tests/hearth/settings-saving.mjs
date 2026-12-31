@@ -61,7 +61,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       // Slows or refuses preference writes without stopping them reaching the workshop.
       async prefWrites() {
         const writes = { delay: 0, refuse: 0, sent: [] };
-        await page.route("**/v1/hearth/settings", async route => {
+        await page.route("**/v1/hearth/preferences", async route => {
           const refuse = writes.refuse;
           writes.refuse = 0;
           writes.sent.push(route.request().postDataJSON());
@@ -351,7 +351,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await check("21 a save that gets no answer does not hold up the next", async ({ page, toggle, alert }) => {
     await hasty(page);
     let first = true;
-    await page.route("**/v1/hearth/settings", async route => {
+    await page.route("**/v1/hearth/preferences", async route => {
       if (!first) return route.continue();
       first = false;
     });
@@ -410,7 +410,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
 
   await check("25 a zone saved in another tab hands focus to the list", async ({ page, zone }) => {
     await page.getByRole("button", { name: "Use this zone" }).focus();
-    await post("/v1/hearth/settings", { timezone: "Asia/Tokyo" });
+    await post("/v1/hearth/preferences", { timezone: "Asia/Tokyo" });
     await expect(page.getByRole("button", { name: "Use this zone" })).toHaveCount(0);
     await expect(zone).toBeFocused();
   }, { saved: { timezone: "" } });
@@ -455,9 +455,20 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     writes.delay = 1200;
     await toggle("Delivery sound").click();
     await expect.poll(() => writes.sent.length).toBe(1);
-    await post("/v1/hearth/settings", { timezone: "Asia/Tokyo" });
+    await post("/v1/hearth/preferences", { timezone: "Asia/Tokyo" });
     await expect.poll(async () => (await prefs()).sound).toBe(false);
     assert.equal((await prefs()).timezone, "Asia/Tokyo");
+  });
+
+  await check("30 a node on an older version is told nothing and loses nothing", async ({ page, toggle, alert }) => {
+    const whole = [];
+    page.on("request", request => { if (request.method() === "POST" && request.url().endsWith("/v1/hearth/settings")) whole.push(request.postDataJSON()); });
+    await page.route("**/v1/hearth/preferences", route => route.fulfill({ status: 404, json: { error: "not found" } }));
+    await toggle("Delivery sound").click();
+    await expect(alert("different versions. Reload the page")).toBeVisible();
+    await expect(toggle("Delivery sound")).toBeChecked();
+    assert.deepEqual(whole, []);
+    assert.deepEqual(await prefs(), usual);
   });
 
   assert.deepEqual(failures, []);
