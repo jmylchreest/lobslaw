@@ -20,8 +20,10 @@ func TestBotChatResetForgetsOwnSession(t *testing.T) {
 	runner := &captureRunner{}
 	store := newFakeSessionStore()
 	// Seed a durable conversation for the session the reset will clear.
-	store.Append(context.Background(), SessionRef{Channel: "bot", ChannelID: "coordinator", UserID: "user:alice"}, "turn-seed",
-		[]turn.Message{{Role: "user", Content: "seeded"}})
+	if _, err := store.Append(context.Background(), SessionRef{Channel: "bot", ChannelID: "coordinator", UserID: "user:alice"}, "turn-seed",
+		[]turn.Message{{Role: "user", Content: "seeded"}}); err != nil {
+		t.Fatal(err)
+	}
 
 	srv := startWebREST(t, runner, func(c *RESTConfig) {
 		c.Bots = stubBots{rec: &lobslawv1.BotRecord{Id: "coordinator", Owner: "user:alice", Enabled: true}}
@@ -84,8 +86,10 @@ func TestBotChatResetRefusesOtherUsersSession(t *testing.T) {
 	t.Parallel()
 	runner := &captureRunner{}
 	store := newFakeSessionStore()
-	store.Append(context.Background(), SessionRef{Channel: "bot", ChannelID: "coordinator", UserID: "user:alice"}, "turn-seed",
-		[]turn.Message{{Role: "user", Content: "alice secret"}})
+	if _, err := store.Append(context.Background(), SessionRef{Channel: "bot", ChannelID: "coordinator", UserID: "user:alice"}, "turn-seed",
+		[]turn.Message{{Role: "user", Content: "alice secret"}}); err != nil {
+		t.Fatal(err)
+	}
 
 	srv := startWebREST(t, runner, func(c *RESTConfig) {
 		c.Bots = stubBots{rec: &lobslawv1.BotRecord{Id: "coordinator", Owner: "user:alice", Enabled: true}}

@@ -255,11 +255,12 @@ describe("new chat button", () => {
   // BotRoom wires the reset interception into.
   it("intercepts /new in the composer to reset the conversation", async () => {
     const resetSpy = vi.spyOn(api, "resetBotChat").mockResolvedValue({ ok: true, bot: "bracken" });
+    vi.stubGlobal("document", { activeElement: null, hidden: false, body: {} });
     chat.session.draft = "/new";
     const { tree } = room();
     const composer = findElement(tree!, el => el.type === Composer);
     expect(composer).toBeDefined();
-    (composer!.props.onSend as (ids: string[]) => void)([]);
+    (composer!.props as { onSend: (ids: string[]) => void }).onSend([]);
     await vi.waitFor(() => expect(resetSpy).toHaveBeenCalledWith("bracken"));
     expect(chat.send).not.toHaveBeenCalled();
     expect(chat.saveDraft).toHaveBeenCalledWith("bracken", "");
@@ -267,11 +268,12 @@ describe("new chat button", () => {
 
   it("sends a normal message through the composer instead of resetting", async () => {
     const resetSpy = vi.spyOn(api, "resetBotChat").mockResolvedValue({ ok: true, bot: "bracken" });
+    vi.stubGlobal("document", { activeElement: null, hidden: false, body: {} });
     chat.session.draft = "hello hob";
     const { tree } = room();
     const composer = findElement(tree!, el => el.type === Composer);
     expect(composer).toBeDefined();
-    (composer!.props.onSend as (ids: string[]) => void)([]);
+    (composer!.props as { onSend: (ids: string[]) => void }).onSend([]);
     expect(resetSpy).not.toHaveBeenCalled();
     expect(chat.send).toHaveBeenCalled();
   });
