@@ -10,9 +10,10 @@ import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
 import { approvalReader } from "../lib/approvalReader";
-import { inTime } from "../lib/inTime";
+import { inTime, whyNot } from "../lib/inTime";
 import type { Reads } from "../lib/standing";
 import { takingTurns } from "../lib/takingTurns";
+import type { PrefPatch } from "../hearth/prefQueue";
 import { usePrefSaving } from "./usePrefSaving";
 
 const ACTIVITY_LIMIT = 200;
@@ -129,21 +130,21 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       seen.current = ids;
     } catch (e) {
       if (turn < shown.current) return;
-      setLoadError((e as Error).message);
+      setLoadError(whyNot(e));
       mark("workspace", false);
     }
   }, [mark]);
 
-  const acceptPrefs = useCallback((prefs: Snapshot["prefs"]) => {
+  const acceptPrefs = useCallback((patch: PrefPatch) => {
     shown.current = ++asked.current;
-    setState(now => now && { ...now, prefs });
+    setState(now => now && { ...now, prefs: { ...now.prefs, ...patch } });
   }, []);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
   const loadContext = useCallback(async () => {
     const epoch = rosterEpoch.current;
     try {
-      const [bots, teams, session] = await Promise.all([api.listBots(), api.listGroups(), api.session()]);
+      const [bots, teams, session] = await Promise.all([api.listBots(inTime()), api.listGroups(inTime()), api.session(inTime())]);
       if (epoch === rosterEpoch.current) setRoster(bots);
       setGroups(teams);
       setUser(session.user_id);
@@ -152,7 +153,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       setContextError("");
       mark("hobs", true);
     } catch (e) {
-      setContextError((e as Error).message);
+      setContextError(whyNot(e));
       hobsFailed.current = true;
       mark("hobs", false);
     }

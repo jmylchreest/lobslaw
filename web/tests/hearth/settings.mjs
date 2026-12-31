@@ -84,7 +84,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await zone.selectOption("Europe/London");
   await expect.poll(async () => (await prefs()).timezone).toBe("Europe/London");
   const refuse = route => route.fulfill({ status: 500, json: { error: "the node is busy" } });
-  await page.route("**/v1/hearth/settings", refuse);
+  await page.route("**/v1/hearth/preferences", refuse);
   await zone.focus();
   await zone.selectOption("Asia/Tokyo");
   await refused("Not saved. The node is busy").waitFor();
@@ -95,7 +95,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await refused("Not saved. The node is busy").nth(1).waitFor();
   assert.equal(await sound.isChecked(), before, "a refused switch stayed moved");
   await expect(sound).toBeFocused();
-  await page.unroute("**/v1/hearth/settings", refuse);
+  await page.unroute("**/v1/hearth/preferences", refuse);
   await sound.click();
   await expect.poll(async () => (await prefs()).sound).toBe(!before);
   await expect(sound).toBeChecked({ checked: !before });
@@ -146,7 +146,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await appearance.getByRole("radio", { name: "Dark", exact: true }).check();
   await expect(page.locator(".hb")).toHaveAttribute("data-theme", "dark");
   await appearance.getByRole("radio", { name: "System", exact: true }).check();
-  const switches = ["Follow my time of day", "Let the house move", "Show the Today panel", "Show tool activity in chat"];
+  const switches = ["Follow my time of day", "Let the house move", "Show tool activity in chat"];
   const were = [];
   for (const name of switches) { were.push(await toggle(name).isChecked()); await toggle(name).click(); }
   await page.reload();
@@ -164,7 +164,9 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await demoGitHub.getByText("Available in a live workshop", { exact: true }).waitFor();
   assert.equal(await demoGitHub.getByRole("button").count(), 0);
   await expect(page.getByRole("link", { name: "Schedules", exact: true }).last()).toHaveAttribute("href", "/schedules");
-  await expect(page.getByRole("link", { name: "Open your Inbox", exact: true })).toHaveAttribute("href", "/inbox");
+  await expect(page.getByRole("link", { name: "Open Files", exact: true })).toHaveAttribute("href", "/artifacts");
+  // The Inbox and the old panel's switch are gone.
+  await expect(page.getByRole("main").getByText(/Inbox|Today panel/)).toHaveCount(0);
 
   // Limits: who changed them, refusals, someone else's change and focus.
   const tools = page.getByRole("form", { name: "Tool calls in one turn" }), tail = page.getByRole("form", { name: "Recent chat to reread, in tokens" });
@@ -196,7 +198,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   node.race = true;
   await tailBox.fill("5000");
   await tail.getByRole("button", { name: "Save" }).click();
-  await tail.getByRole("alert").filter({ hasText: "Someone else changed this first" }).waitFor();
+  await tail.getByRole("alert").filter({ hasText: "This changed after you opened it" }).waitFor();
   await expect(tailBox).toHaveValue("99");
   await tail.getByText("Changed by user:sam").waitFor();
   await expect(tailBox).toBeFocused();
@@ -205,7 +207,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await tailBox.fill("6000");
   node.race = true;
   await tail.getByRole("button", { name: "Save" }).click();
-  await tail.getByRole("alert").filter({ hasText: "Someone else changed this first" }).waitFor();
+  await tail.getByRole("alert").filter({ hasText: "This changed after you opened it" }).waitFor();
   await expect(toolsBox).toHaveValue("30");
   await tools.getByRole("button", { name: "Undo" }).click();
   await tail.getByRole("button", { name: "Use file value" }).click();

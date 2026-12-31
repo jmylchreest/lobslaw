@@ -9,11 +9,7 @@ export type BoardColumn = "needs" | "progress" | "done";
 /** How far back finished jobs are listed. */
 export type BoardTime = "today" | "week" | "all";
 
-export const BOARD_COLUMNS: readonly { id: BoardColumn; title: string; empty: string }[] = [
-  { id: "needs", title: "Waiting for you", empty: "Nothing is waiting on you." },
-  { id: "progress", title: "Running", empty: "No jobs running. Start one with New job." },
-  { id: "done", title: "Finished", empty: "Finished jobs land here." },
-];
+export const BOARD_COLUMNS: readonly BoardColumn[] = ["needs", "progress", "done"];
 export const BOARD_TIMES: readonly { id: BoardTime; label: string }[] = [
   { id: "today", label: "Today" },
   { id: "week", label: "This week" },

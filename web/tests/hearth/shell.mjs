@@ -14,20 +14,16 @@ async function assertShellControls(page, phone, needsYou) {
   await page.locator(".hb-top").waitFor({ state: phone ? "visible" : "detached" });
   const header = page.locator(phone ? ".hb-top" : ".hb-header");
   await onScreen(header.getByText("Hollow Lane workshop", { exact: true }), "the workshop name");
-  // From 1280px the Today panel sits beside the chat and carries the decisions, so the header pill steps aside.
-  if (viewport.width >= 1280) {
-    const today = page.getByRole("complementary", { name: "Today", exact: true });
-    await onScreen(today.getByRole("heading", { name: "Needs you", exact: true }), "the Today panel's Needs you");
-    assert.equal(await page.locator(".hb-room .room-actions .hb-decision-pill").count(), 0, "the decision pill repeats the Today panel");
-  } else if (phone) {
+  // A full chat shows what waits: a phone banner, else a pill.
+  if (phone) {
     await onScreen(page.locator(".hb-phone-banner"), "the needs-you banner");
   } else {
     const decisions = page.locator(".hb-room .room-actions").getByRole("link", { name: `${needsYou} ${needsYou === 1 ? "decision" : "decisions"} waiting`, exact: true });
     await onScreen(decisions, "the decision pill");
-    assert.equal(await decisions.getAttribute("href"), "/inbox?filter=needs");
+    assert.equal(await decisions.getAttribute("href"), "/");
   }
   const sections = page.getByRole("navigation", { name: "Sections", exact: true });
-  for (const name of phone ? ["Chat", "Board", "Inbox", "Schedules"] : ["Chat", "Board", "Inbox", "Schedules", "Files", "Team"]) {
+  for (const name of phone ? ["Home", "Jobs", "Schedules", "Files"] : ["Home", "Jobs", "Schedules", "Files", "Team"]) {
     await onScreen(sections.getByRole("link", { name, exact: true }), `the ${name} section`);
   }
   if (phone) {
@@ -63,37 +59,47 @@ await workshop(async ({ browser, origin }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const link = (name) => page.getByRole("link", { name, exact: true });
+  const onHome = page.getByRole("main").getByRole("article");
+  const openChat = async () => {
+    await page.goto(origin + "/bots/bracken");
+    await page.getByRole("heading", { name: "Bracken", level: 1, exact: true }).waitFor();
+  };
   await page.goto(origin);
-  await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "main chat overflows horizontally at 1440×900");
+  await onHome.first().waitFor();
   const workspaceNav = page.getByRole("navigation", { name: "Sections", exact: true });
   const hobsLink = workspaceNav.getByRole("link", { name: "Team", exact: true });
   assert.ok(await hobsLink.isVisible(), "desktop header is missing Team");
   assert.equal(await hobsLink.getAttribute("href"), "/hobs");
-  // Counts describe their tabs rather than renaming them: Inbox carries both decisions waiting and unread deliveries.
-  const inboxLink = workspaceNav.getByRole("link", { name: "Inbox", exact: true });
-  const needsBadge = inboxLink.locator(".hb-tab-count.attention");
+  // Counts describe their tabs rather than renaming them: Home carries the decisions waiting, Files what is unread.
+  const homeLink = workspaceNav.getByRole("link", { name: "Home", exact: true }), filesLink = workspaceNav.getByRole("link", { name: "Files", exact: true });
+  const needsBadge = homeLink.locator(".hb-tab-count.attention");
   await needsBadge.waitFor();
   const needsYou = Number(await needsBadge.evaluate(el => el.firstChild.textContent));
   assert.ok(needsYou > 0, "the sample has no decision waiting");
   assert.equal(await needsBadge.textContent(), `${needsYou} ${needsYou === 1 ? "needs" : "need"} you`);
-  const unreadMeta = inboxLink.locator(".hb-tab-count:not(.attention)");
+  const unreadMeta = filesLink.locator(".hb-tab-count:not(.attention)");
   const unread = Number(await unreadMeta.evaluate(el => el.firstChild.textContent));
   assert.ok(unread > 0, "the sample has no unread delivery");
   assert.equal(await unreadMeta.textContent(), `${unread} unread`);
-  await expect(inboxLink).toHaveAccessibleDescription(`${needsYou} ${needsYou === 1 ? "needs" : "need"} you ${unread} unread`);
+  await expect(homeLink).toHaveAccessibleDescription(`${needsYou} ${needsYou === 1 ? "needs" : "need"} you`);
+  await expect(filesLink).toHaveAccessibleDescription(`${unread} unread`);
   assert.equal(await hobsLink.locator(".hb-tab-count").count(), 0, "Team still carries a count");
-  await expect(page).toHaveTitle(`(${needsYou}) Hob`);
+  await expect(page).toHaveTitle(`(${needsYou}) Home · Hob`);
+  // Home shows the decisions themselves, so no pill repeats them.
+  await expect(onHome).toHaveCount(needsYou);
+  await expect(page.locator(".hb-decision-pill")).toHaveCount(0);
   // The tabs follow the brand in keyboard order.
   await link("Hob home").focus();
   const tabOrder = [];
-  for (let step = 0; step < 9 && tabOrder.length < 6; step++) {
+  for (let step = 0; step < 9 && tabOrder.length < 5; step++) {
     await page.keyboard.press("Tab");
     const href = await page.evaluate(() => document.activeElement.closest(".hb-tabs") ? document.activeElement.getAttribute("href") : null);
     if (href) tabOrder.push(href);
   }
-  assert.deepEqual(tabOrder, ["/", "/board", "/inbox", "/schedules", "/artifacts", "/hobs"], "the header tabs are not all reachable by keyboard");
-  for (const [width, height, phone] of [[1440, 950, false], [390, 844, true]]) {
+  assert.deepEqual(tabOrder, ["/", "/jobs", "/schedules", "/artifacts", "/hobs"], "the header tabs are not all reachable by keyboard");
+  await openChat();
+  await expect(page).toHaveTitle(`(${needsYou}) Bracken · Hob`);
+  for (const [width, height, phone] of [[1440, 950, false], [1024, 950, false], [390, 844, true]]) {
     await page.setViewportSize({ width, height });
     await assertShellControls(page, phone, needsYou);
   }
@@ -104,22 +110,23 @@ await workshop(async ({ browser, origin }) => {
     await expect(page.locator(".hb-brand .hb-workshop")).toBeVisible({ visible: width > 900 });
     const { seen, checked, problems } = await shellFit(page);
     assert.ok(checked > 0, `nothing in the chat was measured at ${width}px`);
-    assert.deepEqual({ seen, problems }, { seen: { brand: 1, workshop: width > 900 ? 1 : 0, tabs: 6, counts: 2, search: 1, account: 1, hobs: 3, requests: 1, threads: 3 }, problems: [] }, `the shell overflowed at ${width}px`);
+    assert.deepEqual({ seen, problems }, { seen: { brand: 1, workshop: width > 900 ? 1 : 0, tabs: 5, counts: 2, search: 1, account: 1, hobs: 3, requests: 1, threads: 3 }, problems: [] }, `the shell overflowed at ${width}px`);
   }
   // Each section holds the same at the collapse points: 661px is the narrowest desktop, 900px moves the workshop to the account menu, 1180px shrinks the jump field.
   {
     const fitContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
     const fitPage = await fitContext.newPage();
     const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
-    // Only Chat and job threads list the hobs; every other page fills the width under the header.
-    for (const [tab, path, heading, hobs] of [["Board", "/board", "Board", 0], ["Inbox", "/inbox", "Inbox", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Files", "/artifacts", "Files", 0], ["Team", "/hobs", "Your team", 0]]) {
+    // Only full chats and job threads list the hobs; every other page fills the width under the header.
+    for (const [tab, path, heading, hobs] of [["Home", "/", /\.$/, 0], ["Jobs", "/jobs", "Jobs", 0], ["Files", "/inbox/morning-note", "Your morning brief", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Files", "/artifacts", "Files", 0], ["Team", "/hobs", "Your team", 0]]) {
       await fitPage.setViewportSize({ width: 1440, height: 950 });
       await fitPage.goto(origin + path);
       await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
-      await fitSections.getByRole("link", { name: tab, exact: true }).and(fitPage.locator('[aria-current="page"]')).waitFor();
+      // A page under a section lights its tab without being it.
+      await fitSections.getByRole("link", { name: tab, exact: true }).and(fitPage.locator(path === "/inbox/morning-note" ? ".active:not([aria-current])" : '[aria-current="page"]')).waitFor();
       const wide = await shellFit(fitPage);
       assert.deepEqual(wide.problems, [], `the shell overflowed on ${path} at 1440px`);
-      assert.deepEqual([wide.seen.brand, wide.seen.workshop, wide.seen.tabs, wide.seen.search, wide.seen.account, wide.seen.hobs ?? 0], [1, 1, 6, 1, 1, hobs], `the shell on ${path} is missing a part at 1440px`);
+      assert.deepEqual([wide.seen.brand, wide.seen.workshop, wide.seen.tabs, wide.seen.search, wide.seen.account, wide.seen.hobs ?? 0], [1, 1, 5, 1, 1, hobs], `the shell on ${path} is missing a part at 1440px`);
       for (const width of [661, 900, 1180]) {
         await fitPage.setViewportSize({ width, height: 950 });
         await expect(fitPage.locator(".hb-brand .hb-workshop")).toBeVisible({ visible: width > 900 });
@@ -130,7 +137,7 @@ await workshop(async ({ browser, origin }) => {
     }
     await fitContext.close();
   }
-  // With two workshops the switcher lists both, in the header above 900px and in the account menu from 661px to 900px, and choosing one switches the roster.
+  // With two workshops the switcher lists both, in the header above 900px and in the account menu from 661px to 900px, and choosing one opens its lead's chat with its roster.
   {
     const twoContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
     const twoPage = await twoContext.newPage();
@@ -152,11 +159,12 @@ await workshop(async ({ browser, origin }) => {
     const menuSwitcher = menu.getByRole("combobox", { name: "Workshop", exact: true });
     const roster = twoPage.getByRole("navigation", { name: "Conversations", exact: true }).locator(".hb-channel-name");
     const shows = async (coordinator, hobs) => {
+      await twoPage.waitForURL(`${origin}/bots/${coordinator.toLowerCase()}`);
       await twoPage.getByRole("main").getByRole("heading", { name: coordinator, exact: true }).waitFor();
       await expect.poll(() => roster.evaluateAll(names => names.map(name => name.firstChild.textContent.trim()))).toEqual(hobs);
     };
     const workshops = ["Hollow Lane workshop", "Other workshop"];
-    await twoPage.goto(origin);
+    await twoPage.goto(origin + "/bots/bracken");
     await shows("Bracken", ["Bracken", "Fern"]);
     await expect(headerSwitcher).toBeVisible();
     assert.deepEqual(await headerSwitcher.getByRole("option").allTextContents(), workshops);
@@ -191,9 +199,8 @@ await workshop(async ({ browser, origin }) => {
   await page.setViewportSize({ width: 660, height: 950 });
   await page.locator(".hb-top").waitFor();
   await page.setViewportSize({ width: 1440, height: 950 });
-  await page.reload();
-  await page.getByRole("heading", { name: "Bracken", exact: true }).waitFor();
-  const homeHeader = await page.locator(".hb-brand").innerText();
+  await openChat();
+  const chatHeader = await page.locator(".hb-brand").innerText();
   // The channel list speaks each hob's status; only the one waiting on you gets the attention ring and a request count.
   const channels = page.getByRole("navigation", { name: "Conversations", exact: true });
   const railRows = await channels.getByRole("group", { name: "Hobs", exact: true }).getByRole("link").evaluateAll(rows => rows.map(row => ({
@@ -215,11 +222,12 @@ await workshop(async ({ browser, origin }) => {
     ["hb-thread-row attention", "HOB-2", "Competitor pricing scan", ", needs you, 1 request", "/threads/pricing-scan"],
     ["hb-thread-row done", "HOB-1", "What people keep asking us", ", done", "/threads/support-report"],
   ]);
-  await expect(jobThreadRows.getByRole("link", { name: "All jobs", exact: true })).toHaveAttribute("href", "/threads");
-  await page.goto(origin + "/inbox");
-  await button(`Needs you · ${needsYou}`).waitFor();
-  assert.equal(await page.locator(".hb-brand").innerText(), homeHeader, "Home and Inbox headers differ");
-  await button(`Unread · ${unread}`).waitFor();
+  await expect(jobThreadRows.getByRole("link", { name: "All jobs", exact: true })).toHaveAttribute("href", "/jobs?time=all");
+  await page.goto(origin + "/artifacts");
+  // The note opened above is read, and both counts agree.
+  await button(`Unread ${unread - 1}`).waitFor();
+  await expect(unreadMeta).toHaveText(`${unread - 1} unread`);
+  assert.equal(await page.locator(".hb-brand").innerText(), chatHeader, "the chat and Files headers differ");
   // An unknown address gets a page with a way back, and bare /settings opens the first Settings page.
   await page.goto(origin + "/no-such-page");
   const notFound = page.getByRole("region", { name: "Nothing here", exact: true });
@@ -236,8 +244,7 @@ await workshop(async ({ browser, origin }) => {
   await page.waitForURL(origin + "/settings/delivery");
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   await assertNoBreadcrumb(page, "Settings");
-  await page.goto(origin);
-  await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
+  await openChat();
   const rail = page.locator(".hb-channels");
   const workspace = page.getByRole("navigation", { name: "Sections", exact: true });
   const conversations = page.getByRole("navigation", { name: "Conversations", exact: true });
@@ -254,11 +261,11 @@ await workshop(async ({ browser, origin }) => {
     assert.deepEqual([x, width], [originalBox.x, originalBox.width]);
   };
   // Chat and job threads share the hob list, which stays put between them.
-  await conversations.getByRole("link", { name: "All jobs", exact: true }).click();
-  await page.waitForURL(origin + "/threads");
+  await conversations.getByRole("link", { name: /Competitor pricing scan/ }).click();
+  await page.waitForURL(origin + "/threads/pricing-scan");
   await keepsChannels();
-  await workspace.getByRole("link", { name: "Chat", exact: true }).click();
-  await page.waitForURL(origin + "/");
+  await conversations.getByRole("link", { name: /^Bracken, / }).click();
+  await page.waitForURL(origin + "/bots/bracken");
   // The greeting fades in; contrast is read once it has settled.
   await page.getByText("What's on the bench today?", { exact: true }).waitFor();
   await page.evaluate(() => Promise.allSettled(document.getAnimations().filter(animation => animation.effect.getTiming().iterations !== Infinity).map(animation => animation.finished)));
@@ -269,7 +276,7 @@ await workshop(async ({ browser, origin }) => {
   await expect(workspace.locator('[aria-current="page"]'), "a section tab claimed Settings").toHaveCount(0);
   await expect(conversations).toHaveCount(0);
   // Every other page fills the width under the header; the hob list steps aside and comes back unchanged.
-  for (const [name, path] of [["Files", "/artifacts"], ["Inbox", "/inbox"], ["Team", "/hobs"], ["Schedules", "/schedules"]]) {
+  for (const [name, path] of [["Files", "/artifacts"], ["Home", "/"], ["Team", "/hobs"], ["Schedules", "/schedules"]]) {
     const tab = workspace.getByRole("link", { name, exact: true });
     await tab.click();
     await page.waitForURL(origin + path);
@@ -277,10 +284,11 @@ await workshop(async ({ browser, origin }) => {
     await expect(conversations).toHaveCount(0);
     await assertHobAccessibility(page);
   }
-  await workspace.getByRole("link", { name: "Chat", exact: true }).click();
-  await page.waitForURL(origin + "/");
+  await page.getByRole("button", { name: "Widen chat", exact: true }).click();
+  await page.waitForURL(origin + "/bots/bracken");
   await expect(conversations.getByRole("link")).toHaveText(roster);
   await link("Hob home").click();
-  await page.getByRole("heading", { name:"Bracken", exact:true }).waitFor();
+  await page.waitForURL(origin + "/");
+  await onHome.first().waitFor();
   assert.equal(await page.getByRole("link", { name: /give a job/i }).count(), 0);
 });

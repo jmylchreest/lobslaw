@@ -66,7 +66,7 @@ await workshop(async ({ browser, origin }) => {
     assert.equal(posts[3].bot, "pip");
     const { jobs } = await jobPage.evaluate(() => fetch("/v1/hearth").then(response => response.json()));
     assert.equal(jobs.filter(started => started.request === posts[0].request).length, 1, "a lost reply started the job twice");
-    await jobPage.goto(origin + "/board");
+    await jobPage.goto(origin + "/jobs");
     await jobPage.getByRole("main").getByRole("button", { name: "New job", exact: true }).click();
     await expect(text).toHaveValue("");
     await text.fill("Check the prices");

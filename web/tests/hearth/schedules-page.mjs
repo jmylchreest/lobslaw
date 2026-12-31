@@ -65,12 +65,29 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await page.keyboard.press("Space");
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(toggle).toBeFocused();
-  assert.equal((await stored("Morning brief")).paused, true);
   await chips.first().getByText("Paused").waitFor();
+  await expect.poll(async () => (await stored("Morning brief")).paused).toBe(true);
+  await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Space");
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await expect(toggle).toBeFocused();
   await expect(chips.getByText("Paused")).toHaveCount(0);
+  await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
+
+  // The switch and the week show a pause while the server is still answering, and go back if it refuses.
+  let refuseHeld;
+  const holding = async route => { await new Promise(done => { refuseHeld = done; }); await route.fulfill({ status: 409, json: { error: "Too late" } }); };
+  await page.route("**/v1/hearth/schedules/**", holding);
+  await page.keyboard.press("Space");
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await chips.first().getByText("Paused").waitFor();
+  assert.equal((await stored("Morning brief")).paused, false);
+  refuseHeld();
+  await page.getByRole("status").filter({ hasText: "Too late" }).waitFor();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(chips.getByText("Paused")).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await page.unroute("**/v1/hearth/schedules/**", holding);
 
   // A refused write changes nothing and says why.
   const refuse = route => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "Not just now" }) });
@@ -120,7 +137,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await watched.getByText("Check history").click();
   await page.getByRole("switch", { name: "Status page" }).click();
   await expect(page.getByRole("switch", { name: "Status page" })).toHaveAttribute("aria-checked", "false");
-  assert.equal((await monitorNamed("Status page")).paused, true);
+  await expect.poll(async () => (await monitorNamed("Status page")).paused).toBe(true);
   page.once("dialog", dialog => dialog.dismiss());
   await watched.getByRole("button", { name: "Remove" }).click();
   assert.ok(await monitorNamed("Status page"), "a cancelled removal still removed the watch");

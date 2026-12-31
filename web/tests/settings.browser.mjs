@@ -122,7 +122,7 @@ try {
   raceNext = true;
   await tailRow.getByRole("spinbutton").fill("5000");
   await tailRow.getByRole("button", { name: "Save" }).click();
-  await tailRow.getByRole("alert").filter({ hasText: "Someone else changed this first" }).waitFor();
+  await tailRow.getByRole("alert").filter({ hasText: "This changed after you opened it" }).waitFor();
   assert.equal(await tailRow.getByRole("spinbutton").inputValue(), "99");
   assert.ok(await inRow(tailRow), "focus left the row after a conflict");
   await tailRow.getByText("Changed by user:sam").waitFor();

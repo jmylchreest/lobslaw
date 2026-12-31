@@ -3,7 +3,6 @@ import type { Bot, InboxItem, TaskApproval } from "../api";
 import type { Job, Snapshot } from "./model";
 import { clock, deliveryKind, deliveryTag, fileGroups, fileKilobytes, fileTime, hobRole, hobStatus, inboxSummary, listTime, nextRunParts, plainText, reportVersion, teamActivity, teamSummary, type FileQuery } from "./presentation";
 import type { Delivery } from "./model";
-import { readFindings } from "./ReportReading";
 
 const bot = { id: "bracken", enabled: true, is_coordinator: true, description: "Briefs & triage" } as Bot;
 const approval = (id: string, actor = "bot:bracken", state = "TASK_APPROVAL_STATE_WAITING"): TaskApproval => ({ id, actor, state, revision: "1" } as TaskApproval);
@@ -82,25 +81,12 @@ it("lists the team's handoffs, deliveries and requests newest first, and only th
   expect(teamActivity({ activity: [], deliveries: [], waiting: [], approvals: [], bots, limit: 1 })).toEqual([]);
 });
 
-it("reads a lead and two or more headings as numbered findings, and leaves other Markdown alone", () => {
-  const report = "I read the queue.\n\n## Is it still working?\n\nShow the step.\n\n## Where did that number come from?\n\nCite it.";
-  expect(readFindings(report)).toEqual({ lead: "I read the queue.", findings: [
-    { title: "Is it still working?", body: "Show the step." },
-    { title: "Where did that number come from?", body: "Cite it." },
-  ] });
-  expect(readFindings("Just one.\n\n## Heading\n\nText")).toBeUndefined();
-  // Titles are plain text: inline markers and link syntax go, the words stay.
-  expect(readFindings("Lead.\n\n## **Prices** rose at `two`\n\nA.\n\n## Delivery *times* slipped, see [the log](https://example.com) ##\n\nB.")!.findings.map(f => f.title))
-    .toEqual(["Prices rose at two", "Delivery times slipped, see the log"]);
-  expect(plainText("> __Bold__ and `code` in [a link](x)")).toBe("Bold and code in a link");
-});
-
 it("removes only Markdown syntax, leaving a lone #, _ or > as written", () => {
   expect(plainText("## **Prices** rose at `two`")).toBe("Prices rose at two");
   expect(plainText("Issue #42 on file_name > limit")).toBe("Issue #42 on file_name > limit");
   expect(plainText("See [the pricing log](https://example.com/log) and ![a chart](chart.png)")).toBe("See the pricing log and a chart");
   expect(plainText("Delivery *times* slipped; _two_ suppliers, 3 * 4 = 12")).toBe("Delivery times slipped; two suppliers, 3 * 4 = 12");
-  expect(readFindings("```\n## not a heading\n```\n## A\n\nx\n## B\n\ny")).toBeUndefined();
+  expect(plainText("> __Bold__ and `code` in [a link](x)")).toBe("Bold and code in a link");
 });
 
 it("shows a list time as the reader's clock today and the day and month before that", () => {
