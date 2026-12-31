@@ -15,6 +15,7 @@ import (
 
 type Snapshot struct {
 	CanSaveSkill bool              `json:"canSaveSkill,omitempty"`
+	SavesOnce    bool              `json:"savesOnce"` // schedules and monitors accept a request ID
 	ChatExample  string            `json:"chatExample,omitempty"`
 	ChatStarted  bool              `json:"chatStarted,omitempty"` // sample only: the visitor has sent a message
 	Jobs         []Job             `json:"jobs"`
@@ -42,6 +43,7 @@ func (s *Service) snapshot(owner string) Snapshot {
 	defer s.mu.Unlock()
 	out := Snapshot{Last: s.last, Demo: s.opts.Sample, Hosts: s.opts.AllowedHosts}
 	out.CanSaveSkill = s.opts.ProposeSkill != nil
+	out.SavesOnce = true
 	if s.opts.Sample {
 		out.ChatExample = sampleChatExample
 	}

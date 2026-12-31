@@ -48,6 +48,9 @@ func TestRepeatedSaveReturnsTheFirstRecord(t *testing.T) {
 			if code != http.StatusOK {
 				t.Fatalf("save = %d: %s", code, first)
 			}
+			if !getSnapshot(t, s, testOwner).SavesOnce {
+				t.Fatal("the browser is not told that repeats are safe")
+			}
 			before := records()
 			offDuty = true
 			code, again := postHearth(t, s, tc.path, body)

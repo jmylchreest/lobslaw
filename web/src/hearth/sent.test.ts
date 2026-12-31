@@ -1,16 +1,17 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
-import type { Job } from "./model";
+import type { Job, Snapshot } from "./model";
 import { replyLost, saveOnce, startedAs } from "./sent";
 
 const lose = () => Promise.reject(new TypeError("Failed to fetch"));
 
 function setup() {
   const memory: { save?: string } = {}, sent: string[] = [];
-  const run = (send: () => Promise<unknown>, items: () => Promise<{ request?: string }[]> = async () => []) =>
-    saveOnce(memory, { press: "Save", read: items, send: request => { sent.push(request); return send(); } });
-  const held = async () => [{ request: sent[0] }];
-  return { memory, sent, run, held };
+  const now = (items: { request?: string }[], savesOnce = true) => async () => ({ schedules: items, savesOnce }) as Snapshot;
+  const run = (send: () => Promise<unknown>, read = now([])) =>
+    saveOnce(memory, { list: "schedules", press: "Save", read, send: request => { sent.push(request); return send(); } });
+  const held = () => now([{ request: sent[0] }])();
+  return { memory, sent, run, held, now };
 }
 
 describe("startedAs", () => {
@@ -67,13 +68,18 @@ describe("saveOnce", () => {
   });
 
   it("keeps its request through any refusal, as what was refused may still have been kept", async () => {
-    const { memory, sent, run } = setup(), read = vi.fn();
-    await expect(run(() => Promise.reject(new ApiError(400, "store gave no answer")), read)).rejects.toThrow("store gave no answer");
-    expect(read).not.toHaveBeenCalled();
+    const { memory, sent, run } = setup();
+    await expect(run(() => Promise.reject(new ApiError(400, "store gave no answer")))).rejects.toThrow("store gave no answer");
     await expect(run(lose)).rejects.toThrow("may have saved");
-    await expect(run(() => Promise.reject(new ApiError(400, "schedule limit reached")))).rejects.toThrow("schedule limit reached");
+    await expect(run(() => Promise.reject(new ApiError(400, "schedule limit reached")), () => Promise.reject(new Error("offline")))).rejects.toThrow("schedule limit reached");
     await run(async () => {});
     expect(new Set(sent).size).toBe(1);
     expect(memory.save).toBeUndefined();
+  });
+
+  it("says to reload when the node was put back to an older version", async () => {
+    const { memory, sent, run, now } = setup();
+    await expect(run(() => Promise.reject(new ApiError(400, "invalid or oversized request")), now([], false))).rejects.toThrow("different versions. Reload the page and try again.");
+    expect(memory.save).toBe(sent[0]);
   });
 });
