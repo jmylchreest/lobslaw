@@ -120,13 +120,13 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     assert.deepEqual([saved.sound, saved.quietStart], [false, ""]);
   });
 
-  await check("3a a first-time zone written alongside is not blamed", async ({ page, toggle, zone, prefWrites }) => {
-    const writes = await prefWrites();
-    writes.delay = 700;
+  await check("3a another setting leaves an unsaved zone alone", async ({ page, toggle, zone }) => {
     await toggle("Delivery sound").click();
+    await expect.poll(async () => (await prefs()).sound).toBe(false);
+    assert.equal((await prefs()).timezone, "");
+    await page.getByRole("button", { name: "Use this zone" }).waitFor();
     await zone.selectOption("Asia/Tokyo");
-    await expect.poll(async () => (await prefs()).timezone, { timeout: 5000 }).toBe("Asia/Tokyo");
-    await sleep(500);
+    await expect.poll(async () => (await prefs()).timezone).toBe("Asia/Tokyo");
     assert.equal(await page.getByRole("alert").filter({ hasText: /./ }).count(), 0);
   }, { saved: { timezone: "" } });
 
@@ -408,11 +408,9 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     assert.equal((await prefs()).quietEnd, "08:00");
   });
 
-  await check("25 a zone saved alongside hands focus to the list", async ({ page, toggle, zone, prefWrites }) => {
-    const writes = await prefWrites();
-    writes.delay = 700;
-    await toggle("Delivery sound").click();
+  await check("25 a zone saved in another tab hands focus to the list", async ({ page, zone }) => {
     await page.getByRole("button", { name: "Use this zone" }).focus();
+    await post("/v1/hearth/settings", { timezone: "Asia/Tokyo" });
     await expect(page.getByRole("button", { name: "Use this zone" })).toHaveCount(0);
     await expect(zone).toBeFocused();
   }, { saved: { timezone: "" } });
@@ -450,6 +448,16 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await number.press("Enter");
     await tools.getByText("Saved. New turns will use it.").waitFor();
     await expect(number).toHaveValue("40");
+  });
+
+  await check("29 a change made elsewhere mid-save is kept", async ({ toggle, prefWrites }) => {
+    const writes = await prefWrites();
+    writes.delay = 1200;
+    await toggle("Delivery sound").click();
+    await expect.poll(() => writes.sent.length).toBe(1);
+    await post("/v1/hearth/settings", { timezone: "Asia/Tokyo" });
+    await expect.poll(async () => (await prefs()).sound).toBe(false);
+    assert.equal((await prefs()).timezone, "Asia/Tokyo");
   });
 
   assert.deepEqual(failures, []);

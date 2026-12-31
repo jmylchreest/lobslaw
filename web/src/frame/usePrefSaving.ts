@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { hearthApi, type Prefs, type Snapshot } from "../hearth/model";
+import { hearthApi, type Snapshot } from "../hearth/model";
 import { prefQueue, type PrefGroup, type PrefPatch } from "../hearth/prefQueue";
 import { inTime } from "../lib/inTime";
 import type { Status } from "../ui/setting-row";
 
 /** Preference saves outlive the page that asked for them. */
-export function usePrefSaving(accept: (prefs: Prefs) => void, report: (message: string) => void) {
+export function usePrefSaving(accept: (patch: PrefPatch) => void, report: (message: string) => void) {
   const [pending, setPending] = useState<PrefPatch>({});
   const [status, setStatus] = useState<Partial<Record<PrefGroup, Status>>>({});
   const watchers = useRef(0);
   const [queue] = useState(() => prefQueue({
     read: async () => (await hearthApi.get<Snapshot>("", inTime())).prefs,
-    write: next => hearthApi.post("settings", next, inTime()),
+    write: patch => hearthApi.post("settings", patch, inTime()),
     accept,
     unsaved: setPending,
     say: (group, answer) => {

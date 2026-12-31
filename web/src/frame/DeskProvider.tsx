@@ -10,6 +10,7 @@ import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import { useTodayPanelVisibility } from "../hearth/TodayPanel";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
+import type { PrefPatch } from "../hearth/prefQueue";
 import { usePrefSaving } from "./usePrefSaving";
 
 export interface Desk {
@@ -111,9 +112,9 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const acceptPrefs = useCallback((prefs: Snapshot["prefs"]) => {
+  const acceptPrefs = useCallback((patch: PrefPatch) => {
     shown.current = ++asked.current;
-    setState(now => now && { ...now, prefs });
+    setState(now => now && { ...now, prefs: { ...now.prefs, ...patch } });
   }, []);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
