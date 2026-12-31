@@ -3,7 +3,7 @@ import { api, ApiError, type LearnedChange, type LearnedReview } from "../../api
 import { useLoad } from "../../components/ui";
 import { moveFocus } from "../../lib/focus";
 import { oneLine, reveal } from "../../lib/hiddenText";
-import { covers, type Answer } from "../../lib/learnedAnswers";
+import { versionOf, type Answer } from "../../lib/learnedAnswers";
 import { diffLines, type LineDiff } from "../../lib/lineDiff";
 import { Button } from "../../ui/button";
 import { Menu } from "../../ui/menu";
@@ -64,17 +64,17 @@ export function LearnedIdeas({ queue, hobOf }: { queue: LearnedQueue; hobOf: Hob
 function Idea({ reading, row, queue, hobOf, card }: {
   reading: string; row: LearnedReview; queue: LearnedQueue; hobOf: HobOf; card: RefObject<HTMLDivElement | null>;
 }) {
-  const { id, name } = row;
+  const { id } = row;
   const { data, error, reload } = useLoad(() => api.learnedReview(id), [id]);
   const gone = error instanceof ApiError && (error.status === 404 || error.status === 409);
   // The list is out of date if this one has gone.
-  useEffect(() => { if (gone) queue.gone(id, name); }, [gone]);
+  useEffect(() => { if (gone) queue.gone(row); }, [gone]);
   const { open } = queue;
   useEffect(() => { if (data) open(reading, data); }, [data, open, reading]);
   if (gone) return <Notice>This one has already been decided, or has changed.</Notice>;
   if (error) return <Notice action={<Button onClick={() => { moveFocus(document.activeElement, card.current); void reload(); }}>Try again</Button>}>{error.message}</Notice>;
   if (!data) return <p role="status">Opening the proposal…</p>;
-  return <Proposal review={data} hob={hobOf(data.author)} answer={queue.answers[id]} onDecide={queue.decide} onCheck={() => { moveFocus(document.activeElement, card.current); void queue.reload(); }} />;
+  return <Proposal review={data} hob={hobOf(data.author)} answer={queue.answers[versionOf(data)]} onDecide={queue.decide} onCheck={() => { moveFocus(document.activeElement, card.current); void queue.reload(); }} />;
 }
 
 const choice = (approve: boolean) => approve ? "Good idea, keep it" : "No thanks";
@@ -103,8 +103,8 @@ export function Proposal({ review, hob, answer, onDecide, onCheck }: {
   const hidden = [review.name, ...texts(review), ...(change ? texts(change) : [])].some(text => reveal(text) !== text);
   const warnings = review.warnings ?? [];
   const warns = warnings.length + (review.outsideContent ? 1 : 0);
-  const lost = answer?.phase === "lost" && covers(answer, review);
-  const busy = answer?.phase === "sending" || (answer?.phase === "accepted" && covers(answer, review));
+  const lost = answer?.phase === "lost" && !answer.checked;
+  const busy = answer?.phase === "sending" || answer?.phase === "accepted";
   const described = warns ? `${why} ${warned}` : why;
   const choose = (approve: boolean) => { if (read) onDecide(review, approve); };
 
@@ -138,7 +138,7 @@ export function Proposal({ review, hob, answer, onDecide, onCheck }: {
       </dl>
     </details>
     {lost ? <div className="hb-learned-choose">
-      <p id={why}>You chose “{choice(answer.approve)}”, but we could not confirm it. It may still go through, so only the same answer can be sent again.</p>
+      <p id={why}>You chose “{choice(answer.approve)}”, but we could not confirm it. It may still go through, so only the same answer can be sent again until you check.</p>
       <div>
         <Button onClick={onCheck}>Check again</Button>
         <Button tone="primary" describedBy={why} onClick={() => onDecide(review, answer.approve)}>{`Send “${choice(answer.approve)}” again`}</Button>
@@ -147,7 +147,7 @@ export function Proposal({ review, hob, answer, onDecide, onCheck }: {
       {warns > 0 && <p><JumpTo to={warned}>{`Read the ${warns === 1 ? "warning" : `${warns} warnings`} before you choose`}</JumpTo></p>}
       <label><input type="checkbox" checked={read} disabled={busy} onChange={e => setRead(e.target.checked)} /> I have read the instructions and every file above.</label>
       <p id={why}>{busy ? `Sending “${choice(answer!.approve)}”…`
-        : <>{review.active ? "The version you approved stays in use unless you keep this one." : "It is not in use unless you keep it."}{!read && " Tick the box to choose."}</>}</p>
+        : <>{answer ? "It is still waiting. If your first answer arrives late, whichever is taken first counts." : review.active ? "The version you approved stays in use unless you keep this one." : "It is not in use unless you keep it."}{!read && " Tick the box to choose."}</>}</p>
       <div>
         <Button disabled={!read} busy={busy} describedBy={described} onClick={() => choose(false)}>{choice(false)}</Button>
         <Button tone="primary" disabled={!read} busy={busy} describedBy={described} onClick={() => choose(true)}>{choice(true)}</Button>
