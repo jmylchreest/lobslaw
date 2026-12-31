@@ -1,6 +1,7 @@
 import type { Bot, InboxItem, TaskApproval } from "../api";
 import { date, type Snapshot } from "../hearth/model";
 import { inboxSummary } from "../hearth/presentation";
+import { scheduleZone } from "../hearth/schedule";
 import { homeRequests } from "./homeRequests";
 import { underway } from "./today";
 
@@ -31,7 +32,7 @@ function notes(state: Snapshot, read: Reads) {
   return [
     missing.length && `Some records did not load: ${missing.join(", ")}.`,
     read.activity === "part" && "Only the latest hob activity was checked.",
-    checked > 0 && Date.parse(state.now) - checked > STALLED && `Schedules and watches may have stopped. They were last checked ${date(state.last)}.`,
+    checked > 0 && Date.parse(state.now) - checked > STALLED && `Schedules and watches may have stopped. They were last checked ${date(state.last, scheduleZone(state.prefs.timezone))}.`,
   ].filter(note => typeof note === "string");
 }
 
