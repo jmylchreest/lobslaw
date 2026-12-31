@@ -35,7 +35,7 @@ await workshop(async ({ browser, origin, post }) => {
   assert.ok(await button("Catch me up").evaluate(el => document.activeElement === el));
   await page.goto(origin + "/settings/delivery");
   // Settings hides the Today panel for this browser; the header's Today button still opens it as a sheet.
-  const showToday = page.getByRole("checkbox", { name: "Show the Today panel" });
+  const showToday = page.getByRole("switch", { name: "Show the Today panel" });
   assert.equal(await showToday.isChecked(), true);
   await showToday.uncheck();
   await link("Hob home").click();

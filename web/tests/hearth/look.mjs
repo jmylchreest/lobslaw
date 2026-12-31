@@ -77,7 +77,7 @@ await workshop(async ({ browser, origin }) => {
       await assertHobAccessibility(chatTab);
     }
     // A hovered primary button keeps its text readable and still changes colour.
-    const save = chatTab.getByRole("button", { name: "Save preferences", exact: true });
+    const save = chatTab.getByRole("button", { name: "Play sample sound", exact: true });
     const paint = () => save.evaluate(async el => {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       await Promise.all(el.getAnimations().map(animation => animation.finished.catch(() => {})));
@@ -87,8 +87,8 @@ await workshop(async ({ browser, origin }) => {
     const resting = await paint();
     await save.hover();
     const hovered = await paint();
-    assert.notEqual(hovered.background, resting.background, `hovering Save preferences changed nothing at ${width}px`);
-    assert.ok(contrast(hovered.text, hovered.background) >= 4.5, `hovered Save preferences reads at ${contrast(hovered.text, hovered.background).toFixed(2)}:1 at ${width}px`);
+    assert.notEqual(hovered.background, resting.background, `hovering Play sample sound changed nothing at ${width}px`);
+    assert.ok(contrast(hovered.text, hovered.background) >= 4.5, `hovered Play sample sound reads at ${contrast(hovered.text, hovered.background).toFixed(2)}:1 at ${width}px`);
     await chatTab.mouse.move(0, 0);
   }
   const signInTab = await watchPage();

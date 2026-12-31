@@ -10,6 +10,8 @@ import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import { useTodayPanelVisibility } from "../hearth/TodayPanel";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
+import type { PrefPatch } from "../hearth/prefQueue";
+import { usePrefSaving } from "./usePrefSaving";
 
 export interface Desk {
   state: Snapshot;
@@ -36,6 +38,7 @@ export interface Desk {
   setDock: Dispatch<SetStateAction<boolean>>;
   /** Where a chat puts its buttons on phones. */
   topActions: HTMLDivElement | null;
+  prefSaving: ReturnType<typeof usePrefSaving>;
 }
 
 /** Adds what only the frame uses. State may still be loading. */
@@ -88,9 +91,16 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     setDebugMode(value);
   }
 
+  // An older answer must not replace a newer one.
+  const asked = useRef(0);
+  const shown = useRef(0);
+
   const load = useCallback(async () => {
+    const turn = ++asked.current;
     try {
       const data = await hearthApi.get<Snapshot>();
+      if (turn < shown.current) return;
+      shown.current = turn;
       setState(data);
       setError("");
       const ids = new Set((data.deliveries || []).filter(d => d.kind === "result").map(d => d.id));
@@ -98,9 +108,15 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       if (fresh && !document.hidden && data.prefs.sound && !inQuietHours(data.prefs)) void chime();
       seen.current = ids;
     } catch (e) {
-      setError((e as Error).message);
+      if (turn >= shown.current) setError((e as Error).message);
     }
   }, []);
+
+  const acceptPrefs = useCallback((patch: PrefPatch) => {
+    shown.current = ++asked.current;
+    setState(now => now && { ...now, prefs: { ...now.prefs, ...patch } });
+  }, []);
+  const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
   const loadContext = useCallback(async () => {
     const epoch = rosterEpoch.current;
@@ -179,7 +195,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const desk = {
     state, user, team, bots, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads,
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob,
-    debug, setDebug, showDailyBrief, setShowDailyBrief, dock, setDock, topActions, setTopActions,
+    debug, setDebug, showDailyBrief, setShowDailyBrief, dock, setDock, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
     jobDraft, jobAttempts, keepJob: (draft: JobDraft) => { keptJob.current = draft; }, closeJob: () => setJobDraft(undefined),
   };

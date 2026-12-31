@@ -84,77 +84,82 @@ try {
   await page.setViewportSize({ width: 1280, height: 900 });
   rows = fresh();
   await page.goto(`${origin}/settings/delivery`);
-  await page.getByRole("link", { name: "System settings →" }).click();
-  await page.waitForURL(`${origin}/settings/system`);
-  await page.getByRole("heading", { name: "System settings", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
 
   // Zero tool-call cap reads as Unlimited, never 0.
-  const toolsRow = page.locator("form.hb-sys-row", { hasText: "Tool calls per turn" });
-  const tailRow = page.locator("form.hb-sys-row", { hasText: "Recent conversation replayed" });
-  assert.equal(await toolsRow.locator(".hb-sys-now strong").innerText(), "Unlimited");
-  assert.equal(await toolsRow.getByRole("button", { name: "Use file value" }).count(), 0);
+  const toolsRow = page.getByRole("form", { name: "Tool calls in one turn" });
+  const tailRow = page.getByRole("form", { name: "Recent chat to reread, in tokens" });
+  const inRow = (row) => row.evaluate((form) => form.contains(document.activeElement));
+  assert.equal(await toolsRow.getByRole("spinbutton").inputValue(), "");
+  assert.equal(await toolsRow.getByRole("spinbutton").getAttribute("placeholder"), "Unlimited");
+  assert.equal(await toolsRow.getByRole("button").count(), 0);
 
   // Change: PUT carries the revision from the last GET; the page then shows the stored value, who and a reset.
   await toolsRow.getByRole("spinbutton").fill("25");
   await toolsRow.getByRole("button", { name: "Save" }).click();
   await toolsRow.getByText("Saved. New turns will use it.").waitFor();
   assert.deepEqual(writes.at(-1), { method: "PUT", key: keyTools, value: 25, revision: 7 });
-  assert.equal(await toolsRow.locator(".hb-sys-now strong").innerText(), "25");
+  assert.equal(await toolsRow.getByRole("spinbutton").inputValue(), "25");
   await toolsRow.getByText("Changed by user:james").waitFor();
 
   // Inline 400 keeps what was typed.
   failNext = 400;
   await tailRow.getByRole("spinbutton").fill("300");
   await tailRow.getByRole("button", { name: "Save" }).click();
-  const bad = tailRow.getByRole("alert").filter({ hasText: "must exceed compute.context.compact_max_summary_tokens" });
+  const bad = tailRow.getByRole("alert").filter({ hasText: "Must exceed the summary budget (600)" });
   await bad.waitFor();
-  assert.equal((await bad.innerText()).startsWith("Compute.context.tail_tokens must exceed"), true, "Go prefix was not stripped");
-  assert.ok(await tailRow.evaluate((form) => form.contains(document.activeElement)), "focus left the row after a refused save");
+  assert.equal((await bad.innerText()).startsWith("Must exceed"), true, "a Go prefix or config key was not stripped");
+  assert.ok(await inRow(tailRow), "focus left the row after a refused save");
   assert.equal(await tailRow.getByRole("spinbutton").inputValue(), "300");
 
   // 503 gets a retry hint.
   failNext = 503;
   await tailRow.getByRole("button", { name: "Save" }).click();
   await tailRow.getByRole("alert").filter({ hasText: /^The cluster is not ready\. Try again in a moment\.$/ }).waitFor();
-  assert.ok(await tailRow.evaluate((form) => form.contains(document.activeElement)), "focus left the row after a 503");
+  assert.ok(await inRow(tailRow), "focus left the row after a 503");
 
   // Conflict: someone else saved first, so the page reloads to their value and says so.
   raceNext = true;
   await tailRow.getByRole("spinbutton").fill("5000");
   await tailRow.getByRole("button", { name: "Save" }).click();
-  await tailRow.getByRole("alert").filter({ hasText: "Someone else changed this first" }).waitFor();
-  assert.equal(await tailRow.locator(".hb-sys-now strong").innerText(), "99");
-  assert.ok(await tailRow.evaluate((form) => form.contains(document.activeElement)), "focus left the row after a conflict");
+  await tailRow.getByRole("alert").filter({ hasText: "This changed after you opened it" }).waitFor();
+  assert.equal(await tailRow.getByRole("spinbutton").inputValue(), "99");
+  assert.ok(await inRow(tailRow), "focus left the row after a conflict");
   await tailRow.getByText("Changed by user:sam").waitFor();
   // The next save uses the new revision and goes through.
   await tailRow.getByRole("spinbutton").fill("5000");
   await tailRow.getByRole("button", { name: "Save" }).click();
   await tailRow.getByText("Saved. New turns will use it.").waitFor();
   assert.equal(writes.at(-1).value, 5000);
-  assert.ok(await tailRow.evaluate((form) => form.contains(document.activeElement)), "focus left the row after a save");
+  assert.ok(await inRow(tailRow), "focus left the row after a save");
 
   // Reset returns to the file value.
   await tailRow.getByRole("button", { name: "Use file value" }).click();
   await tailRow.getByText("Back to the config.toml value.").waitFor();
   assert.deepEqual(writes.at(-1), { method: "DELETE", key: keyTail, revision: writes.at(-1).revision });
-  assert.equal(await tailRow.locator(".hb-sys-now strong").innerText(), "4,000");
+  assert.equal(await tailRow.getByRole("spinbutton").inputValue(), "4000");
   assert.equal(await tailRow.getByRole("button", { name: "Use file value" }).count(), 0);
-  assert.ok(await tailRow.evaluate((form) => form.contains(document.activeElement)), "focus left the row after a reset");
+  assert.ok(await inRow(tailRow), "focus left the row after a reset");
 
   // A writer sees TOML with a copy button; secrets are hidden.
-  const toml = page.locator(".hb-sys-toml code").first();
+  await page.getByRole("link", { name: "System settings", exact: true }).click();
+  await page.waitForURL(`${origin}/settings/system`);
+  await page.getByRole("heading", { name: "System settings", exact: true }).waitFor();
+  const toml = page.locator(".hb-file-toml code").first();
   await toml.waitFor();
   assert.equal(await toml.evaluate((el) => getComputedStyle(el).whiteSpace), "pre-wrap");
   assert.ok(await toml.evaluate((el) => el.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(el).lineHeight)), "TOML collapsed onto one line");
   await page.getByRole("button", { name: "Copy TOML for gateway.http.port" }).waitFor();
-  await page.locator(".hb-sys-file-row", { hasText: "gateway.telegram.token_ref" }).getByText("Hidden", { exact: true }).waitFor();
+  await page.getByRole("listitem").filter({ hasText: "gateway.telegram.token_ref" }).getByText("Hidden", { exact: true }).waitFor();
 
   // Read-only view: no inputs or buttons, no TOML, and it says why.
   writer = false;
   rows = fresh();
+  await page.goto(`${origin}/settings/delivery`);
+  await page.getByText("You can see these limits but not change them.").waitFor();
+  assert.equal(await page.locator("form.hb-limit :is(input, button)").count(), 0);
   await page.goto(`${origin}/settings/system`);
-  await page.getByText("You can see these settings but not change them.").waitFor();
-  assert.equal(await page.locator(".hb-system-settings input, .hb-system-settings form button").count(), 0);
+  await page.getByText("gateway.http.port").waitFor();
   assert.equal(await page.getByText("port = 8080").count(), 0);
   assert.equal(await page.getByRole("button", { name: /Copy TOML/ }).count(), 0);
 
@@ -163,12 +168,17 @@ try {
     writer = canWrite;
     rows = fresh();
     await page.setViewportSize({ width: 360, height: 760 });
-    await page.goto(`${origin}/settings/system`);
-    await page.getByRole("heading", { name: "Live", exact: true }).waitFor();
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    assert.ok(overflow <= 0, `settings overflowed by ${overflow}px on a phone (writer=${canWrite})`);
+    for (const path of ["/settings/system", "/settings/delivery"]) {
+      await page.goto(`${origin}${path}`);
+      await page.getByRole("heading", { level: 1 }).waitFor();
+      await page.getByText(path === "/settings/system" ? "gateway.http.port" : "Tool calls in one turn").waitFor();
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(overflow <= 0, `${path} overflowed by ${overflow}px on a phone (writer=${canWrite})`);
+    }
     if (canWrite) {
-      const save = await page.locator("form.hb-sys-row").first().getByRole("button", { name: "Save" }).boundingBox();
+      const row = page.getByRole("form", { name: "Tool calls in one turn" });
+      await row.getByRole("spinbutton").fill("12");
+      const save = await row.getByRole("button", { name: "Save" }).boundingBox();
       assert.ok(save && save.x >= 0 && save.x + save.width <= 360 && save.height >= 44, "Save is clipped or too small on a phone");
     }
   }
@@ -180,7 +190,7 @@ try {
   writer = true;
   rows = fresh();
   await phone.goto(`${origin}/settings/system`);
-  await phone.getByRole("heading", { name: "Live", exact: true }).waitFor();
+  await phone.getByText("gateway.http.port").waitFor();
   assert.equal(await phone.evaluate(() => matchMedia("(pointer: coarse)").matches), true);
   const reach = (locator, name) => locator.evaluate((el, name) => {
     el.scrollIntoView({ block: "center" });
@@ -192,11 +202,13 @@ try {
     return { name, height: bottom - top };
   }, name);
   const targets = [
-    await reach(phone.getByRole("link", { name: "Back to delivery settings" }), "back link"),
+    await reach(phone.getByRole("link", { name: "Back to Settings" }), "back link"),
     await reach(phone.getByRole("button", { name: "Copy TOML for gateway.http.port" }), "copy"),
-    await reach(phone.locator("form.hb-sys-row").first().getByRole("spinbutton"), "number input"),
-    await reach(phone.locator("form.hb-sys-row").first().getByRole("button", { name: "Save" }), "save"),
   ];
+  await phone.goto(`${origin}/settings/delivery`);
+  const first = phone.getByRole("form", { name: "Tool calls in one turn" });
+  await first.getByRole("spinbutton").fill("12");
+  targets.push(await reach(first.getByRole("spinbutton"), "number input"), await reach(first.getByRole("button", { name: "Save" }), "save"));
   for (const t of targets) assert.ok(t.height >= 43.5, `${t.name} touch target is ${t.height}px tall`);
   await touch.close();
   assert.deepEqual(errors, []);

@@ -62,7 +62,7 @@ it("keeps Settings, Help, the sample label and the workshop switcher in the acco
   const menu = (demo: boolean) => {
     harness.index = 0;
     harness.values = [true];
-    return renderToStaticMarkup(<MemoryRouter><AccountMenu name="James" demo={demo} groups={[{ id: "ours", name: "Hollow Lane workshop" }, { id: "theirs", name: "Mill workshop" }] as never} team={{ id: "ours", name: "Hollow Lane workshop" } as never} onGroupChange={vi.fn()}/></MemoryRouter>);
+    return renderToStaticMarkup(<MemoryRouter><AccountMenu settled={async () => {}} name="James" demo={demo} groups={[{ id: "ours", name: "Hollow Lane workshop" }, { id: "theirs", name: "Mill workshop" }] as never} team={{ id: "ours", name: "Hollow Lane workshop" } as never} onGroupChange={vi.fn()}/></MemoryRouter>);
   };
   const sample = menu(true);
   expect(sample).toContain('aria-expanded="true"');
