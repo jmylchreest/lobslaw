@@ -87,15 +87,13 @@ export function LoginGate({ children }: { children: ReactNode }) {
     enter(id);
   };
 
-  if (needLogin) return <SignIn onIn={signedIn} error={error} onClearError={() => setError(null)} />;
+  if (needLogin) return <SignIn onIn={signedIn} />;
   if (!userId) return <Stage>{error ? <Unreachable onRetry={refresh} /> : <Opening />}</Stage>;
   return children;
 }
 
-export function SignIn({ onIn, error, onClearError }: {
+export function SignIn({ onIn }: {
   onIn: (session: SessionInfo) => void;
-  error: Error | null;
-  onClearError: () => void;
 }) {
   const [code, setCode] = useState("");
   const [returning] = useState(hasSignedIn);
@@ -122,7 +120,7 @@ export function SignIn({ onIn, error, onClearError }: {
       submitting.current = false;
     }
   }, null);
-  const shown = (!busy ? formError : null) || error;
+  const shown = !busy ? formError : null;
   const errorAt = shown ? signInForm : undefined;
   const errorNote = shown && <div id={`${signInForm}-error`} role="alert"><Err error={shown} signIn={signInForm} /></div>;
 
@@ -144,7 +142,6 @@ export function SignIn({ onIn, error, onClearError }: {
     }
     submitting.current = true;
     setSignInForm(event.currentTarget.id === "token-sign-in" ? "token" : "code");
-    onClearError();
   }
 
   function handleTokenKeyDown(event: KeyboardEvent<HTMLFormElement>) {
