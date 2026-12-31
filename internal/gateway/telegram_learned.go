@@ -103,7 +103,7 @@ func (h *TelegramHandler) showLearned(ctx context.Context, chatID int64, claims 
 	if err != nil {
 		return err
 	}
-	return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": fmt.Sprintf("Decide %q, revision %d. Read the complete review above before approving. Later leaves it pending.", r.Name, r.Revision), "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": "Approve", "callback_data": "learned:approve:" + p.ID}, {"text": "Deny", "callback_data": "learned:deny:" + p.ID}, {"text": "Later", "callback_data": "learned:later:" + p.ID}}}}})
+	return h.botPost(ctx, "sendMessage", map[string]any{"chat_id": chatID, "text": learnedReviewNotes(r) + fmt.Sprintf("Decide %q, revision %d. Read the complete review above before approving. Later leaves it pending.", r.Name, r.Revision), "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{{{"text": "Approve", "callback_data": "learned:approve:" + p.ID}, {"text": "Deny", "callback_data": "learned:deny:" + p.ID}, {"text": "Later", "callback_data": "learned:later:" + p.ID}}}}})
 }
 
 // These callbacks are distinct from tool confirmations: no session or always
