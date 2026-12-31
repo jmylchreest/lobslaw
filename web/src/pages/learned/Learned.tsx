@@ -5,8 +5,8 @@ import { oneLine } from "../../lib/hiddenText";
 import { ScenePage } from "../../templates/scene-page";
 
 export function Learned() {
-  const { bots, setMessage } = useDesk();
-  const queue = useLearnedQueue(setMessage);
+  const { bots, setMessage, keptLearned } = useDesk();
+  const queue = useLearnedQueue(keptLearned, setMessage);
   const { shown } = queue;
   const hobOf = (author?: string) => author?.startsWith("bot:") ? oneLine(botName(bots, author.slice(4))) : undefined;
 

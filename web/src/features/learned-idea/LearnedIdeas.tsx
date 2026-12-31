@@ -3,11 +3,12 @@ import { api, ApiError, type LearnedChange, type LearnedReview } from "../../api
 import { useLoad } from "../../components/ui";
 import { moveFocus } from "../../lib/focus";
 import { oneLine, reveal } from "../../lib/hiddenText";
+import { covers, type Answer } from "../../lib/learnedAnswers";
 import { diffLines, type LineDiff } from "../../lib/lineDiff";
 import { Button } from "../../ui/button";
 import { Menu } from "../../ui/menu";
 import { Notice } from "../../ui/notice";
-import { Body, FirstChange } from "./Body";
+import { Body, JumpTo } from "./Body";
 import { count, linesOf, prose } from "./text";
 import type { LearnedQueue } from "./useLearnedQueue";
 import { currentTitle, provenance } from "./words";
@@ -73,8 +74,10 @@ function Idea({ reading, row, queue, hobOf, card }: {
   if (gone) return <Notice>This one has already been decided, or has changed.</Notice>;
   if (error) return <Notice action={<Button onClick={() => { moveFocus(document.activeElement, card.current); void reload(); }}>Try again</Button>}>{error.message}</Notice>;
   if (!data) return <p role="status">Opening the proposal…</p>;
-  return <Proposal review={data} hob={hobOf(data.author)} busy={queue.deciding.has(id)} onDecide={queue.decide} />;
+  return <Proposal review={data} hob={hobOf(data.author)} answer={queue.answers[id]} onDecide={queue.decide} onCheck={() => { moveFocus(document.activeElement, card.current); void queue.reload(); }} />;
 }
+
+const choice = (approve: boolean) => approve ? "Good idea, keep it" : "No thanks";
 
 const texts = (content: LearnedChange) => [content.description ?? "", content.body ?? "", content.rationale ?? "", ...Object.entries(content.files ?? {}).flat()];
 
@@ -89,8 +92,8 @@ function compare(now: LearnedReview, next: LearnedChange) {
   return found;
 }
 
-export function Proposal({ review, hob, busy, onDecide }: {
-  review: LearnedReview; hob?: string; busy: boolean; onDecide: (review: LearnedReview, approve: boolean) => void;
+export function Proposal({ review, hob, answer, onDecide, onCheck }: {
+  review: LearnedReview; hob?: string; answer?: Answer; onDecide: (review: LearnedReview, approve: boolean) => void; onCheck?: () => void;
 }) {
   const [read, setRead] = useState(false);
   const why = useId(), warned = useId(), base = useId();
@@ -99,7 +102,9 @@ export function Proposal({ review, hob, busy, onDecide }: {
   const diffs = useMemo(() => change ? compare(review, change) : new Map<string, LineDiff | null>(), [review, change]);
   const hidden = [review.name, ...texts(review), ...(change ? texts(change) : [])].some(text => reveal(text) !== text);
   const warnings = review.warnings ?? [];
-  const warns = warnings.length > 0 || review.outsideContent;
+  const warns = warnings.length + (review.outsideContent ? 1 : 0);
+  const lost = answer?.phase === "lost" && covers(answer, review);
+  const busy = answer?.phase === "sending" || (answer?.phase === "accepted" && covers(answer, review));
   const described = warns ? `${why} ${warned}` : why;
   const choose = (approve: boolean) => { if (read) onDecide(review, approve); };
 
@@ -108,7 +113,7 @@ export function Proposal({ review, hob, busy, onDecide }: {
       <h2>{oneLine(review.name)}</h2>
       <p className="hb-learned-from">{from.line}</p>
     </div>
-    {warns && <div className="hb-learned-warnings" id={warned} role="note" aria-label="Before you choose">
+    {warns > 0 && <div className="hb-learned-warnings" id={warned} tabIndex={-1} role="note" aria-label="Before you choose">
       <h3>Before you choose</h3>
       <ul>
         {warnings.map((warning, i) => <li key={i}>{reveal(warning)}</li>)}
@@ -132,14 +137,22 @@ export function Proposal({ review, hob, busy, onDecide }: {
         {change && <><dt>Change’s source turn</dt><dd>{oneLine(change.turnId || "not recorded")}</dd></>}
       </dl>
     </details>
-    <div className="hb-learned-choose">
-      <label><input type="checkbox" checked={read} disabled={busy} onChange={e => setRead(e.target.checked)} /> I have read the instructions and every file above.</label>
-      <p id={why}>{review.active ? "The version you approved stays in use unless you keep this one." : "It is not in use unless you keep it."}{!read && " Tick the box to choose."}</p>
+    {lost ? <div className="hb-learned-choose">
+      <p id={why}>You chose “{choice(answer.approve)}”, but we could not confirm it. It may still go through, so only the same answer can be sent again.</p>
       <div>
-        <Button disabled={!read} busy={busy} describedBy={described} onClick={() => choose(false)}>No thanks</Button>
-        <Button tone="primary" disabled={!read} busy={busy} describedBy={described} onClick={() => choose(true)}>Good idea, keep it</Button>
+        <Button onClick={onCheck}>Check again</Button>
+        <Button tone="primary" describedBy={why} onClick={() => onDecide(review, answer.approve)}>{`Send “${choice(answer.approve)}” again`}</Button>
       </div>
-    </div>
+    </div> : <div className="hb-learned-choose">
+      {warns > 0 && <p><JumpTo to={warned}>{`Read the ${warns === 1 ? "warning" : `${warns} warnings`} before you choose`}</JumpTo></p>}
+      <label><input type="checkbox" checked={read} disabled={busy} onChange={e => setRead(e.target.checked)} /> I have read the instructions and every file above.</label>
+      <p id={why}>{busy ? `Sending “${choice(answer!.approve)}”…`
+        : <>{review.active ? "The version you approved stays in use unless you keep this one." : "It is not in use unless you keep it."}{!read && " Tick the box to choose."}</>}</p>
+      <div>
+        <Button disabled={!read} busy={busy} describedBy={described} onClick={() => choose(false)}>{choice(false)}</Button>
+        <Button tone="primary" disabled={!read} busy={busy} describedBy={described} onClick={() => choose(true)}>{choice(true)}</Button>
+      </div>
+    </div>}
   </>;
 }
 
@@ -154,7 +167,7 @@ function Changes({ diff, total, base, at, old }: { diff: LineDiff | null; total:
     ? `${added.size.toLocaleString("en-GB")} of ${count(total, "line")} changed${extra > 0 ? `, ${count(extra, "line")} removed` : ""}`
     : removed.size ? `${count(removed.size, "line")} removed` : "";
   if (!words) return null;
-  return <p className="hb-learned-counts"><FirstChange to={`${base}${added.size ? "new" : "old"}${at}`}>{words}</FirstChange></p>;
+  return <p className="hb-learned-counts"><JumpTo to={`${base}${added.size ? "new" : "old"}${at}`}>{words}</JumpTo></p>;
 }
 
 /** One version, in full. */

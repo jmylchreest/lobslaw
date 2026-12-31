@@ -21,7 +21,7 @@ function go(event: MouseEvent<HTMLAnchorElement>, id: string) {
   target?.scrollIntoView({ block: "center" });
 }
 
-/** A link to the first marked line. */
-export function FirstChange({ to, children }: { to: string; children: string }) {
-  return <a className="hb-learned-first" href={`#${to}`} onClick={event => go(event, to)}>{children}</a>;
+/** A link that moves to another part of the card. */
+export function JumpTo({ to, children }: { to: string; children: string }) {
+  return <a className="hb-learned-jump" href={`#${to}`} onClick={event => go(event, to)}>{children}</a>;
 }
