@@ -135,11 +135,19 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   // A watch: check, pause, remove.
   const watched = row("Status page");
   await watched.getByRole("button", { expanded: false }).click();
-  // Refused while a scheduled check of it is running.
-  await expect(async () => {
-    await watched.getByRole("button", { name: "Check now" }).click();
-    await page.getByRole("status").filter({ hasText: "Check complete" }).waitFor({ timeout: 2000 });
-  }).toPass({ timeout: 20_000 });
+  const checkNow = watched.getByRole("button", { name: "Check now" }), { id: watchId } = await monitorNamed("Status page");
+  const checked = async () => {
+    const answer = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === `/v1/hearth/monitors/${watchId}`);
+    await checkNow.click();
+    const status = (await answer).status();
+    await expect(checkNow).not.toHaveAttribute("aria-disabled", "true");
+    return status;
+  };
+  let status = await checked();
+  // Refused only while another check is running.
+  for (let tries = 0; status === 409 && tries < 20; tries++) { await page.waitForTimeout(250); status = await checked(); }
+  assert.equal(status, 200, "Check now was refused");
+  await page.getByRole("status").filter({ hasText: "Check complete" }).waitFor();
   await watched.getByText("Saved procedure").click();
   await watched.getByText(/observe/).waitFor();
   await watched.getByText("Check history").click();
