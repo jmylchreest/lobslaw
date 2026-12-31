@@ -169,6 +169,8 @@ await workshop(async ({ browser, origin }) => {
     await context.route(single, route => { reads.push(route); });
     return reads;
   };
+  /** Runs the clock until a read is held. One still going skips its turn. */
+  const nextHeld = (page, reads) => expect.poll(async () => { await page.clock.runFor(5000); return reads.length; }).toBe(1);
 
   await rule("a first read that hangs is asked once, then given up", async open => {
     const { context, page, main, allow } = await open();
@@ -176,6 +178,7 @@ await workshop(async ({ browser, origin }) => {
     put(request("a"));
     await page.goto(`${origin}/approvals/a`);
     await main.getByRole("heading", { name: "Opening the request" }).waitFor();
+    await expect.poll(() => reads.length).toBe(1);
     await page.clock.runFor(20_000);
     assert.equal(reads.length, 1, "reads piled up");
     await expire(page);
@@ -192,6 +195,7 @@ await workshop(async ({ browser, origin }) => {
     await page.goto(`${origin}/approvals/a`);
     await allow.waitFor();
     const reads = await hang(context);
+    await nextHeld(page, reads);
     await page.clock.runFor(20_000);
     assert.equal(reads.length, 1, "reads piled up");
     await expire(page);
@@ -208,8 +212,7 @@ await workshop(async ({ browser, origin }) => {
   await rule("leaving stops a read still going", async open => {
     const { context, page, main, allow } = await ready(open);
     const reads = await hang(context);
-    await page.clock.runFor(5000);
-    await expect.poll(() => reads.length).toBe(1);
+    await nextHeld(page, reads);
     const stopped = page.waitForEvent("requestfailed", request => single(new URL(request.url())));
     await main.getByRole("link", { name: "All requests" }).click();
     await stopped;
