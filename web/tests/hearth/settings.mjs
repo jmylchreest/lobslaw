@@ -283,10 +283,12 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     return route.fulfill({ status: 204 });
   });
   await live.evaluate(() => {
-    const subscription = { endpoint: "https://push.example/hob", toJSON: () => ({ endpoint: "https://push.example/hob", keys: { p256dh: "key", auth: "auth" } }) };
+    const subscription = { endpoint: "https://push.example/hob", unsubscribe: async () => { current = null; return true; }, toJSON: () => ({ endpoint: "https://push.example/hob", keys: { p256dh: "key", auth: "auth" } }) };
     let current = null;
     const pushManager = { getSubscription: async () => current, subscribe: async () => (current = subscription) };
-    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { ready: Promise.resolve({ pushManager }) } });
+    const registration = { pushManager, getNotifications: async () => [] };
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { ready: Promise.resolve(registration), getRegistration: async () => registration } });
+    window.endAlerts = subscription.unsubscribe;
     Notification.requestPermission = () => new Promise(resolve => { window.answerPermission = resolve; });
   });
   const asked = () => live.waitForFunction(() => typeof window.answerPermission === "function");
@@ -300,6 +302,15 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect(push).not.toBeChecked();
   await expect(push).toBeEnabled();
   assert.deepEqual(calls, ["GET", "POST", "DELETE"]);
+  // Another tab signing out ends the alerts while they are being turned on.
+  await live.route("**/v1/push", async route => {
+    if (route.request().method() === "POST") await live.evaluate(() => window.endAlerts());
+    return route.fallback();
+  });
+  await push.click();
+  await live.evaluate(() => window.answerPermission("granted"));
+  await live.getByText("Notifications were turned off meanwhile. Try again.", { exact: true }).waitFor();
+  await expect(push).not.toBeChecked();
   await live.evaluate(() => { delete window.answerPermission; });
   await push.click();
   await asked();
