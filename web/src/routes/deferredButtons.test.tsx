@@ -122,7 +122,7 @@ describe("create bot button", () => {
     const { submit, onCreated } = newBot();
     submit();
     await Promise.all(state.tasks);
-    expect(state.setters[3]).toHaveBeenCalledWith(error);
+    expect(state.setters[1]).toHaveBeenCalledWith(error);
     expect(onCreated).not.toHaveBeenCalled();
     expect(state.navigate).not.toHaveBeenCalled();
     submit();
