@@ -92,23 +92,38 @@ await workshop(async ({ browser, origin }) => {
     assert.deepEqual(moved, [], moved.join("; "));
   });
 
+  // Holds one answer back, for ever if no time is given, and says whether it was asked for.
+  const hold = async (page, late, wait) => {
+    let asked = false;
+    await page.route(url => url.pathname === `/v1/${late}`, async route => {
+      asked = true;
+      if (!wait) return;
+      await page.waitForTimeout(wait);
+      await route.continue();
+    });
+    return () => asked;
+  };
   await step("late answers don't move the page", async () => {
     const moved = await Promise.all([["/hobs", 390, "bots"], ["/hobs/fern", 1440, "bots"], ["/bots/new", 1440, "groups"], ["/jobs/new", 390, "session"], ["/", 390, "task-approvals"]].map(async ([path, width, late]) => {
-      const page = await open("/", { init: watch, viewport: { width, height: 900 } });
-      await page.route(`**/v1/${late}`, async route => { await page.waitForTimeout(400); await route.continue(); });
+      const page = await open("/", { init: watch, viewport: { width, height: 844 } });
+      const asked = await hold(page, late, 400);
       await page.goto(origin + path);
       await page.getByRole("main").getByRole("heading", { level: 1 }).waitFor();
       await page.waitForTimeout(700);
-      return { path, shift: await page.evaluate(() => window.shifted) };
+      assert.ok(asked(), `${path} never asked for ${late}`);
+      return { path, late, shift: await page.evaluate(() => window.shifted) };
     }));
     assert.deepEqual(moved.filter(({ shift }) => shift >= .04), []);
   });
 
   await step("an answer that never comes holds nothing up", async () => {
-    const page = await open("/");
-    await page.route("**/v1/bots", () => new Promise(() => {}));
-    await page.goto(origin + "/schedules");
-    await page.getByRole("main").getByRole("heading", { level: 1 }).waitFor({ timeout: 4000 });
+    await Promise.all(["bots", "task-approvals"].map(async late => {
+      const page = await open("/");
+      const asked = await hold(page, late);
+      await page.goto(origin + "/");
+      await page.getByRole("main").getByRole("heading", { level: 1 }).waitFor({ timeout: 4000 });
+      assert.ok(asked(), `Home never asked for ${late}`);
+    }));
   });
 
   await step("leaving Home never throws the picture away", async () => {
