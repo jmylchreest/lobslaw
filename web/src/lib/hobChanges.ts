@@ -197,12 +197,12 @@ export function noteView(draft: NoteDraft | undefined, saved: string): { text: s
   return { text: draft.text, from, newer: saved !== from ? saved : undefined };
 }
 
-/** Whether a draft is saved, with nothing sent that may still change it. */
+/** Whether a draft is saved, with nothing still on its way. */
 export const noteLanded = (draft: NoteDraft | undefined, saved: string) => draft?.text === saved && !draft.sent;
 
 export const noteKey = (user: string, bot: string) => `note:${user}/${bot}`;
 
-/** Learns from each read of the page. Our own text there is as good as an answer. */
+/** Reading our own text on the page is as good as an answer. */
 export function notesRead(user: string, notes: Record<string, string>) {
   for (const [key, draft] of drafts) {
     if (!key.startsWith(noteKey(user, ""))) continue;
@@ -230,7 +230,7 @@ export async function saveNote(key: string, name: string, saved: string, deps: {
     if (latest) keepNote(key, next(latest));
   });
   const earlier = draft?.sent;
-  // Already settled if the page read it back, or the owner chose a newer one.
+  // Already settled if it was read back or a newer one chosen.
   const landed = (latest: NoteDraft): NoteDraft => latest.sent?.includes(text) ? { text: latest.text, from: text } : latest;
   const left = (latest: NoteDraft): NoteDraft => {
     const sent = latest.sent?.filter((_, at, all) => at !== all.lastIndexOf(text));

@@ -205,7 +205,7 @@ describe("notes", () => {
     expect(run.at.note).toBe("second");
   });
 
-  // Written elsewhere straight after the save, and read by the page, before the save is answered.
+  // Someone else writes, and the page reads it, before the reply comes.
   it.each([["other words", "theirs"], ["the words it began from", "original"]])("keeps a newer note the page has read, with %s, when a slow reply comes", async (_, theirs) => {
     for (const failure of [undefined, lost]) {
       const run = saving(`${theirs} ${!!failure}`, "original");

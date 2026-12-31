@@ -331,7 +331,7 @@ func (s *Service) postCollection(w http.ResponseWriter, r *http.Request, owner, 
 	result(w, map[string]bool{"saved": err == nil}, err)
 }
 
-// saveNote answers with the revision it saved, so a page can tell which note is newer.
+// saveNote answers with its revision, so a page knows which note is newer.
 func (s *Service) saveNote(w http.ResponseWriter, r *http.Request, owner string) {
 	var in struct {
 		Bot, Team, Text string
