@@ -29,6 +29,9 @@ export function useLearnedQueue(kept: Kept<LearnedState>, say: (text: string) =>
     return () => kept.set(state => ({ ...state, here: undefined, news: undefined }));
   }, [kept]);
   useEffect(() => { if (list.data) see(kept, list.data, say); }, [list.data, kept, say]);
+  // The idea is read apart from the list, so it can show a change first.
+  const ahead = !!current && answers[versionOf(current)]?.phase === "lost" && opened?.reading === reading && versionOf(opened.review) !== versionOf(current);
+  useEffect(() => { if (ahead) void list.reload(); }, [ahead]);
   useEffect(() => {
     if (look === looked.current) return;
     looked.current = look;

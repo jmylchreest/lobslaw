@@ -30,6 +30,8 @@ await workshop(async ({ browser, origin }) => {
   };
   const back = async page => { await page.goBack(); await page.waitForURL(origin + "/learned"); };
   const held = world => { let go; world.hold = new Promise(resolve => { go = resolve; }); return () => { world.hold = undefined; go(); }; };
+  const isList = r => new URL(r.url()).pathname === "/v1/learned-reviews";
+  const isIdea = r => decodeURIComponent(new URL(r.url()).pathname) === "/v1/learned-reviews/skill:first";
   const { step, done } = steps(browser);
 
   await step("the version on screen is the one approved, not the list's", async () => {
@@ -110,7 +112,10 @@ await workshop(async ({ browser, origin }) => {
     await card(page).getByText("It is still waiting. If your first answer arrives late, whichever is taken first counts.").waitFor();
     await assertHobAccessibility(page);
     await tick(page).check();
+    // The page reads both again by itself; the change comes after that.
+    const reread = Promise.all([page.waitForResponse(isList), page.waitForResponse(isIdea)]);
     await refuse(page).click();
+    await reread;
     await page.getByRole("button", { name: "Send “No thanks” again" }).waitFor();
     assert.deepEqual(world.decisions.map(({ approve }) => approve), [true, false]);
     world.rows = [proposal("first", { revision: "9007199254740994", digest: "digest-new", body: "Newer steps." })];
@@ -118,6 +123,20 @@ await workshop(async ({ browser, origin }) => {
     await alert(page, "“first” has changed since you answered. We cannot tell whether that answer counted. Read it again before choosing.").waitFor();
     await card(page).getByText("Newer steps.").waitFor();
     await expect(refuse(page)).toBeVisible();
+  });
+
+  await step("a change is said even when the idea shows it before the list", async () => {
+    const { page, world } = await open([proposal("first")]);
+    world.reply = "lost-unmade";
+    world.listed = [proposal("first")];
+    world.rows = [proposal("first", { revision: "9007199254740994", digest: "digest-new", body: "Newer steps." })];
+    const listed = page.waitForResponse(isList);
+    await page.route(url => isIdea({ url: () => url.href }), async route => { await listed; world.listed = undefined; await route.fallback(); });
+    await approve(page);
+    await alert(page, "“first” has changed since you answered. We cannot tell whether that answer counted. Read it again before choosing.").waitFor();
+    await card(page).getByText("Newer steps.").waitFor();
+    await expect(tick(page)).not.toBeChecked();
+    await expect(refuse(page)).toBeDisabled();
   });
 
   await step("a result that comes while away is told there", async () => {
