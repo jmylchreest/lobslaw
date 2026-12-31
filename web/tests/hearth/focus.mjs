@@ -81,6 +81,29 @@ await workshop(async ({ browser, origin }) => {
     }
   });
 
+  await step("a phone returns to its place with focus on something both pages share", async () => {
+    const page = await open("/hobs", { viewport: { width: 390, height: 700 } });
+    await page.route("**/v1/hearth", async route => {
+      const response = await route.fetch(), state = await response.json();
+      await route.fulfill({ response, json: { ...state, prefs: { ...state.prefs, checksPaused: true } } });
+    });
+    await page.reload();
+    const shared = { link: page.getByRole("link", { name: /^Resume on Schedules/ }), main: page.locator("#hearth-main") };
+    const pane = page.locator("#root"), pip = page.getByRole("main").locator('a[href="/hobs/pip"]').first();
+    for (const [name, control] of Object.entries(shared)) {
+      await shared.link.waitFor();
+      await pip.focus();
+      await pane.evaluate(el => el.scrollTo(0, 400));
+      await page.keyboard.press("Enter");
+      await expect(heading(page, "Pip")).toBeFocused();
+      await control.focus();
+      await page.goBack();
+      await pip.waitFor();
+      await expect.poll(() => pane.evaluate(el => el.scrollTop), `lost its place with focus on the ${name}`).toBe(400);
+      await expect(control).toBeFocused();
+    }
+  });
+
   await step("a question waiting in chat is focused before the heading", async () => {
     const page = await open("/hobs"), now = new Date().toISOString();
     const turn = { id: "held", created_at: now, updated_at: now, state: "waiting", event: "needs_confirmation", message: "Read it", data: { promptId: "p1", reason: "Read the notebook?" } };
