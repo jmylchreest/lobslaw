@@ -78,7 +78,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       if (state === "failed") await main(page).getByRole("alert").filter({ hasText: "The site did not answer." }).waitFor();
       if (state === "waiting") {
         // A real request is reviewed, never answered in one click.
-        await main(page).getByRole("button", { name: "Review", exact: true }).waitFor();
+        await main(page).getByRole("link", { name: "Review", exact: true }).waitFor();
         await main(page).getByRole("button", { name: "Ask Fern why", exact: true }).waitFor();
         await expect(main(page).getByRole("button", { name: /Approve|Deny|Allow/ })).toHaveCount(0);
         await main(page).getByRole("link", { name: "Open task evidence", exact: true }).waitFor();

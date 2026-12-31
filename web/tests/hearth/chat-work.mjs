@@ -58,10 +58,10 @@ await workshop(async ({ browser, origin }) => {
   await expect(workMain.locator(".hb-thread-route")).toBeHidden();
   await expect(workMain.getByRole("button", { name: "Stop response", exact: true })).toHaveCount(0);
   await workPage.setViewportSize({ width: 1440, height: 950 });
-  // Team: a hob busy with one of these steps opens this page.
-  await workPage.getByRole("navigation", { name: "Sections", exact: true }).getByRole("link", { name: "Team", exact: true }).click();
-  await workPage.getByRole("heading", { name: "Your team", level: 1, exact: true }).waitFor();
-  const handedCards = workPage.locator(".hb-team-card.working").filter({ has: workPage.getByRole("heading", { name: /^(Fern|Pip)$/ }) });
+  // Hobs: a hob busy with one of these steps opens this page.
+  await workPage.getByRole("navigation", { name: "Sections", exact: true }).getByRole("link", { name: "Hobs", exact: true }).click();
+  await workPage.getByRole("heading", { name: "Three hobs live here", level: 1, exact: true }).waitFor();
+  const handedCards = workPage.locator('.hb-hob-card[data-status="Working"]').filter({ has: workPage.getByRole("heading", { name: /^(Fern|Pip)$/ }) });
   await expect.poll(() => handedCards.getByRole("link", { name: "Open job thread", exact: true }).evaluateAll(links => links.map(link => link.getAttribute("href"))), { message: "no working hob's card opened the chat work's page", timeout: 15_000 })
     .toContain(`/threads/${exampleTurn}`);
   await expect(handedCards.getByRole("link", { name: /^Watch (Fern|Pip) work$/ })).toHaveCount(0);
