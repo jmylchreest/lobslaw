@@ -5,6 +5,7 @@ import type { IconName } from "../ui/icon";
 import type { SearchKind, SearchResponse, SearchResult } from "../lib/model";
 import { HEARTH_GUIDE, hobRole, listTime } from "../lib/presentation";
 import type { Theme } from "../lib/hearthTheme";
+import { cutToBytes } from "../lib/words";
 
 /** How long typing must pause before the workspace is searched. */
 export const SEARCH_DEBOUNCE_MS = 200;
