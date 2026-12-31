@@ -17,6 +17,7 @@ import {
 import { saveOnce, startedAs } from "../../hearth/sent";
 import { browserTimeZone, isTimeZone } from "../../hearth/timezone";
 import { moveFocus } from "../../lib/focus";
+import { inTime } from "../../lib/inTime";
 import { PanelPage } from "../../templates/panel-page";
 import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";
@@ -53,7 +54,7 @@ export function NewJob() {
   const [error, setError] = useState("");
   const [fileError, setFileError] = useState("");
   const [doing, setDoing] = useState<"submit" | "try">();
-  // An earlier try saved this schedule with other settings.
+  // An earlier try was saved with other settings.
   const [changed, setChanged] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [shown, setShown] = useState(round);
@@ -189,22 +190,21 @@ export function NewJob() {
   async function save() {
     const sent = draft.text;
     setChanged(false);
-    const earlier = await saveOnce({
-      lost: memory.lost,
-      key: attempt,
-      body: form.schedule,
-      held: state.schedules ?? [],
-      read: async () => (await hearthApi.get<Snapshot>()).schedules ?? [],
-      send: () => mutate("schedules", form.schedule),
-      where: "Schedules",
+    const saved = await saveOnce(memory, {
+      read: async () => {
+        const { schedules } = await hearthApi.get<Snapshot>("", inTime());
+        await reload();
+        return schedules ?? [];
+      },
+      send: request => mutate("schedules", { ...form.schedule, request }, inTime()),
+      press: "Start the schedule",
     });
-    if (earlier) await reload();
-    if (earlier === "changed") {
+    if (saved === "changed") {
       if (live.current) setChanged(true);
-      else setMessage("Your earlier try saved this schedule with other settings.");
+      else setMessage("Your earlier try was saved with other settings.");
       return;
     }
-    setMessage(earlier ? "Your first try had already saved this schedule." : "Schedule saved.");
+    setMessage("Schedule saved.");
     if (live.current) navigate("/schedules");
     jobForm.clear(sent);
   }
@@ -361,7 +361,7 @@ export function NewJob() {
             )}
             {changed && (
               <Notice action={<ButtonLink to="/schedules">Open Schedules</ButtonLink>}>
-                Your earlier try saved this schedule with other settings. Start the schedule again to add these too.
+                Your earlier try was saved with other settings. Start the schedule again to add these too.
               </Notice>
             )}
             <Toolbar>

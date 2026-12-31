@@ -226,7 +226,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     assert.equal(await schedules("Lost but saved"), 1, "saved twice");
   });
 
-  await check("12b when it can't look it says so, and sends nothing more", async ({ page, text, button }) => {
+  await check("12b when it can't look it says so, and saving again adds nothing", async ({ page, text, button }) => {
     let offline = false, posts = 0;
     await page.route(/\/v1\/hearth$/, route => offline ? route.abort() : route.continue());
     await page.route("**/v1/hearth/schedules", async route => {
@@ -238,13 +238,10 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.goto(origin + "/jobs/new?cadence=daily");
     await text.fill("Lost and unseen");
     await button("Start the schedule").click();
-    await expect(page.getByRole("alert")).toContainText("Check Schedules before trying again");
-    await button("Start the schedule").click();
-    await expect(page.getByRole("alert")).toContainText("Check Schedules before trying again");
-    offline = false;
+    await expect(page.getByRole("alert")).toContainText("may have saved. Pressing Start the schedule again is safe.");
     await button("Start the schedule").click();
     await page.waitForURL(origin + "/schedules");
-    assert.equal(posts, 1);
+    assert.equal(posts, 2);
     assert.equal(await schedules("Lost and unseen"), 1);
   });
 
