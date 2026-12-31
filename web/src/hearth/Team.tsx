@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import type { Bot } from "../api";
 import { useChatSessions } from "../components/ChatSessions";
-import { RequestActions } from "./ApprovalDrawer";
+import { RequestActions } from "./requestActions";
 import { useDesk } from "../frame/DeskProvider";
 import { Portrait } from "./Hearth";
 import { age, hobRole, hobStatus, isActiveJob, listTime, nextRunParts, requestCopy, teamActivity, teamSummary, type ActivityKind, type ActivityRow, type HobStatus } from "./presentation";

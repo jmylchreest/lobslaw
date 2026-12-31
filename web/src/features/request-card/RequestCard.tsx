@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import type { TaskApproval } from "../../api";
-import { RequestActions } from "../../hearth/ApprovalDrawer";
+import { RequestActions } from "../../hearth/requestActions";
 import { HobPortrait } from "../../hearth/HobPortrait";
 import type { Job } from "../../hearth/model";
 import { requestCopy } from "../../hearth/presentation";

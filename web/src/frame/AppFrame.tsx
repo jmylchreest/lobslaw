@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Route, Routes, useLocation, useMatch } from "react-router-dom";
 import { MascotPortrait } from "../components/Mascot";
-import { ApprovalDrawerProvider } from "../hearth/ApprovalDrawer";
+import { RequestActionsProvider } from "../hearth/requestActions";
 import { isDockShortcut } from "../hearth/boardCards";
 import { CommandBar } from "../hearth/CommandBar";
 import { isCommandShortcut } from "../hearth/commandItems";
@@ -100,7 +100,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
         )}
         <MascotPortrait value={renderHearthPortrait}>
         <Beside value={aside.beside}>
-        <ApprovalDrawerProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} botName={id => botName(bots, id)} quietSample={state.demo && !state.chatStarted}
+        <RequestActionsProvider decideSample={(job, action) => mutate(`jobs/${encodeURIComponent(job)}`, { action })} announce={setMessage} quietSample={state.demo && !state.chatStarted}
           threadPath={id => id === aside.shown ? location.pathname : `/bots/${encodeURIComponent(id)}`}>
         <div className={`hb-layout${aside.panel ? " with-chat" : wide ? " wide" : ""}`}>
           {!phone && !wide && <HobList current={chatBot} thread={threadId} onSchedules={onSchedules} />}
@@ -115,7 +115,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
             {jobDraft && <NewJob initial={jobDraft} attempts={jobAttempts} onDraft={keepJob} onClose={closeJob} />}
           </main>
         </div>
-        </ApprovalDrawerProvider>
+        </RequestActionsProvider>
         </Beside>
         </MascotPortrait>
         {phone && sectionNav}

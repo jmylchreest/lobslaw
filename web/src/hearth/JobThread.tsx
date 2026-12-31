@@ -4,7 +4,7 @@ import { Markdown } from "../components/Markdown";
 import { useBotChat } from "../components/ChatSessions";
 import { Composer } from "../components/Composer";
 import { useStoredConversation } from "../routes/BotRoom";
-import { PendingRequestCard } from "./ApprovalDrawer";
+import { PendingRequestCard } from "./requestActions";
 import { useDesk } from "../frame/DeskProvider";
 import { HobPortrait as Portrait } from "./HobPortrait";
 import type { MessageFile } from "../uploads";

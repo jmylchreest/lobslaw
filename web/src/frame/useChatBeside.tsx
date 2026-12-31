@@ -72,6 +72,9 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
       });
       panel.current?.composer();
     },
+    pick(bot) {
+      setPick({ owner, bot });
+    },
     putBack(to, bot) {
       after.current = "widen";
       scroll.current = (location.state as { panelScroll?: number } | null)?.panelScroll ?? 0;
@@ -86,6 +89,7 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
   const beside = useMemo<ContextType<typeof Beside>>(() => fits ? {
     ask: (...args) => latest.current.ask(...args),
     putBack: (...args) => latest.current.putBack(...args),
+    pick: (...args) => latest.current.pick(...args),
   } : undefined, [fits]);
 
   // Focus moves in the same draw as the new page.

@@ -1,0 +1,8 @@
+.hb-meter { display: grid; gap: 2px; min-width: 0; }
+.hb .hb-meter p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin: 0; overflow-wrap: anywhere; }
+.hb .hb-meter p span:last-child { color: var(--hb-muted); }
+.hb-meter progress { display: block; width: 100%; height: 7px; appearance: none; overflow: hidden; border: 0; border-radius: 4px; background: var(--hb-stone); }
+.hb-meter progress::-webkit-progress-bar { background: var(--hb-stone); }
+.hb-meter progress::-webkit-progress-value { border-radius: 4px; background: var(--hb-moss); }
+.hb-meter progress::-moz-progress-bar { border-radius: 4px; background: var(--hb-moss); }
+@media (forced-colors: active) { .hb-meter progress { appearance: auto; } }

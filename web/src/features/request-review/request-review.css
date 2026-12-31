@@ -1,0 +1,62 @@
+/* The request on the left, what to check and what it has used on the right, standing on the ground. */
+.hb-request-review { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 486px) minmax(16px, 1fr) minmax(0, 288px); grid-template-rows: 1fr auto; grid-template-areas: "card . warn" "card . used"; gap: 16px 0; align-items: end; min-width: 0; }
+.hb-review-card { grid-area: card; }
+.hb-review-warning { grid-area: warn; }
+.hb-review-used { grid-area: used; }
+.hb-review-card, .hb-review-warning, .hb-review-used { display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; border-radius: var(--hb-radius-lg); box-shadow: var(--hb-shadow-card); overflow-wrap: anywhere; }
+.hb-review-card { gap: 14px; padding: 24px; background: var(--hb-card); }
+.hb-review-warning { gap: 8px; padding: 18px 20px; background: var(--hb-amber); color: var(--hb-ink); }
+.hb-review-used { gap: 12px; padding: 20px; background: var(--hb-card); }
+.hb .hb-request-review :is(h2, h3, p) { margin: 0; }
+.hb .hb-review-card h2 { font: 600 24px/1.15 var(--hb-sans); letter-spacing: -.02em; text-wrap: balance; }
+.hb .hb-request-review :is(h3, .hb-review-warning h2, .hb-review-used h2) { font: 600 var(--hb-text-title)/1.3 var(--hb-sans); letter-spacing: normal; }
+.hb-review-title { display: flex; align-items: center; gap: 12px; }
+.hb-review-title > div, .hb-review-title > h2 { min-width: 0; }
+.hb-review-title > .hb-portrait { display: none; flex: none; }
+.hb .hb-review-state { color: var(--hb-muted); font-weight: 600; }
+.hb-review-from { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hb .hb-review-from > span, .hb .hb-review-muted { color: var(--hb-muted); }
+.hb-review-summary { white-space: pre-wrap; }
+.hb-review-exact, .hb-review-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.hb-review-card pre { max-width: 100%; }
+.hb .hb-request-review .evidence pre { max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hb .hb-review-said:not(:empty) { padding: 12px 14px; border-radius: var(--hb-radius); background: var(--hb-amber); color: var(--hb-ink); font-weight: 600; }
+.hb .hb-review-said:empty { position: absolute; }
+.hb-review-error { display: grid; justify-items: start; gap: 8px; padding: 12px 14px; border-radius: var(--hb-radius); background: var(--hb-danger-light); color: var(--hb-ink); }
+.hb .hb-review-decision { display: flex; flex-direction: column; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.hb-review-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.hb-review-row:empty, .hb-review-records:empty { display: none; }
+.hb-review-row .hb-request-actions { display: contents; }
+.hb .hb-request-review .hb-btn { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.hb-review-extra { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 14px; }
+.hb .hb-review-extra input { min-height: 46px; background: var(--hb-deep); }
+.hb .hb-request-review .hb-review-ack { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0; color: var(--hb-ink); font: inherit; cursor: pointer; }
+.hb .hb-review-ack input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--hb-moss); }
+.hb .hb-request-review .hb-field > label { color: var(--hb-ink); font: 600 var(--hb-text-body)/1.4 var(--hb-sans); }
+.hb-review-more summary { min-height: 30px; font-weight: 600; cursor: pointer; }
+.hb-review-more > .hb-btn { margin-top: 8px; }
+.hb-review-more dl { display: grid; gap: 4px; margin: 8px 0 0; }
+.hb-review-more dl > div { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.hb-review-more dt { color: var(--hb-muted); }
+.hb-review-more dd { min-width: 0; margin: 0; }
+.hb .hb-review-stop p { color: var(--hb-muted); }
+.hb .hb-review-stop > p + .hb-btn { margin-top: 8px; }
+.hb .hb-request-review .hb-btn.link { display: inline; min-height: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--hb-ink); font: inherit; text-decoration: underline; text-underline-offset: 3px; box-shadow: none; }
+/* A taller press area without moving the sentence. */
+.hb .hb-request-review .hb-btn.link { position: relative; }
+.hb .hb-request-review .hb-btn.link::after { content: ""; position: absolute; inset: -12px -4px; }
+.hb-review-result { border-top: 1px solid var(--hb-rule); padding-top: 14px; }
+/* One column once the card and its neighbours no longer fit. */
+@media (max-width: 1180px) {
+  .hb-request-review { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "warn" "card" "used"; }
+}
+@media (max-width: 660px) {
+  .hb-review-card { padding: 16px; }
+  .hb-review-title > .hb-portrait { display: block; }
+  .hb .hb-review-card h2 { font-size: 22px; }
+  .hb-review-extra { grid-template-columns: minmax(0, 1fr); }
+  .hb-review-decision .hb-review-row > .hb-btn { flex: 1 0 40%; }
+  .hb-review-decision .hb-review-row > .hb-btn.primary { flex-basis: 100%; }
+  .hb .hb-review-more summary { min-height: 44px; }
+}
+@media (forced-colors: active) { .hb-review-card, .hb-review-warning, .hb-review-used { border: 1px solid CanvasText; } }

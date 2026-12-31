@@ -1,30 +1,17 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, type TaskApproval, type TaskChoice } from "../api";
-import { Empty, Err, Spinner, useAsyncAction, useLoad } from "../components/ui";
+import { api, type TaskApproval } from "../api";
+import { Empty, Err, Spinner, useLoad } from "../components/ui";
 import { TaskEvidence } from "../components/TaskEvidence";
-import { Disclosure, StateText, StatusMark, useFeedback } from "../components/Motion";
+import { Disclosure, StateText, StatusMark } from "../components/Motion";
 import { Markdown } from "../components/Markdown";
 import { Mascot } from "../components/Mascot";
 import { BotSource } from "../components/SourceContent";
 import { inboxBotId, sourceBlocks, sourceSubject } from "../sourceBlocks";
+import { stateLabels, stateText, taskCategory } from "../lib/taskDecision";
+import { useTaskDecision } from "../lib/useTaskDecision";
 
 const refreshIntervalMS = 5000;
-const statePrefix = "TASK_APPROVAL_STATE_";
-const stateLabels: Record<string, string> = {
-  waiting: "Needs approval", ready: "Queued", running: "Running", resuming: "Resuming",
-  completed: "Completed", cancelled: "Cancelled", denied: "Denied", expired: "Expired", failed: "Failed", outcome_unknown: "Outcome unknown",
-};
-const stateHelp: Record<string, string> = {
-  waiting: "Review what is being requested, then choose how this task can proceed.",
-  ready: "Approved, waiting for the worker to resume.", running: "The agent is carrying out this task.", resuming: "The agent is continuing from its saved checkpoint.",
-  completed: "This task has finished. Review the result and execution evidence below.", cancelled: "This task was closed. No further work will be authorised.",
-  denied: "The requested permission was denied.", expired: "The task's authority has expired.", outcome_unknown: "The last operation has an uncertain outcome. Review its evidence before deciding what happens next.",
-};
-export function taskState(task: TaskApproval): string {
-  return task.state?.replace(statePrefix, "").toLowerCase() || "unknown";
-}
-
 // Filters only see the loaded page, so a paged list can't speak for every task.
 const emptyTitles: Record<string, { whole: string; page: string }> = {
   all: { whole: "No tasks yet.", page: "No tasks on this page." },
@@ -45,11 +32,7 @@ export function TaskApprovals() {
     return () => clearInterval(timer);
   }, [reload]);
   const records = (data?.records ?? []).filter((task) => !taskId || task.id === taskId);
-  const category = (task: TaskApproval) => {
-    const state = taskState(task);
-    return ["waiting", "outcome_unknown"].includes(state) ? "needs" : ["ready", "running", "resuming"].includes(state) ? "active" : "finished";
-  };
-  const visible = records.filter((task) => taskId || filter === "all" || category(task) === filter);
+  const visible = records.filter((task) => taskId || filter === "all" || taskCategory(task) === filter);
   const names = new Map((bots ?? []).map((bot) => [bot.id, bot.display_name || bot.id]));
   return <div className="wrap tasks-page">
     {taskId && <Link className="back-link" to="/approvals">← All tasks</Link>}
@@ -59,7 +42,7 @@ export function TaskApprovals() {
     </div>
     {!taskId && <div className="chips task-filters" aria-label="Filter tasks">
       {[["all", "All"], ["needs", "Needs you"], ["active", "In progress"], ["finished", "Finished"]].map(([key, label]) => <button key={key} className={`chip${filter === key ? " on" : ""}`} aria-pressed={filter === key} onClick={() => setFilter(key)}>
-        {label}<span className="filter-count">{key === "all" ? records.length : records.filter((task) => category(task) === key).length}</span>
+        {label}<span className="filter-count">{key === "all" ? records.length : records.filter((task) => taskCategory(task) === key).length}</span>
       </button>)}
     </div>}
     {error && <Err error={error} />}
@@ -76,57 +59,14 @@ export function TaskCard({
   reload,
   compact = false,
   actorName,
-  onError,
 }: {
   task: TaskApproval;
   reload: () => void | Promise<void>;
   compact?: boolean;
   actorName?: string;
-  /** Told when an action fails, for example because the task changed under it. */
-  onError?: (error: Error) => void;
 }) {
-  const { pending: busy, run } = useAsyncAction();
-  const [error, setError] = useState<Error | null>(null);
-  const [acknowledge, setAcknowledge] = useState(false);
-  const [calls, setCalls] = useState("0");
-  const [spend, setSpend] = useState("0");
-  const [bytes, setBytes] = useState("0");
-  const notify = useFeedback();
-  useEffect(() => {
-    setAcknowledge(false);
-    setCalls("0");
-    setSpend("0");
-    setBytes("0");
-    setError(null);
-  }, [task.revision, task.state, task.recoverable, task.restartable]);
-  const state = taskState(task);
+  const { state, offers, busy, error, acknowledge, setAcknowledge, calls, setCalls, spend, setSpend, data: bytes, setData: setBytes, validExtra, decide, retry, cancel } = useTaskDecision(task, { reload });
   const operation = task.operation;
-  function act(action: () => Promise<unknown>) {
-    if (busy) return;
-    setError(null);
-    run(async () => {
-      try {
-        await action();
-        await reload();
-        notify("Task decision saved");
-      } catch (err) {
-        setError(err as Error);
-        onError?.(err as Error);
-      }
-    });
-  }
-  function decide(choice: TaskChoice) {
-    const extension =
-      choice === "budget_extension"
-        ? { tool_calls: Number(calls), spend_usd: Number(spend), egress_bytes: Number(bytes) }
-        : undefined;
-    act(() => api.decideTask(task, choice, extension));
-  }
-  const validExtra =
-    [Number(calls), Number(spend), Number(bytes)].every((n) => Number.isFinite(n) && n >= 0) &&
-    Number.isSafeInteger(Number(calls)) &&
-    Number.isSafeInteger(Number(bytes)) &&
-    (Number(calls) > 0 || Number(spend) > 0 || Number(bytes) > 0);
   const name = actorName || task.actor.replace(/^(bot|user):/, "");
   const request = task.transcript?.find((message) => message.role === "user" && message.content)?.content || "";
   const origin = sourceBlocks(request).find((block) => block.kind === "source" && inboxBotId(block.source));
@@ -169,7 +109,7 @@ export function TaskCard({
           <p className="task-help">{operation?.action === "tool:exposed_turn" && operation.summary ? operation.summary : "This turn read untrusted content."}</p>
         </section>
       )}
-      {stateHelp[state] && <p className="task-help">{state === "ready" && task.restarts?.length && !operation ? "Waiting for the worker to retry from the beginning." : stateHelp[state]}</p>}
+      {stateText(task) && <p className="task-help">{stateText(task)}</p>}
       {(operation?.action || operation?.resource) && (
         <section className="task-section">
           <h3 className="lbl">Requested operation</h3>
@@ -232,7 +172,7 @@ export function TaskCard({
       {state === "waiting" && (
         <fieldset className="task-decision" disabled={busy}>
           <legend>Your decision</legend>
-          {operation?.requiresBudgetExtension ? (
+          {offers.includes("budget_extension") ? (
             <>
               <p>Additional allowance only; existing consumption is retained. Zero adds nothing.</p>
               <div className="budget-grid">
@@ -279,14 +219,14 @@ export function TaskCard({
               <button className="btn primary" onClick={() => decide("once")}>
                 Approve once
               </button>
-              {operation?.grantable && (
+              {offers.includes("operation") && (
                 <button className="btn" onClick={() => decide("operation")}>
                   Allow this operation for this task
                 </button>
               )}
-              {operation?.grantable && !!operation.labels?.length && (
+              {offers.includes("risk_labels") && (
                 <button className="btn" onClick={() => decide("risk_labels")}>
-                  Allow {operation.labels.join(", ")} for this task
+                  Allow {operation?.labels?.join(", ")} for this task
                 </button>
               )}
             </>
@@ -314,23 +254,23 @@ export function TaskCard({
               <button
                 className="btn"
                 disabled={!acknowledge}
-                onClick={() => act(() => task.recoverable ? api.recoverTask(task, acknowledge) : api.restartTask(task, acknowledge))}
+                onClick={retry}
               >
                 {task.recoverable ? "Recover for fresh approval" : "Retry"}
               </button>
             </>
           )}
-          <button className="btn danger" onClick={() => act(() => api.cancelTask(task))}>
+          <button className="btn danger" onClick={() => cancel("close")}>
             Close without replay
           </button>
         </fieldset>
       )}
-      {["waiting", "ready", "running", "resuming"].includes(state) && (
+      {offers.includes("cancel") && (
         <>
           {["running", "resuming"].includes(state) && (
             <p>Cancellation stops further authorisation; it cannot undo an action already started.</p>
           )}
-          <button className="btn" disabled={busy} onClick={() => act(() => api.cancelTask(task))}>
+          <button className="btn" disabled={busy} onClick={() => cancel("cancel")}>
             Cancel task
           </button>
         </>

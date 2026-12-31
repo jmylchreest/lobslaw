@@ -24,7 +24,7 @@ export interface AskWhyRequest { bot: string; name: string; title?: string; oper
 /** What Ask why quotes from a request: its job's title and operation, or, when the request is the job's own task and the job is this hob's, only the job, so none of its text sits in the reader's own message. */
 export function askWhyRequest({ bot, name, job, approval, task, demo }: {
   bot: string; name: string; job?: Pick<Job, "title" | "state" | "task"> & Partial<Pick<Job, "id" | "bot">>; approval?: Pick<TaskApproval, "operation">;
-  /** The task the request is about, as the drawer checks it. */
+  /** The task the request is about, as its page checks it. */
   task?: string; demo?: boolean;
 }): AskWhyRequest {
   if (job?.id && job.bot === bot && !!task && job.task === task) return { bot, name, job: job.id };

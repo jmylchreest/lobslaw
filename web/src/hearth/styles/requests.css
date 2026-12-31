@@ -1,0 +1,27 @@
+/* The actions every surface shares, and the request in a hob's thread. */
+
+.hb-request-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Ask why moves focus to the question in the thread; it takes the house ring, which the global rule leaves off tabindex -1. */
+.hb .thread .msg[tabindex="-1"]:focus-visible { outline: 2px solid var(--hb-focus); outline-offset: 2px; border-radius: var(--hb-radius); }
+.hb-label-swap { display: inline-grid; }
+.hb-label-swap > * { grid-area: 1 / 1; }
+.hb-label-swap > .off { visibility: hidden; }
+.hb-inline-error { flex-basis: 100%; margin: 0; color: var(--hb-danger); font-size: var(--hb-text-control); }
+
+/* ---------- the request in the waiting hob's own thread: a flat message and its permission strip ---------- */
+.hb-room .msg.hb-request { align-items: flex-start; }
+.hb-request-context { color: var(--hb-faint); font: 400 var(--hb-text-small)/1.4 var(--hb-sans); }
+.hb .hb-request-question { margin: 2px 0 0; color: var(--hb-ink); font: 400 var(--hb-text-body)/1.55 var(--hb-sans); letter-spacing: normal; }
+.hb-request-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; box-sizing: border-box; width: min(var(--hb-inline-card), 100%); margin-top: 8px; padding: 14px 16px; border-radius: var(--hb-radius); background: var(--hb-amber); overflow-wrap: anywhere; }
+.hb-request-strip > p { flex: 1 1 12em; min-width: 0; margin: 0; color: var(--hb-body); font-size: var(--hb-text-body); line-height: 1.45; }
+.hb-request-strip .hb-btn { min-height: 36px; padding: 0 14px; }
+.hb-request-strip .hb-btn:not(.primary) { background-color: var(--hb-card); }
+
+@media (max-width: 660px) {
+  .hb-request-strip { width: 100%; }
+  /* Each 36px button reaches 5px out to 44px, so a 10px gap lets neighbouring areas meet without overlapping. */
+  .hb-request-strip .hb-request-actions { gap: 10px; }
+  .hb-request-strip .hb-btn { position: relative; }
+  /* A positioned ::before starts inside any border, so 36px buttons reach 5px out to make 44px. */
+  .hb-request-strip .hb-btn::before { content: ""; position: absolute; inset: -5px; }
+}

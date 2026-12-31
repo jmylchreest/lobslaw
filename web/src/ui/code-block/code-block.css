@@ -1,0 +1,3 @@
+.hb .hb-code-block { margin: 0; padding: 14px 16px; border-radius: var(--hb-radius); background: #152230; color: #fff; font: 14px/1.65 var(--hb-mono); white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
+.hb[data-theme="dark"] .hb-code-block { background: #0e1821; }
+@media (forced-colors: active) { .hb .hb-code-block { border: 1px solid CanvasText; } }

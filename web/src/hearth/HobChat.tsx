@@ -7,7 +7,7 @@ import { useLoad } from "../components/ui";
 import { toComposer } from "../features/chat-panel";
 import { useDesk } from "../frame/DeskProvider";
 import { BotRoom, type ConversationPresentation } from "../routes/BotRoom";
-import { PendingRequestCard } from "./ApprovalDrawer";
+import { PendingRequestCard } from "./requestActions";
 import { startersFor } from "./hobStarters";
 import { HobPortrait, renderHearthPortrait } from "./HobPortrait";
 import { Icon } from "./Icon";

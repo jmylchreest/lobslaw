@@ -5,7 +5,7 @@ const css = readFileSync(new URL("./workshop.css", import.meta.url), "utf8");
 const tokensCss = readFileSync(new URL("../ui/styles/tokens.css", import.meta.url), "utf8");
 const sharedCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 const chatCss = readFileSync(new URL("./styles/conversation.css", import.meta.url), "utf8");
-const drawerCss = readFileSync(new URL("./styles/drawer.css", import.meta.url), "utf8");
+const requestsCss = readFileSync(new URL("./styles/requests.css", import.meta.url), "utf8");
 const scheduleCss = readFileSync(new URL("./styles/schedule.css", import.meta.url), "utf8");
 const teamCss = readFileSync(new URL("./styles/team.css", import.meta.url), "utf8");
 const commandCss = readFileSync(new URL("./styles/command-bar.css", import.meta.url), "utf8");
@@ -125,8 +125,8 @@ describe("Hob contrast", () => {
           ".hb-live-job-status:is(.waiting, .uncertain)", ".hb-live-job-status.failed", ".hb-you"]) {
           expect(contrast(declaration(selector, "color", chatCss), declaration(selector, "background", chatCss), values), selector).toBeGreaterThanOrEqual(4.5);
         }
-        for (const [selector, surface] of [[".hb-request-strip > p", "amber"], [".hb-request-context", "card"], [".hb-drawer-head p", "card"], [".hb-drawer-notice", "amber"]]) {
-          expect(contrast(declaration(selector, "color", drawerCss), hb(surface), values), selector).toBeGreaterThanOrEqual(4.5);
+        for (const [selector, surface] of [[".hb-request-strip > p", "amber"], [".hb-request-context", "card"]]) {
+          expect(contrast(declaration(selector, "color", requestsCss), hb(surface), values), selector).toBeGreaterThanOrEqual(4.5);
         }
         for (const selector of [".hb-file-tag", ".hb-command"]) {
           expect(contrast(declaration(selector, "color", chatCss), hb("card"), values), selector).toBeGreaterThanOrEqual(4.5);
@@ -230,7 +230,7 @@ describe("Hob contrast", () => {
     expect(declaration(".hb-eyebrow", "font")).toContain("var(--hb-text-body)");
     expect(css).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(chatCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
-    expect(drawerCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
+    expect(requestsCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(scheduleCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(tokensCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(commandCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);

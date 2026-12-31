@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
-import { ApprovalDrawerProvider } from "../../hearth/ApprovalDrawer";
+import { RequestActionsProvider } from "../../hearth/requestActions";
 import type { Job } from "../../hearth/model";
 import { RequestCard, type RequestCardProps } from "./RequestCard";
 
@@ -9,9 +9,9 @@ vi.mock("../../components/ChatSessions", () => ({ useChatSessions: () => ({ sess
 
 const job = { id: "scan", bot: "fern", title: "Pricing scan", state: "waiting", task: "task-1" } as Job;
 const card = (props: Partial<RequestCardProps> = {}) => renderToStaticMarkup(<MemoryRouter>
-  <ApprovalDrawerProvider decideSample={async () => {}} announce={() => {}} botName={id => id} threadPath={id => `/bots/${id}`}>
+  <RequestActionsProvider decideSample={async () => {}} announce={() => {}} threadPath={id => `/bots/${id}`}>
     <RequestCard bot="fern" name="Fern" job={job} {...props} />
-  </ApprovalDrawerProvider>
+  </RequestActionsProvider>
 </MemoryRouter>);
 
 it("only ever offers review for a real request", () => {
