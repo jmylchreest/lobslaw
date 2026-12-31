@@ -11,10 +11,8 @@ await workshop(async ({ browser, origin }) => {
     await firstPage.goto(origin + "/schedules");
     const examples = firstPage.getByRole("region", { name: "Start with an example", exact: true });
     await expect(examples.getByRole("listitem")).toHaveCount(3);
-    assert.equal(await firstPage.getByRole("region", { name: "Recurring jobs", exact: true }).count(), 0, "an empty schedule table is shown");
-    const about = firstPage.locator(".hb-schedule-about");
-    await expect(about).not.toHaveAttribute("open");
-    await expect(about.getByRole("heading", { name: "The Hearth’s heartbeat" })).toBeHidden();
+    assert.equal(await firstPage.getByRole("switch").count(), 0, "an empty workshop shows a schedule or a watch");
+    await firstPage.getByText("No sources to check yet").waitFor();
     await assertHobAccessibility(firstPage);
     // An example brings its cadence with it, so the weekly one saves as weekly.
     await examples.getByRole("link", { name: "Use Weekly GitHub summary", exact: true }).click();
@@ -44,27 +42,29 @@ await workshop(async ({ browser, origin }) => {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const link = (name) => page.getByRole("link", { name, exact: true });
   await page.goto(origin+"/schedules");
-  await link("Add a monitor").waitFor();
+  await link("Watch something").waitFor();
   await assertNoBreadcrumb(page, "Schedules");
-  await link("Add a monitor").click();
+  await link("Watch something").click();
   await button("Fill sample connection").click();
   await button("Test read-only check").click();
   await page.getByText("Read-only check succeeded: healthy").waitFor();
   await page.getByLabel("Apply a specific fix on a match").check();
   await page.getByLabel("On a match, run this exact action once and check the result.").check();
   await button("Save standing brief").click();
-  await page.getByRole("heading", { name: "Provisioning watch" }).waitFor();
-  await page.getByText(/^Checked: healthy · Last/).waitFor();
+  const watched = page.getByRole("listitem").filter({ has: page.getByRole("switch", { name: "Provisioning watch", exact: true }) });
+  await watched.getByText(/Checked: healthy/).first().waitFor();
+  await watched.getByRole("button", { expanded: false }).click();
   await button("Simulate a failure").click();
   await page.getByText("Sample source now reports failure.").waitFor();
   await button("Check now").click();
-  await page.getByText(/^Fix verified\. Observed: healthy · Last/).waitFor();
+  await watched.getByText(/Fix verified\. Observed: healthy/).first().waitFor();
   await link("New schedule").click();
   assert.equal(await page.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link", { name: "Schedules", exact: true }).getAttribute("href"), "/schedules");
   await page.getByText("Sample jobs",{exact:true}).click();
   await button("Use sample brief").click();
   await page.getByRole("radio", { name: "Every 30 seconds · test" }).check();
   await button("Create schedule").click();
+  await page.getByRole("button", { name: /Every 30 seconds/, expanded: false }).click();
   await button("Run now").click();
   await link("Last job").click();
   await link("Read delivery →").waitFor();
@@ -102,7 +102,7 @@ await workshop(async ({ browser, origin }) => {
     await expect(sentence).toContainText("Asia/Tokyo time");
     await create.click();
     await scheduler.waitForURL(origin + "/schedules");
-    await scheduler.locator(".hb-table-row").filter({ hasText: "Send the morning digest for Tokyo." }).getByText("Every day · 06:30 · Asia/Tokyo", { exact: true }).waitFor();
+    await scheduler.getByRole("listitem").filter({ hasText: "Send the morning digest for Tokyo." }).getByText("Every day at 06:30 · Asia/Tokyo", { exact: true }).waitFor();
     // Custom days: the Summary waits for a day, then lists the next four runs on the chosen days.
     await openBuilder();
     await scheduler.getByLabel("The job", { exact: true }).fill("Summarise the support queue for the team.");
@@ -125,7 +125,7 @@ await workshop(async ({ browser, origin }) => {
     await summary.getByRole("status").filter({ hasText: /^First run: (Mon|Thu) .* at 07:15, America\/Chicago time\.$/ }).waitFor();
     await create.click();
     await scheduler.waitForURL(origin + "/schedules");
-    await scheduler.locator(".hb-table-row").filter({ hasText: "Custom day digest" }).getByText("Mon, Thu · 07:15", { exact: true }).waitFor();
+    await scheduler.getByRole("listitem").filter({ hasText: "Custom day digest" }).getByText("On Mondays and Thursdays at 07:15", { exact: true }).waitFor();
     // Once: the date starts tomorrow in the schedule's zone, and the Summary shows the single run.
     await openBuilder();
     await scheduler.getByLabel("The job", { exact: true }).fill("Check the orchard notebook once.");
@@ -142,20 +142,20 @@ await workshop(async ({ browser, origin }) => {
     await expect(runs).toHaveText([onceLabel]);
     await create.click();
     await scheduler.waitForURL(origin + "/schedules");
-    await scheduler.locator(".hb-table-row").filter({ hasText: "Check the orchard notebook once." }).getByText(`Once · ${onceLabel} · 09:00`, { exact: true }).waitFor();
+    await scheduler.getByRole("listitem").filter({ hasText: "Check the orchard notebook once." }).getByText(`Once, on ${named({ weekday: "long" })} ${day} ${named({ month: "long" })} ${year}, at 09:00`, { exact: true }).waitFor();
     await scheduler.close();
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
   // Phones have no channel list heartbeat, so a pause is said above the page instead.
   await page.goto(origin + "/schedules");
-  await button("Pause automatic source checks").click();
-  await button("Resume automatic source checks").waitFor();
+  await button("Pause all watches").click();
+  await button("Start watching again").waitFor();
   assert.equal(await page.locator(".hb-paused-note").count(), 0, "Schedules repeated its own pause notice");
   // The router treats these as Schedules too, so they mustn't repeat the notice either.
   for (const path of ["/schedules/", "/Schedules"]) {
     await page.goto(origin + path);
-    await button("Resume automatic source checks").waitFor();
+    await button("Start watching again").waitFor();
     assert.equal(await page.locator(".hb-paused-note").count(), 0, `${path} repeated the Schedules pause notice`);
   }
   await page.goto(origin + "/schedules/new");
@@ -163,6 +163,6 @@ await workshop(async ({ browser, origin }) => {
   await page.goto(origin);
   await page.locator(".hb-paused-note").filter({ hasText: "Automatic source checks paused." }).waitFor({ state: "visible" });
   await page.goto(origin + "/schedules");
-  await button("Resume automatic source checks").click();
-  await button("Pause automatic source checks").waitFor();
+  await button("Start watching again").click();
+  await button("Pause all watches").waitFor();
 });

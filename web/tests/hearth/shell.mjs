@@ -112,7 +112,7 @@ await workshop(async ({ browser, origin }) => {
     const fitPage = await fitContext.newPage();
     const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
     // Only Chat and job threads list the hobs; every other page fills the width under the header.
-    for (const [tab, path, heading, hobs] of [["Board", "/board", "Board", 0], ["Inbox", "/inbox", "Inbox", 0], ["Schedules", "/schedules", "A rhythm for your Hobs.", 0], ["Files", "/artifacts", "Files", 0], ["Team", "/hobs", "Your team", 0]]) {
+    for (const [tab, path, heading, hobs] of [["Board", "/board", "Board", 0], ["Inbox", "/inbox", "Inbox", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Files", "/artifacts", "Files", 0], ["Team", "/hobs", "Your team", 0]]) {
       await fitPage.setViewportSize({ width: 1440, height: 950 });
       await fitPage.goto(origin + path);
       await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();

@@ -44,7 +44,7 @@ export function reportChatPath(artifact: Pick<Artifact,"id"|"bot">, version: num
 export const fileHref = (artifact: string, version: number, format: string, shared = false) =>
   `/v1/hearth/${shared ? "shared" : "artifacts"}/${encodeURIComponent(artifact)}/${version}/${encodeURIComponent(format)}`;
 export const labels: Record<string,string> = {queued:"Queued",admitted:"Queued",working:"Working",waiting:"Needs you",delivered:"Delivered",failed:"Failed",cancelled:"Stopped",denied:"Denied",uncertain:"Outcome uncertain"};
-export function date(value?:string) { return value && !value.startsWith("0001") ? new Date(value).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}) : "—"; }
+export function date(value?:string, timeZone?:string) { return value && !value.startsWith("0001") ? new Date(value).toLocaleString([], {timeZone,month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}) : "—"; }
 export function id() { return Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,"0")).join(""); }
 export function inQuietHours(p:Prefs) {
   if (!p.quietStart || !p.quietEnd) return false;

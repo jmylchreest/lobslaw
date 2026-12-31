@@ -1,0 +1,7 @@
+.hb-callout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 18px; border-radius: 18px; background: var(--hb-callout); color: var(--hb-callout-ink); }
+.hb .hb-callout p { display: grid; margin: 0; }
+.hb .hb-callout .hb-btn { background-color: var(--hb-callout-button); color: var(--hb-callout-button-ink); }
+.hb .hb-callout .hb-btn:hover { background-color: var(--hb-callout-button-hover); }
+/* The page's focus ring is too dark for this card. */
+.hb .hb-callout .hb-btn:focus-visible { outline-color: var(--hb-callout-focus); }
+@media (forced-colors: active) { .hb-callout { border: 1px solid; } }

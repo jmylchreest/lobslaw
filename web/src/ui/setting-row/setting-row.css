@@ -1,10 +1,7 @@
-.hb-section:has(> .hb-setting-row) { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; }
-.hb-section:has(> .hb-setting-row) > h2 { padding-bottom: 8px; }
-.hb .hb-section:has(> .hb-setting-row) > p { margin: 0; padding: 8px 0; }
-/* The same where rows or forms sit one level down. */
-.hb-section:has(> * > .hb-setting-row, > form, > .hb-keep-focus) { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; }
-.hb-section:has(> * > .hb-setting-row, > form, > .hb-keep-focus) > h2 { padding-bottom: 8px; }
-.hb .hb-section:has(> * > .hb-setting-row, > form, > .hb-keep-focus) > p { margin: 0; padding: 8px 0; }
+/* Rows and forms may sit one level down. */
+.hb-section:has(> .hb-setting-row, > * > .hb-setting-row, > form) { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; }
+.hb-section:has(> .hb-setting-row, > * > .hb-setting-row, > form) > h2 { padding-bottom: 8px; }
+.hb .hb-section:has(> .hb-setting-row, > * > .hb-setting-row, > form) > p { margin: 0; padding: 8px 0; }
 .hb-setting-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; padding: 10px 0; border-top: 1px solid var(--hb-rule); }
 .hb-setting-text { flex: 1 1 190px; min-width: 0; overflow-wrap: anywhere; }
 .hb .hb-setting-label, .hb .hb-setting-hint { margin: 0; }
