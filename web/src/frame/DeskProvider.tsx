@@ -13,16 +13,10 @@ import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
 import { approvalReader } from "../lib/approvalReader";
 import { inTime, whyNot } from "../lib/inTime";
-import type { Reads } from "../lib/standing";
+import { ACTIVITY_LIMIT, reachesBack, type Reads } from "../lib/standing";
 import { takingTurns } from "../lib/takingTurns";
 import type { PrefPatch } from "../hearth/prefQueue";
 import { usePrefSaving } from "./usePrefSaving";
-
-const ACTIVITY_LIMIT = 200;
-// No task outlives a day, so older work can't be running.
-const TASK_LIFE = 24 * 60 * 60_000;
-const reachesBack = (items: readonly InboxItem[]) =>
-  items.length < ACTIVITY_LIMIT || items.some(item => Date.parse(item.created_at ?? "") < Date.now() - TASK_LIFE);
 
 /** What outlives the New job page. */
 export interface JobForm {
@@ -50,6 +44,9 @@ export interface Desk {
   /** Every hob, in any workshop. */
   roster: Bot[];
   jobStops: Set<string>;
+  /** Jobs whose Start again is still on its way. */
+  restarting: ReadonlySet<string>;
+  setRestarting: (id: string, on: boolean) => void;
   groups: Group[];
   setGroup: (id: string) => void;
   coordinator?: Bot;
@@ -133,6 +130,14 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       setRound(r => r + 1);
     },
   };
+  const [restarting, setRestartingJobs] = useState<ReadonlySet<string>>(new Set<string>());
+  const setRestarting = useCallback((id: string, on: boolean) => setRestartingJobs(ids => {
+    const next = new Set(ids);
+    if (on) next.add(id); else next.delete(id);
+    return next;
+  }), []);
+  // A job seen not working has nothing left to stop.
+  useEffect(() => { for (const job of state?.jobs ?? []) if (job.state !== "working") jobStops.delete(job.id); }, [state, jobStops]);
 
   function setDebug(value: boolean) {
     localStorage.setItem("hob-chat-debug", String(value));
@@ -280,7 +285,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [topActions, setTopActions] = useState<HTMLDivElement | null>(null);
 
   const desk = {
-    state, user, team, bots, roster, jobStops, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
+    state, user, team, bots, roster, jobStops, restarting, setRestarting, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob, jobForm,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,

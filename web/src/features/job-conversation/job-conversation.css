@@ -19,10 +19,6 @@
 .hb .hb-thread-quiet a { color: var(--hb-moss); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .hb .hb-thread-quiet a[href]:focus-visible { outline-color: currentColor; }
 .hb-thread-refused { display: block; color: var(--hb-danger); font-weight: 600; overflow-wrap: anywhere; }
-.hb-thread-busy { display: none; }
-@media (max-width: 660px) {
-  .hb-job-talk { height: clamp(380px, 70dvh, 640px); }
-  .hb-thread-context.busy .hb-thread-busy { display: inline; }
-  .hb-thread-context.busy .hb-thread-route { display: none; }
-}
+.hb-thread-context.busy .hb-thread-route { display: none; }
+@media (max-width: 660px) { .hb-job-talk { height: clamp(380px, 70dvh, 640px); } }
 @media (forced-colors: active) { .hb-job-talk { border: 1px solid CanvasText; } }

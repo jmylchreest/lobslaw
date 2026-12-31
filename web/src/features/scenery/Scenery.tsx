@@ -73,12 +73,12 @@ function Land() {
     {farTrees.map(([x, y, size]) => <Tree key={x} x={x} y={y} size={size} tone="far-tree" />)}
     <path fill="url(#scene-field)" d="M0 700c240-110 460-90 700-40s460 20 740-60v300H0z" />
     {[0, 1, 2, 3, 4].map(i => <path key={i} fill="none" stroke="var(--furrow)" strokeWidth="3" opacity=".4" d={`M${60 + i * 70} 900C${200 + i * 62} 800 ${330 + i * 46} 720 ${470 + i * 30} 652`} />)}
-    <path fill="var(--path)" d="M1010 652c-10 40-70 60-130 100s-90 90-110 148h130c10-60 40-96 110-140s80-70 40-108z" />
+    <path className="lane" fill="var(--path)" d="M1010 652c-10 40-70 60-130 100s-90 90-110 148h130c10-60 40-96 110-140s80-70 40-108z" />
   </Layer>;
 }
 
 function House() {
-  return <g transform="translate(1010 652)">
+  return <g className="house" transform="translate(1010 652)">
     <ellipse cx="-20" cy="4" rx="170" ry="15" fill="#0c1c22" opacity=".25" />
     <g fill="var(--smoke)">{smoke.map(i => <circle key={i} className="puff" style={{ ...startedAt(i * 1.25), transform: `translate(${4 + i * 7}px, ${-10 - i * 26}px) scale(${0.6 + i * 0.32})`, opacity: 0.62 - i * 0.1 }} cx="80" cy="-178" r="11" />)}</g>
     <path d="M66-158h28v70H66z" fill="#7d756d" />

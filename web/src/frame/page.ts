@@ -49,8 +49,5 @@ export function matchPage(pages: readonly Page[], location: Pick<Location, "path
 
 export const litPath = (page?: Page) => page && (page.parent ?? page.path);
 
-/** Approvals light the Home tab without being Home. */
-export function currentPath(page?: Page) {
-  const lit = litPath(page);
-  return lit && (page!.path === lit || page!.path.startsWith(`${lit}/`)) ? lit : undefined;
-}
+/** A link's aria-current: "page" on the page itself, "true" on one inside its section. */
+export const currentMark = (page: Page | undefined, to: string) => litPath(page) !== to ? undefined : page!.path === to ? "page" : "true";

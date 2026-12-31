@@ -172,7 +172,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await main.getByRole("link", { name: /^What people keep asking us/ }).waitFor();
   await expect(inFiles).toHaveCount(0);
   await page.goto(origin);
-  await main.getByRole("region", { name: "New for you", exact: true }).waitFor();
+  await main.getByRole("region", { name: /^(New for you|Delivered today)$/ }).waitFor();
   await expect(onHome).toHaveCount(0);
   await showFiles("?show=archived");
   await expect(inFiles).toHaveCount(1);

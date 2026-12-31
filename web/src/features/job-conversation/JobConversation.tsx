@@ -1,6 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Link } from "react-router-dom";
-import { useBotChat } from "../../components/ChatSessions";
+import { UNCONFIRMED_SEND, useBotChat } from "../../components/ChatSessions";
 import { Composer } from "../../components/Composer";
 import { Markdown } from "../../components/Markdown";
 import { PendingRequestCard } from "../../hearth/ApprovalDrawer";
@@ -29,7 +29,7 @@ export function JobConversation({ ref, thread, name, you, lead, botName, started
   const { session, send, stop, history, aside, showsReplies } = useBotChat(thread.bot);
   useStoredConversation(thread.bot, history);
   const key = threadDraftKey(thread);
-  const { text: draft = "", refused } = session.asides?.[key] ?? {};
+  const { text: draft = "", refused, unsure } = session.asides?.[key] ?? {};
   const root = useRef<HTMLElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const entries = threadEntries(thread, sources, session.messages).filter(entry => entry.kind === "request" || entry.kind === "permission" || entry.kind === "said");
@@ -65,10 +65,11 @@ export function JobConversation({ ref, thread, name, you, lead, botName, started
     void sendReply(send, thread, draft.trim(), name, ids, files).finally(() => setSending(false));
   };
   const busy = elsewhere ? `${name} is busy. You can reply when it finishes.` : undefined;
-  // Phones hide the composer's hint, so there the line above the box says who is busy instead.
+  // The composer's hint is hidden here, so this line says who is busy.
   const failed = !answering && session.turnId && ours.has(session.turnId) ? session.error : null;
   const context = <p className={`hb-thread-context${busy ? " busy" : ""}`}>
     {refused && <span className="hb-thread-refused" role="alert">Not sent. {refused}</span>}
+    {unsure && <span className="hb-thread-refused" role="alert">{UNCONFIRMED_SEND}</span>}
     {busy && <span className="hb-thread-busy">{busy}</span>}
     <span className="hb-thread-route">{thread.kind === "job" ? `${name} gets this job’s request and latest step with your message.` : <>Goes to your chat with {name}. {reachable && <Link to={chat}>Open chat</Link>}</>}</span>
   </p>;
