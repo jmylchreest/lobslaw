@@ -231,6 +231,7 @@ it("dates a file by clock today, weekday this week, then day and month", () => {
   expect(fileTime(at(30), now)).toBe(clock(at(30)));
   expect(fileTime(at(24), now)).toBe(new Date(at(24)).toLocaleDateString([], { weekday: "long" }));
   expect(fileTime(at(23), now)).toBe(new Date(at(23)).toLocaleDateString([], { day: "numeric", month: "long" }));
+});
 
 it("keeps other teams' approvals in their team and includes actors outside every roster", () => {
   const ours = { ...bot, group_id: "ours" };
