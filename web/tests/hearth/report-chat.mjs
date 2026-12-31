@@ -236,7 +236,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await page.goto(origin+"/jobs/pricing-scan");
   await link("Read delivery →").click();
   await page.waitForURL(origin + "/artifacts/pricing-scan?version=1");
-  await page.getByRole("heading", { name: "Findings" }).waitFor();
+  await page.getByRole("main").getByRole("heading", { name: "Findings" }).waitFor();
   // Beside the report first, then widened to the full chat.
   await button("Ask Fern").click();
   const reportChat = page.getByRole("complementary", { name: "Chat", exact: true });
