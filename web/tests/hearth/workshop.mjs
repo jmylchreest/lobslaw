@@ -83,11 +83,13 @@ export async function workshop(checks) {
 
 // Checks the whole Hearth by default; a scope narrows it, for example to an open modal that leaves the rest inert.
 export async function assertHobAccessibility(page, scope = ".hb") {
-  await page.locator(scope).evaluate(el => Promise.all(el.getAnimations({ subtree: true })
-    .filter(animation => animation.effect.getTiming().iterations !== Infinity)
-    .map(animation => animation.finished.catch(() => {}))));
+  await page.locator(scope).waitFor();
   await page.keyboard.press("Tab");
-  const failures = await page.evaluate(scope => {
+  const failures = await page.evaluate(async scope => {
+    // Colours are only read once every fade has ended.
+    const fades = () => document.querySelector(scope).getAnimations({ subtree: true })
+      .filter(animation => animation.playState === "running" && animation.effect.getTiming().iterations !== Infinity);
+    for (let running = fades(); running.length; running = fades()) await Promise.all(running.map(animation => animation.finished.catch(() => {})));
     const failures = [];
     const rgb = value => value.match(/[\d.]+/g).map(Number);
     const luminance = channels => channels.slice(0, 3).reduce((sum, channel, i) => {
