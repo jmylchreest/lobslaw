@@ -6,13 +6,13 @@ const GAP = 6;
 
 export const count = (n: number, thing: string) => `${n.toLocaleString("en-GB")} ${thing}${n === 1 ? "" : "s"}`;
 export const linesOf = (text: string) => text.replace(/\n$/, "").split("\n");
-const show = (line: string) => reveal(line).replace(/[^\S\n]{200,}/g, gap => ` [${count(gap.length, "space")}] `);
+const show = (line: string) => line.split(/([^\S\n]{200,})/).map((part, i) => i % 2 ? ` [${count(part.length, "space")}] ` : reveal(part)).join("");
 
 export interface Part { blank?: number; text: string; marked: boolean }
 
 /** Groups lines so a long blank gap takes one row. */
 export function parts(body: string, marked?: ReadonlySet<number>): Part[] {
-  const lines = linesOf(body).map(show), out: Part[] = [];
+  const lines = linesOf(body), out: Part[] = [];
   let open: string[] = [], isMarked = false;
   const close = () => { if (open.length) out.push({ text: open.join("\n"), marked: isMarked }); open = []; };
   for (let i = 0; i < lines.length;) {
@@ -27,7 +27,7 @@ export function parts(body: string, marked?: ReadonlySet<number>): Part[] {
     const now = !!marked?.has(i);
     if (now !== isMarked) close();
     isMarked = now;
-    open.push(lines[i++]);
+    open.push(show(lines[i++]));
   }
   close();
   return out;
