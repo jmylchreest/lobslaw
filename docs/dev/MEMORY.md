@@ -1101,6 +1101,12 @@ and contents, and refinement rationale. Anything it flags needs human review eve
 `auto` mode: a new artefact stays proposed and its findings are logged at Warn, and a
 refinement waits as a pending revision with its findings in the rationale, leaving the
 active version in force. Clean artefacts and refinements still activate automatically in `auto` mode.
+Opening a proposal for review scans it again; those results are not stored.
+
+`outside_content` on the record and on its pending revision is true when the evidence
+held untrusted content. False means unknown, never clean. It is shown, not acted on, so
+it needs no data contract. Older nodes may drop it when they approve or replace an
+amendment, and refuse to export or import an archive that holds it.
 
 ### Archive, never delete
 

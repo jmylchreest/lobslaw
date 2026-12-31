@@ -88,10 +88,11 @@ export function Watch() {
     setError("");
     setChanged(false);
     void saveOnce(memory, {
+      list: "monitors",
       read: async () => {
-        const { monitors } = await hearthApi.get<Snapshot>("", inTime());
+        const now = await hearthApi.get<Snapshot>("", inTime());
         await reload();
-        return monitors ?? [];
+        return now;
       },
       send: request => mutate("monitors", { ...payload, request }, inTime()),
       press: "Start watching",

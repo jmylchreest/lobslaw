@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/promptguard"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -40,6 +41,7 @@ func (s *SelfTaughtStore) DecideReviewed(ctx context.Context, id string, revisio
 			updated.Body = current.Pending.Body
 			updated.Files = current.Pending.Files
 			updated.Description = current.Pending.Description
+			updated.OutsideContent = current.Pending.OutsideContent
 			updated.Version++
 			updated.Pending = nil
 			if err := s.embed(ctx, updated); err != nil {
@@ -109,6 +111,29 @@ func (f *FSM) applyReviewedArchive(entry *lobslawv1.LogEntry, rec *lobslawv1.Sel
 		}
 		return live.Delete([]byte(entry.Id))
 	})
+}
+
+// selfTaughtInUse reports whether a record's own text is loaded; STALE still is.
+func selfTaughtInUse(rec *lobslawv1.SelfTaughtRecord) bool {
+	return rec.State == lobslawv1.SelfTaughtState_SELF_TAUGHT_STATE_ACTIVE || rec.State == lobslawv1.SelfTaughtState_SELF_TAUGHT_STATE_STALE
+}
+
+// SelfTaughtReviewFindings scans the text of rec that is not yet in use.
+func SelfTaughtReviewFindings(rec *lobslawv1.SelfTaughtRecord) []promptguard.Finding {
+	var findings []promptguard.Finding
+	if !selfTaughtInUse(rec) {
+		findings = scanSelfTaught(rec, "")
+	}
+	if p := rec.Pending; p != nil {
+		amended := &lobslawv1.SelfTaughtRecord{Name: rec.Name, Description: p.Description, Body: p.Body, Files: p.Files}
+		findings = append(findings, scanSelfTaught(amended, p.Rationale)...)
+	}
+	return findings
+}
+
+// SelfTaughtReviewOutsideContent reports whether that text drew on outside content.
+func SelfTaughtReviewOutsideContent(rec *lobslawv1.SelfTaughtRecord) bool {
+	return rec.Pending.GetOutsideContent() || rec.OutsideContent && !selfTaughtInUse(rec)
 }
 
 // SelfTaughtReviewDigest also binds review to content across archive restores,

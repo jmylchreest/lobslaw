@@ -255,6 +255,22 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(hob).toHaveValue("pip");
   });
 
+  await check("U a page left open while the node goes back a version says to reload", async ({ page, text, button }) => {
+    await page.route(/\/v1\/hearth$/, async route => {
+      const response = await route.fetch(), { savesOnce, ...older } = await response.json();
+      await route.fulfill({ response, json: older });
+    });
+    for (const path of ["monitors", "schedules"]) await page.route(`**/v1/hearth/${path}`, route => route.fulfill({ status: 400, json: { error: "invalid or oversized request" } }));
+    for (const [address, press] of [["/schedules/monitor", "Start watching"], ["/jobs/new?cadence=daily", "Start the schedule"]]) {
+      await page.goto(origin + address);
+      if (press === "Start watching") await button("Fill sample connection").click();
+      else await text.fill("After going back");
+      await button(press).click();
+      await expect(alerts(page)).toContainText("Not saved. This page and this node are on different versions. Reload the page and try again.");
+    }
+    await expect(text).toHaveValue("After going back");
+  });
+
   await check("C Try it once keeps the schedule", async ({ page, text, button, radio }) => {
     await page.goto(origin + "/jobs/new?cadence=daily");
     await lose(page, "jobs");

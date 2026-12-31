@@ -191,10 +191,11 @@ export function NewJob() {
     const sent = draft.text;
     setChanged(false);
     const saved = await saveOnce(memory, {
+      list: "schedules",
       read: async () => {
-        const { schedules } = await hearthApi.get<Snapshot>("", inTime());
+        const now = await hearthApi.get<Snapshot>("", inTime());
         await reload();
-        return schedules ?? [];
+        return now;
       },
       send: request => mutate("schedules", { ...form.schedule, request }, inTime()),
       press: "Start the schedule",
