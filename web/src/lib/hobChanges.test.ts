@@ -156,7 +156,7 @@ describe("notes", () => {
       return store(text);
     });
     const read = vi.fn(async () => ({ note: at.note, revision: `${at.revision}`, checksNotes }));
-    const show = (saved: ReadNote, over: string) => { page.note = laterNote({ note: page.note, revision: `${page.revision}` }, saved, over); };
+    const show = (saved: ReadNote, over: string | undefined) => { page.note = laterNote({ note: page.note, revision: `${page.revision}` }, saved, over); };
     return { at, store, look, setMessage, reload, post, read, save: () => saveNote(key, "Fern", page.note, { read, post, show, reload, setMessage }),
       type: (text: string) => { const { from } = noteView(kept(bot), page.note); keepNote(key, { ...kept(bot), from, text }); },
       view: () => noteView(kept(bot), page.note), landed: () => noteLanded(kept(bot), page.note) };
@@ -206,6 +206,25 @@ describe("notes", () => {
   });
 
   it.each([
+    ["fifteen", ["first", "original"]], ["sixteen", ["theirs", "original"]],
+  ])("offers the old note again when %s saw it put back, though the save isn't numbered", async (bot, reads) => {
+    const run = saving(bot, "original");
+    run.post.mockImplementationOnce(async text => {
+      run.store(text);
+      run.type("second");
+      for (const note of reads) { if (note !== run.at.note) run.store(note); run.look(); }
+      return {};
+    });
+    run.reload.mockImplementation(async () => undefined);
+    run.type("first");
+    await run.save();
+    expect(run.view()).toMatchObject({ text: "second", newer: "original" });
+    await run.save();
+    expect(run.post).toHaveBeenCalledTimes(1);
+    expect(run.at.note).toBe("original");
+  });
+
+  it.each([
     ["an older page", "1", "2", "mine"], ["a newer page", "3", "2", "original"], ["the same save", "2", "2", "original"],
     ["no number from the save", "1", undefined, "mine"], ["no number from the page", undefined, "2", "mine"],
   ])("shows the later note, with %s", (_, page, saved, shown) => {
@@ -214,6 +233,7 @@ describe("notes", () => {
 
   it("keeps someone else's note when neither read is numbered", () => {
     expect(laterNote({ note: "theirs" }, { note: "mine" }, "original")).toBe("theirs");
+    expect(laterNote({ note: "original" }, { note: "mine" }, undefined)).toBe("original");
   });
 
   it("saves again after a lost reply was found to have landed, without a refresh", async () => {
