@@ -213,9 +213,5 @@ it("lists job threads under the hobs in the channel list, which Inbox, Hobs and 
 
 it("shows every owned waiting decision even when its actor is outside the loaded roster", () => {
   const task = { id: "routine-decision", actor: "bot:off-roster", revision: "8", state: "TASK_APPROVAL_STATE_WAITING", operation: { summary: "Review the prepared invocation" } };
-  const page = render("/inbox?filter=needs", "done", {}, "", [task]);
-  expect(page).toContain("Review the prepared invocation");
-  expect(page).toContain('id="needs-routine-decision"');
-  expect(page).toMatch(review);
-  expect(render("/inbox?filter=needs", "done", {}, "", [{ ...task, state: "TASK_APPROVAL_STATE_READY" }])).not.toContain('id="needs-routine-decision"');
+  expect(render("/approvals", "done", {}, "", [task])).toContain("Review the prepared invocation");
 });

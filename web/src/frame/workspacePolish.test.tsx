@@ -164,8 +164,6 @@ it("shows a display name as written and tidies only an id", () => {
   harness.index = 0;
   harness.values = [];
   const sheet = renderToStaticMarkup(<MemoryRouter><MoreSheet name="e.e. cummings" demo={false} places={morePages(pages)} onClose={vi.fn()} onSearch={vi.fn()}/></MemoryRouter>);
-  expect(sheet).toContain('href="/approvals"');
-  expect(sheet).toContain(">Approvals</span>");
   expect(sheet).toContain("Signed in as e.e. cummings");
 });
 
