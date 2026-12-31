@@ -9,15 +9,18 @@ import (
 	"strings"
 	"time"
 
+	logfilter "github.com/jmylchreest/slog-logfilter"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/jmylchreest/lobslaw/internal/logging"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 const (
 	taskReviewAction           = "task:review"
 	telegramTaskPageSize int32 = 8
+	hiddenTaskNote             = "Part of this request is hidden here. Open it in the console to see what will run."
 )
 
 var (
@@ -70,6 +73,19 @@ func (h *TelegramHandler) listTasks(ctx context.Context, chatID int64, userID, a
 	return footer, nil
 }
 
+// sharedTaskText is for readers beyond the owner's own page.
+func sharedTaskText(op *pb.TaskOperation) (summary, resource string, hidden bool) {
+	summary, resource = sharedText(op.GetSummary()), sharedText(op.GetResource())
+	return summary, resource, op.GetHasHiddenParts() || summary != op.GetSummary() || resource != op.GetResource()
+}
+
+// sharedText applies the log rule, with marks read as values.
+func sharedText(text string) string {
+	const hidden = "value-hidden-"
+	text = logging.SanitizeText(strings.ReplaceAll(text, logfilter.Redaction, hidden))
+	return strings.ReplaceAll(text, hidden, logfilter.Redaction)
+}
+
 func (h *TelegramHandler) sendTaskReview(ctx context.Context, chatID int64, userID string, task *pb.TaskApprovalRecord) error {
 	// A button must not outlive the task it decides.
 	ttl := min(h.promptTTL(), time.Until(task.GetExpiresAt().AsTime()))
@@ -77,7 +93,14 @@ func (h *TelegramHandler) sendTaskReview(ctx context.Context, chatID int64, user
 		return nil
 	}
 	op := task.GetOperation()
-	details := fmt.Sprintf("Task %s (%s), revision %d\n%s\n%s: %s", task.Id, task.Actor, task.Revision, op.GetSummary(), op.GetAction(), op.GetResource())
+	summary, resource, hidden := sharedTaskText(op)
+	details := fmt.Sprintf("Task %s (%s), revision %d\n%s\n%s: %s", task.Id, task.Actor, task.Revision, summary, op.GetAction(), resource)
+	// Repeated beside the buttons, as long details arrive as a file.
+	note := ""
+	if hidden {
+		note = "\n" + hiddenTaskNote
+	}
+	details += note
 	if err := h.sendReviewText(ctx, chatID, details, "Complete task details.", "task-review.txt"); err != nil {
 		return err
 	}
@@ -91,10 +114,10 @@ func (h *TelegramHandler) sendTaskReview(ctx context.Context, chatID int64, user
 	}
 	deny := map[string]string{"text": "Deny", "callback_data": "task:deny:" + p.ID}
 	if op.GetRequiresBudgetExtension() {
-		return h.sendTaskButtons(ctx, chatID, fmt.Sprintf("Task %s needs a budget extension, which needs the console or the REST API. You can deny it here.", task.Id), deny)
+		return h.sendTaskButtons(ctx, chatID, fmt.Sprintf("Task %s needs a budget extension, which needs the console or the REST API. You can deny it here.", task.Id)+note, deny)
 	}
 	approve := map[string]string{"text": "Approve", "callback_data": "task:approve:" + p.ID}
-	return h.sendTaskButtons(ctx, chatID, fmt.Sprintf("Decide task %s, revision %d: approve this invocation once, or deny the task.", task.Id, task.Revision), approve, deny)
+	return h.sendTaskButtons(ctx, chatID, fmt.Sprintf("Decide task %s, revision %d: approve this invocation once, or deny the task.", task.Id, task.Revision)+note, approve, deny)
 }
 
 func (h *TelegramHandler) sendTaskButtons(ctx context.Context, chatID int64, text string, buttons ...map[string]string) error {

@@ -14,7 +14,6 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
 	"github.com/jmylchreest/lobslaw/internal/ids"
-	"github.com/jmylchreest/lobslaw/internal/logging"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -170,15 +169,35 @@ func cloneTask(r *pb.TaskApprovalRecord) *pb.TaskApprovalRecord {
 }
 func taskMetadata(r *pb.TaskApprovalRecord) *pb.TaskApprovalRecord {
 	r = cloneTask(r)
-	if r.Operation != nil {
-		r.Operation.PreparedFingerprint = ""
-		r.Operation.Resource = logging.SanitizeText(r.Operation.Resource)
-		r.Operation.Summary = logging.SanitizeText(r.Operation.Summary)
+	if op := r.Operation; op != nil {
+		op.PreparedFingerprint = ""
+		// Older records were saved without saying what was hidden.
+		if p := preparedCall(op, r.TurnId, r.Continuation); p != nil {
+			turn.ShowTaskParameters(op, p)
+		}
+		var resource, summary bool
+		op.Resource, resource = turn.OwnerText(op.Resource)
+		op.Summary, summary = turn.OwnerText(op.Summary)
+		op.HasHiddenParts = op.HasHiddenParts || resource || summary
 	}
 	r.Continuation = nil
 	r.Grants = nil
 	r.ClaimedBy = ""
 	return r
+}
+
+// preparedCall finds the saved call an operation is about.
+func preparedCall(op *pb.TaskOperation, turnID string, saved *pb.Continuation) *pb.PreparedToolCall {
+	if op.RequiresBudgetExtension {
+		return nil
+	}
+	for _, message := range saved.GetMessages() {
+		p := message.PreparedToolCall
+		if p != nil && p.CallId == op.CallId && p.ToolName == op.ToolName && p.TurnId == turnID {
+			return p
+		}
+	}
+	return nil
 }
 
 func (s *TaskApprovalStore) CreateTaskApproval(ctx context.Context, q *pb.CreateTaskApprovalRequest) (*pb.CreateTaskApprovalResponse, error) {
@@ -253,13 +272,10 @@ func validateTaskCheckpoint(q *pb.PauseTaskApprovalRequest) error {
 	}
 	// Only server-prepared invocations may resume. This also prevents an older
 	// runner silently dropping the hook output this approval is about.
-	for _, m := range q.Continuation.Messages {
-		p := m.PreparedToolCall
-		if p != nil && p.CallId == q.Operation.CallId && p.ToolName == q.Operation.ToolName && p.TurnId == q.TurnId {
-			return nil
-		}
+	if preparedCall(q.Operation, q.TurnId, q.Continuation) == nil {
+		return status.Error(codes.InvalidArgument, "pending operation has no matching prepared invocation")
 	}
-	return status.Error(codes.InvalidArgument, "pending operation has no matching prepared invocation")
+	return nil
 }
 func (s *TaskApprovalStore) PauseTaskApproval(ctx context.Context, q *pb.PauseTaskApprovalRequest) (*pb.PauseTaskApprovalResponse, error) {
 	if q == nil {
@@ -288,15 +304,9 @@ func (s *TaskApprovalStore) PauseTaskApproval(ctx context.Context, q *pb.PauseTa
 	n.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING
 	n.Operation = proto.Clone(q.Operation).(*pb.TaskOperation)
 	n.Continuation = proto.Clone(q.Continuation).(*pb.Continuation)
-	if !n.Operation.RequiresBudgetExtension {
-		for _, message := range n.Continuation.Messages {
-			p := message.PreparedToolCall
-			if p != nil && p.CallId == n.Operation.CallId && p.ToolName == n.Operation.ToolName && p.TurnId == q.TurnId {
-				if err := turn.ProjectTaskOperation(n.Operation, p); err != nil {
-					return nil, err
-				}
-				break
-			}
+	if p := preparedCall(n.Operation, q.TurnId, n.Continuation); p != nil {
+		if err := turn.ProjectTaskOperation(n.Operation, p); err != nil {
+			return nil, err
 		}
 	}
 	n.WorkRestrictions = turn.CombineRestrictions(n.WorkRestrictions, q.Continuation.WorkRestrictions)
@@ -359,22 +369,28 @@ func (s *TaskApprovalStore) ListTaskApproval(_ context.Context, q *pb.ListTaskAp
 		if r.Owner != q.Owner {
 			return nil
 		}
-		// Count the full stored value as an upper bound on its owner view.
-		// Leave room for the response envelope and derived fields.
-		if len(out.Records) == limit || (len(out.Records) > 0 && pageBytes+len(raw)+32 > types.MaxTaskApprovalResponseBytes-1024) {
-			out.NextAfterId = out.Records[len(out.Records)-1].Id
+		if len(out.Records) == limit {
+			out.NextAfterId = out.Records[limit-1].Id
 			return stop
 		}
 		s.effectiveState(r)
-		pageBytes += len(raw) + 32
+		// The owner's view can be larger than the stored record.
+		r = taskMetadata(r)
+		// Leave room for the response envelope and derived fields.
+		size := proto.Size(r) + 32
+		if len(out.Records) > 0 && pageBytes+size > types.MaxTaskApprovalResponseBytes-1024 {
+			out.NextAfterId = out.Records[len(out.Records)-1].Id
+			return stop
+		}
+		pageBytes += size
 		out.Records = append(out.Records, r)
 		return nil
 	})
 	if err != nil && !errors.Is(err, stop) {
 		return nil, err
 	}
-	for i, r := range out.Records {
-		out.Records[i] = s.ownerTaskMetadata(r)
+	for _, r := range out.Records {
+		s.markRestartable(r)
 	}
 	return out, nil
 }
