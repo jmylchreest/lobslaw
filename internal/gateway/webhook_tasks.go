@@ -38,9 +38,13 @@ func (h *WebhookHandler) writeTask(w http.ResponseWriter, task *pb.TaskApprovalR
 	case pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING:
 		out["status"] = "needs_confirmation"
 		out["needs_confirmation"] = true
-		out["confirmation_reason"] = task.GetOperation().GetSummary()
+		summary, _, hidden := sharedTaskText(task.GetOperation())
+		if hidden {
+			summary += "\n" + hiddenTaskNote
+		}
+		out["confirmation_reason"] = summary
 		out["requires_budget_extension"] = task.GetOperation().GetRequiresBudgetExtension()
-		out["reply"] = "Confirmation required: " + task.GetOperation().GetSummary()
+		out["reply"] = "Confirmation required: " + summary
 	case pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED:
 		out["status"] = "completed"
 		code = http.StatusOK

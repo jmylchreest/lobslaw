@@ -7,7 +7,6 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	"github.com/jmylchreest/lobslaw/internal/logging"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -28,9 +27,18 @@ func ProjectTaskOperation(op *pb.TaskOperation, p *pb.PreparedToolCall) error {
 		return err
 	}
 	op.PreparedFingerprint = fingerprint
-	op.Parameters = make(map[string]string, len(p.Params))
-	for key, value := range p.Params {
-		op.Parameters[logging.SanitizeText(key)] = logging.SanitizeField(key, value)
-	}
+	ShowTaskParameters(op, p)
 	return nil
+}
+
+// ShowTaskParameters fills in the parameters an owner reads before deciding.
+func ShowTaskParameters(op *pb.TaskOperation, p *pb.PreparedToolCall) {
+	op.Parameters = make(map[string]string, len(p.Params))
+	op.HasHiddenParts = false
+	// Names are shown as they are, so none are merged.
+	for name, value := range p.Params {
+		shown, hidden := OwnerParameter(name, value)
+		op.Parameters[name] = shown
+		op.HasHiddenParts = op.HasHiddenParts || hidden
+	}
 }
