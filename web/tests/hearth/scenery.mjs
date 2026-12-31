@@ -71,11 +71,11 @@ await workshop(async ({ browser, origin }) => {
     assert.deepEqual(await button.evaluate(el => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineWidth]), ["solid", "2px"]);
   });
 
+  const watch = () => {
+    window.shifted = 0;
+    new PerformanceObserver(list => { for (const each of list.getEntries()) if (!each.hadRecentInput) window.shifted += each.value; }).observe({ type: "layout-shift", buffered: true });
+  };
   await step("pages open with the picture already in place", async () => {
-    const watch = () => {
-      window.shifted = 0;
-      new PerformanceObserver(list => { for (const each of list.getEntries()) if (!each.hadRecentInput) window.shifted += each.value; }).observe({ type: "layout-shift", buffered: true });
-    };
     const moved = [];
     for (const [width, height] of [[1440, 950], [390, 844]]) {
       const page = await open("/", { init: watch, viewport: { width, height } });
@@ -90,6 +90,25 @@ await workshop(async ({ browser, origin }) => {
       await page.context().close();
     }
     assert.deepEqual(moved, [], moved.join("; "));
+  });
+
+  await step("late answers don't move the page", async () => {
+    const moved = await Promise.all([["/hobs", 390, "bots"], ["/hobs/fern", 1440, "bots"], ["/bots/new", 1440, "groups"], ["/jobs/new", 390, "session"], ["/", 390, "task-approvals"]].map(async ([path, width, late]) => {
+      const page = await open("/", { init: watch, viewport: { width, height: 900 } });
+      await page.route(`**/v1/${late}`, async route => { await page.waitForTimeout(400); await route.continue(); });
+      await page.goto(origin + path);
+      await page.getByRole("main").getByRole("heading", { level: 1 }).waitFor();
+      await page.waitForTimeout(700);
+      return { path, shift: await page.evaluate(() => window.shifted) };
+    }));
+    assert.deepEqual(moved.filter(({ shift }) => shift >= .04), []);
+  });
+
+  await step("an answer that never comes holds nothing up", async () => {
+    const page = await open("/");
+    await page.route("**/v1/bots", () => new Promise(() => {}));
+    await page.goto(origin + "/schedules");
+    await page.getByRole("main").getByRole("heading", { level: 1 }).waitFor({ timeout: 4000 });
   });
 
   await step("leaving Home never throws the picture away", async () => {
