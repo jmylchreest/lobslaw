@@ -310,14 +310,19 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     const owned = (await snapshot()).artifacts.find(a => a.id === "support-report").versions[1];
     const context = await browser.newContext({ serviceWorkers: "block" }), page = await context.newPage();
     await page.goto(origin + "/settings");
+    const reviewer = page.getByRole("button", { name: "Use sample reviewer", exact: true });
+    // Settings first moves to its own address, which is not the reload.
+    await reviewer.waitFor();
     const reloaded = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
-    await page.getByRole("button", { name: "Use sample reviewer", exact: true }).click();
+    await reviewer.click();
     await reloaded;
-    const answer = page.waitForResponse(r => new URL(r.url()).pathname === "/v1/hearth/shared/support-report");
-    await page.goto(origin + "/shared/support-report");
+    const [answer] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === "/v1/hearth/shared/support-report"),
+      page.goto(origin + "/shared/support-report"),
+    ]);
     await page.getByRole("heading", { name: "What people keep asking us", level: 1 }).waitFor();
     assert.match(await page.locator("main").innerText(), /Shared report · version 2/i);
-    assert.deepEqual(Object.keys(await (await answer).json()).sort(), ["id", "title", "versions"]);
+    assert.deepEqual(Object.keys(await answer.json()).sort(), ["id", "title", "versions"]);
     const files = page.getByRole("main").getByRole("button", { name: "Download", exact: true });
     if (owned.files.length > 1) await files.click();
     for (const file of owned.files) {

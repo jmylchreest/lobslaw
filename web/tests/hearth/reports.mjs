@@ -7,6 +7,8 @@ await workshop(async ({ browser, origin, post }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
   const button = (name) => page.getByRole("button", { name, exact: true });
   const switchAccount = async (name) => {
+    // Settings first moves to its own address, which is not the reload.
+    await button(name).waitFor();
     const reloaded = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
     await button(name).click();
     await reloaded;
