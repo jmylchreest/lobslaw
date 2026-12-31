@@ -145,100 +145,118 @@ describe("removeHob", () => {
 
 describe("notes", () => {
   const kept = (key: string) => keptNote(key)!;
-  /** A server that checks the note a save was written over. */
-  const saving = (server: string, checksNotes = true) => {
-    const setMessage = vi.fn(), reload = vi.fn(async () => {}), at = { note: server };
+  /** A server that checks the note a save was written over, and the page's own copy. */
+  const saving = (key: string, saved: string, server = saved, checksNotes = true) => {
+    const at = { note: server }, page = { note: saved }, setMessage = vi.fn();
+    const reload = vi.fn(async () => { page.note = at.note; });
     const post = vi.fn(async (text: string, from: string) => {
       if (at.note !== from && at.note !== text) throw new ApiError(409, "the saved note changed elsewhere");
       at.note = text;
     });
-    return { at, setMessage, reload, post, deps: { read: vi.fn(async () => ({ note: at.note, checksNotes })), post, reload, setMessage } };
+    const read = vi.fn(async () => ({ note: at.note, checksNotes })), show = vi.fn((note: string) => { page.note = note; });
+    return { at, setMessage, reload, post, read, save: () => saveNote(key, "Fern", page.note, { read, post, show, reload, setMessage }),
+      type: (text: string) => { const { from } = noteView(kept(key), page.note); keepNote(key, { ...kept(key), from, text }); },
+      view: () => noteView(kept(key), page.note) };
   };
 
   it("shows the draft, and the newer saved note beside it", () => {
-    expect(noteView(undefined, "a")).toEqual({ text: "a" });
-    expect(noteView({ text: "mine", from: "a" }, "a")).toEqual({ text: "mine", newer: undefined });
-    expect(noteView({ text: "mine", from: "a" }, "theirs")).toEqual({ text: "mine", newer: "theirs" });
-    expect(noteView({ text: "mine more", from: "a", sent: "mine" }, "mine")).toEqual({ text: "mine more", newer: undefined });
+    expect(noteView(undefined, "a")).toEqual({ text: "a", from: "a" });
+    expect(noteView({ text: "mine", from: "a" }, "a")).toEqual({ text: "mine", from: "a" });
+    expect(noteView({ text: "mine", from: "a" }, "theirs")).toEqual({ text: "mine", from: "a", newer: "theirs" });
+    // Put back as it was, so the newer note is the one being changed.
+    expect(noteView({ text: "a", from: "a" }, "theirs")).toEqual({ text: "theirs", from: "theirs" });
   });
 
   it("never saves over a newer note, however late it arrived", async () => {
-    keepNote("one", { text: "mine", from: "a" });
-    const run = saving("theirs");
-    await saveNote("one", "Fern", "a", run.deps);
+    const run = saving("one", "a", "theirs");
+    run.type("mine");
+    await run.save();
     expect(run.at.note).toBe("theirs");
     expect(run.post).toHaveBeenCalledWith("mine", "a");
     expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern were not saved. The saved note changed elsewhere.");
-    await saveNote("one", "Fern", "theirs", run.deps);
+    await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Choose which note to keep first.");
     expect(run.post).toHaveBeenCalledTimes(1);
   });
 
-  it("saves again over its own last save before the page has reloaded", async () => {
-    keepNote("three", { text: "first", from: "a" });
-    const run = saving("a");
-    await saveNote("three", "Fern", "a", run.deps);
-    keepNote("three", { text: "second", from: "a", sent: "first" });
-    await saveNote("three", "Fern", "a", run.deps);
+  it("saves again over its own last save, though the page could not refresh", async () => {
+    const run = saving("three", "original");
+    // Still writing as the save finishes and the refresh fails.
+    run.reload.mockImplementation(async () => run.type("second"));
+    run.type("first");
+    await run.save();
+    expect(run.view()).toEqual({ text: "second", from: "first" });
+    await run.save();
+    expect(run.post).toHaveBeenLastCalledWith("second", "first");
+    expect(run.at.note).toBe("second");
+  });
+
+  it("saves again after a lost reply was found to have landed, without a refresh", async () => {
+    const run = saving("eight", "original");
+    run.reload.mockImplementation(async () => run.type("second"));
+    run.post.mockImplementationOnce(async text => { run.at.note = text; throw lost; });
+    run.type("first");
+    await run.save();
+    expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern saved");
+    await run.save();
     expect(run.at.note).toBe("second");
   });
 
   it("shows a note put back elsewhere after its own save", async () => {
-    keepNote("five", { text: "first", from: "original" });
-    const run = saving("original");
-    run.reload.mockImplementationOnce(async () => {
-      // Still writing, as another tab puts the first note back.
-      keepNote("five", { ...kept("five"), text: "second" });
-      run.at.note = "original";
-    });
-    await saveNote("five", "Fern", "original", run.deps);
-    expect(noteView(kept("five"), "original")).toEqual({ text: "second", newer: "original" });
+    const run = saving("five", "original");
+    run.type("first");
+    await run.save();
+    run.type("second");
+    run.at.note = "original";
+    await run.reload();
+    expect(run.view()).toEqual({ text: "second", from: "first", newer: "original" });
   });
 
-  it("offers the choice after a refusal, even if nothing could be read when it saved", async () => {
-    keepNote("six", { text: "first", from: "original" });
-    const run = saving("original");
-    run.deps.read.mockRejectedValueOnce(lost);
-    await saveNote("six", "Fern", "original", run.deps);
-    keepNote("six", { ...kept("six"), text: "second" });
+  it("offers the choice after a refusal, though the page could not refresh", async () => {
+    const run = saving("six", "original");
+    run.reload.mockImplementation(async () => {});
+    run.type("first");
+    await run.save();
+    run.type("second");
     run.at.note = "original";
-    await saveNote("six", "Fern", "original", run.deps);
+    await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern were not saved. The saved note changed elsewhere.");
-    expect(noteView(kept("six"), "original")).toEqual({ text: "second", newer: "original" });
+    expect(run.view()).toEqual({ text: "second", from: "first", newer: "original" });
   });
 
   it("keeps a lost first save in doubt, whatever refuses the next", async () => {
     const refuse = (code: number, why: string) => async () => { throw new ApiError(code, why); };
-    keepNote("seven", { text: "mine", from: "a" });
-    const run = saving("a", false);
+    const run = saving("seven", "a", "a", false);
+    run.type("mine");
     run.post.mockImplementationOnce(async () => { throw lost; });
-    await saveNote("seven", "Fern", "a", run.deps);
+    await run.save();
     run.post.mockImplementation(refuse(400, "invalid or oversized request"));
-    await saveNote("seven", "Fern", "a", run.deps);
+    await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Your earlier try may have saved, so check the note first. This one was refused: this page and this node are on different versions, so reload the page.");
+    // The earlier try lands late.
     run.at.note = "earlier";
     run.post.mockImplementation(refuse(409, "the saved note changed elsewhere"));
-    await saveNote("seven", "Fern", "a", run.deps);
+    await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern were not saved. The saved note changed, perhaps by your earlier try.");
   });
 
   it("looks again before saying a save failed, and never calls a lost one unsaved", async () => {
-    keepNote("two", { text: "mine", from: "a" });
-    const run = saving("a");
+    const run = saving("two", "a");
+    run.type("mine");
     run.post.mockImplementationOnce(async () => { throw lost; });
-    await saveNote("two", "Fern", "a", run.deps);
+    await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Could not tell whether notes for Fern were saved. Saving again is safe.");
     run.post.mockImplementationOnce(async text => { run.at.note = text; throw lost; });
-    await saveNote("two", "Fern", "a", run.deps);
+    await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern saved");
     expect(run.reload).toHaveBeenCalled();
   });
 
   it("says to reload when the node was put back to an older version", async () => {
-    keepNote("four", { text: "mine", from: "a" });
-    const run = saving("a", false);
+    const run = saving("four", "a", "a", false);
+    run.type("mine");
     run.post.mockRejectedValue(new ApiError(400, "invalid or oversized request"));
-    await saveNote("four", "Fern", "a", run.deps);
+    await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Not saved. This page and this node are on different versions. Reload the page and try again.");
   });
 });

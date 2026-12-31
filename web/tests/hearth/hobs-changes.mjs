@@ -205,6 +205,35 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(notes(page)).toHaveValue("mine");
     await page.close();
   });
+  await step("E4 its own save is never taken for someone else's, though the page can't refresh", async () => {
+    await note("original");
+    const { page } = await open({});
+    await expect(notes(page)).toHaveValue("original");
+    let land;
+    const held = new Promise(resolve => { land = resolve; });
+    await page.route("**/v1/hearth/notes", async route => {
+      await held;
+      await page.route(url => url.pathname === "/v1/hearth", other => other.abort(), { times: 1 });
+      await route.continue();
+    }, { times: 1 });
+    // Counts the choice even if it only flashes up.
+    await page.evaluate(() => {
+      window.clashes = 0;
+      new MutationObserver(() => { if (document.querySelector(".hb-hob-notes-newer")) window.clashes++; }).observe(document.body, { childList: true, subtree: true });
+    });
+    const save = page.getByRole("button", { name: "Save notes" });
+    await notes(page).fill("first");
+    await save.click();
+    await notes(page).fill("second");
+    land();
+    await see(page, "Notes for Fern saved");
+    const sent = page.waitForRequest("**/v1/hearth/notes");
+    await save.click();
+    assert.equal((await sent).postDataJSON().from, "first");
+    await expect.poll(saved).toBe("second");
+    assert.equal(await page.evaluate(() => window.clashes), 0);
+    await page.close();
+  });
   await step("E2 the newer note can be taken instead", async () => {
     await note("first");
     const { page } = await open({});
