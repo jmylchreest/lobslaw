@@ -46,11 +46,6 @@ export function NewJob() {
     const brought = arrival(query, memory.handover, { jobs: state.jobs ?? [], team: team?.id, demo: state.demo });
     return { draft: asRepeat(openingDraft(memory.draft, brought), query.get("repeat"), state.demo), focus: !!memory.handover };
   });
-  // Lost starts that have since shown up are said once, then forgotten.
-  const [returned] = useState(() => sending ? [] : [...memory.attempts].flatMap(([key, request]) => {
-    const job = startedAs(state.jobs, request);
-    return job ? [{ key, job }] : [];
-  }));
   const visit = (location.state as { visit?: string } | null)?.visit ?? location.key;
   const [draft, setDraft] = useState(opening.draft);
   const [runs, setRuns] = useState<RunsPreview>();
@@ -63,6 +58,7 @@ export function NewJob() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [shown, setShown] = useState(round);
   const field = useRef<HTMLTextAreaElement>(null);
+  const starter = useRef<HTMLButtonElement>(null);
   const live = useRef(true);
   const running = useRef(false);
   const statusId = useId();
@@ -86,7 +82,10 @@ export function NewJob() {
     live.current = true;
     memory.draft = opening.draft;
     delete memory.handover;
-    returned.forEach(({ key }) => memory.attempts.delete(key));
+    // Starts that worked are forgotten, unless their words are still here.
+    if (!sending) for (const [key, request] of memory.attempts) {
+      if (key !== attempt && startedAs(state.jobs, request)) memory.attempts.delete(key);
+    }
     // What arrived is read once, so Back and reload can't bring it again.
     address(opening.draft.when);
     if (opening.focus) moveFocus(document.activeElement, field.current);
@@ -110,8 +109,7 @@ export function NewJob() {
   const busy = sending;
   const source = state.jobs?.find(job => job.id === draft.from && (!team || job.team === team.id));
   const attempt = attemptKey({ text: form.job.outcome, bot: form.job.bot, team: form.job.team });
-  const pending = sending ? undefined : startedAs(state.jobs, memory.attempts.get(attempt));
-  const startedJob = pending ?? returned.find(earlier => earlier.key === attempt)?.job;
+  const startedJob = sending ? undefined : startedAs(state.jobs, memory.attempts.get(attempt));
   const files = draft.files ?? [];
   const holds = !!(draft.text || draft.title || draft.context || files.length || draft.from);
 
@@ -141,6 +139,7 @@ export function NewJob() {
 
   function clear() {
     if (running.current || sending) return;
+    if (startedJob) memory.attempts.delete(attempt);
     // It stays the kind of page it was.
     memory.draft = { ...emptyDraft, when: draft.when };
     setDraft(memory.draft);
@@ -168,8 +167,9 @@ export function NewJob() {
   }
 
   // The same request ID until the job is known to have started, so it never starts twice.
-  async function start(keep: boolean) {
+  async function start(keep: boolean, another = false) {
     const sent = draft.text;
+    if (another) memory.attempts.delete(attempt);
     const { request, started } = jobRequest(memory.attempts, { text: form.job.outcome, bot: form.job.bot, team: form.job.team });
     let job: Job;
     try {
@@ -224,10 +224,14 @@ export function NewJob() {
     }
     try {
       const added = { name: file.name, text: await file.text() };
-      const next = [...(memory.draft.files ?? []).filter(other => other.name !== added.name), added];
+      const kept = memory.draft.files ?? [];
+      const next = [...kept.filter(other => other.name !== added.name), added];
       if (newJobForm({ ...memory.draft, files: next }, { bots, team, notes: state.notes, timezone: state.prefs.timezone }).tooLong) {
         setFileError(`${file.name} would make this too long to send. Shorten the context or remove a file.`);
-      } else change({ files: next });
+      } else {
+        change({ files: next });
+        if (kept.some(other => other.name === added.name && other.text !== added.text)) setMessage(`${file.name} replaced the file of that name.`);
+      }
     } catch {
       setFileError("Could not read the file");
     }
@@ -352,7 +356,7 @@ export function NewJob() {
                 // A schedule being set up outlives its trial run.
                 if (when === "now") jobForm.clear(draft.text);
               }}>Open HOB-{startedJob.number}</ButtonLink>}>
-                This has already started as HOB-{startedJob.number}.{!pending && " Starting it again would run it twice."}
+                This has already started as HOB-{startedJob.number}.
               </Notice>
             )}
             {changed && (
@@ -361,12 +365,21 @@ export function NewJob() {
               </Notice>
             )}
             <Toolbar>
-              <Button submit tone="primary" busy={busy} disabled={!!blocked} describedBy={blocked ? statusId : undefined}>
+              <Button submit ref={when === "now" ? starter : undefined} tone="primary" busy={busy} disabled={!!blocked} describedBy={blocked ? statusId : undefined}>
                 {busy && doing === "submit" ? when === "now" ? "Starting…" : "Saving…" : when === "now" ? "Start now" : "Start the schedule"}
               </Button>
               {when !== "now" && (
-                <Button busy={busy} disabled={!!missing} describedBy={missing ? statusId : undefined} onClick={() => void send("try", () => start(true))}>
+                <Button ref={starter} busy={busy} disabled={!!missing} describedBy={missing ? statusId : undefined} onClick={() => void send("try", () => start(true))}>
                   {busy && doing === "try" ? "Starting…" : "Try it once"}
+                </Button>
+              )}
+              {startedJob && !missing && (
+                <Button onClick={() => {
+                  // This button leaves while the job is sent.
+                  moveFocus(document.activeElement, starter.current);
+                  void send(when === "now" ? "submit" : "try", () => start(when !== "now", true));
+                }}>
+                  {when === "now" ? "Start another" : "Try it again"}
                 </Button>
               )}
             </Toolbar>
