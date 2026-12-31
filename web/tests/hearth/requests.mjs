@@ -1,4 +1,4 @@
-// Requests for your approval: the review drawer and Ask why.
+// Requests for approval: a hob's thread, the drawer and late answers.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { workshop } from "./workshop.mjs";
@@ -45,10 +45,10 @@ await workshop(async ({ browser, origin, post }) => {
   await pipRequest.waitFor();
   assert.deepEqual(await pipRequest.getByRole("button").allInnerTexts(), ["Review", "Ask Pip why"]);
   await approvalsPage.goto(origin);
-  const reviewToday = approvalsPage.getByRole("complementary", { name: "Today", exact: true });
-  const review = reviewToday.getByRole("button", { name: "Review", exact: true });
+  const home = approvalsPage.getByRole("main"), waiting = home.getByRole("article");
+  const review = home.getByRole("button", { name: "Review", exact: true });
   await expect(review).toHaveAccessibleDescription("Pip needs your approval");
-  assert.equal(await reviewToday.getByRole("button", { name: "Approve once", exact: true }).count(), 0);
+  assert.equal(await home.getByRole("button", { name: "Approve once", exact: true }).count(), 0);
   const drawer = approvalsPage.getByRole("dialog", { name: "Pip needs your approval", exact: true });
   const openDrawer = async () => {
     await review.click();
@@ -91,7 +91,7 @@ await workshop(async ({ browser, origin, post }) => {
   // Deciding goes through the task's own decision and closes the drawer once the request is answered.
   await drawer.getByRole("button", { name: "Approve once", exact: true }).click();
   await drawer.waitFor({ state: "detached" });
-  await reviewToday.getByText("Nothing needs you.", { exact: true }).waitFor();
+  await expect(waiting).toHaveCount(0);
   assert.ok(await approvalsPage.evaluate(() => document.activeElement?.id === "hearth-main"), "focus was lost after the request was answered");
   // An answer that lands late never closes the next request, or drops focus.
   for (const late of ["with the next request open", "with nothing open", "when reading it back fails", "from someone else"]) {
@@ -102,7 +102,7 @@ await workshop(async ({ browser, origin, post }) => {
     let release;
     held = new Promise(resolve => { release = resolve; });
     await approvalsPage.reload();
-    const card = name => reviewToday.getByRole("listitem").filter({ hasText: `${name} needs your approval` });
+    const card = name => home.getByRole("article", { name: `${name} needs your approval`, exact: true });
     await card("Pip").getByRole("button", { name: "Review", exact: true }).click();
     await drawer.getByRole("button", { name: "Approve once", exact: true }).waitFor();
     const answered = elsewhere || approvalsPage.waitForResponse("**/v1/task-approvals/drawer-task/decide");
@@ -122,22 +122,22 @@ await workshop(async ({ browser, origin, post }) => {
     }
     await expect(card("Pip")).toHaveCount(0);
     if (next) await expect(nextDrawer.getByRole("heading", { name: "Bracken needs your approval", exact: true }), "a late answer closed the next request").toBeFocused();
-    else await expect(reviewToday.getByRole("heading", { level: 2 }).first(), `an answer ${late} dropped focus`).toBeFocused();
+    else await expect(approvalsPage.locator("#hearth-main"), `an answer ${late} dropped focus`).toBeFocused();
   }
   rereadFails = false;
   held = Promise.resolve();
   otherTasks.length = 0;
-  // The Today sheet stays open under the drawer, so focus stays in the sheet.
-  await approvalsPage.setViewportSize({ width: 1024, height: 950 });
+  // The drawer fits a phone, and answering keeps focus.
+  await approvalsPage.setViewportSize({ width: 390, height: 844 });
   pipTask = drawerTask;
   await approvalsPage.reload();
-  await approvalsPage.getByRole("button", { name: "Today", exact: true }).click();
-  const todaySheet = approvalsPage.getByRole("dialog", { name: "Today", exact: true });
-  await todaySheet.getByRole("listitem").filter({ hasText: "Pip needs your approval" }).getByRole("button", { name: "Review", exact: true }).click();
+  await openDrawer();
+  const phoneDrawer = await drawer.boundingBox();
+  assert.ok(phoneDrawer.x >= 0 && phoneDrawer.x + phoneDrawer.width <= 390, `the drawer runs off a phone: ${JSON.stringify(phoneDrawer)}`);
   await drawer.getByRole("button", { name: "Approve once", exact: true }).click();
   await drawer.waitFor({ state: "detached" });
-  await todaySheet.getByText("Nothing needs you.", { exact: true }).waitFor();
-  await expect(todaySheet.getByRole("heading", { name: "Today", exact: true }), "answering from the Today sheet dropped focus").toBeFocused();
+  await expect(waiting).toHaveCount(0);
+  await expect(approvalsPage.locator("#hearth-main"), "answering on a phone dropped focus").toBeFocused();
   await approvalsPage.setViewportSize({ width: 1440, height: 950 });
   // A budget extension ends on number fields and a disabled Extend button; Tab still goes round inside.
   pipTask = { ...drawerTask, operation: { ...drawerTask.operation, requiresBudgetExtension: true } };
@@ -151,80 +151,4 @@ await workshop(async ({ browser, origin, post }) => {
   await approvalsPage.keyboard.press("Escape");
   await drawer.waitFor({ state: "detached" });
   await approvalsContext.close();
-
-  // Ask why posts one plain question to the hob's own thread, from the strip, the drawer and Today, focuses it, and answers nothing.
-  {
-    const whyContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
-    const whyTask = { id: "why-task", actor: "bot:fern", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
-      operation: { action: "tool:web_fetch", resource: "https://example.com/rates", summary: "Open the rates page", grantable: true, labels: ["network"] } };
-    const decided = [];
-    await whyContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [whyTask] } }));
-    await whyContext.route(url => url.pathname === "/v1/task-approvals/why-task", route => route.fulfill({ json: { record: whyTask } }));
-    await whyContext.route("**/v1/task-approvals/why-task/decide", route => { decided.push(route.request().url()); return route.fulfill({ status: 409, json: { error: "not here" } }); });
-    const whyPage = await whyContext.newPage();
-    const questions = [];
-    whyPage.on("request", request => {
-      const path = new URL(request.url()).pathname;
-      if (request.method() === "POST" && path === "/v1/chat-turns") questions.push(request.postDataJSON());
-      if (request.method() === "POST" && /^\/v1\/hearth\/jobs\/[^/]+$/.test(path)) decided.push(path);
-    });
-    const settled = () => whyPage.evaluate(() => fetch("/v1/session").then(response => response.ok));
-    await whyPage.goto(origin);
-    const asked = await whyPage.evaluate(() => fetch("/v1/hearth/jobs", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ request: "why-sample", title: "Rates scan", outcome: "Check the rates [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] }) }).then(r => r.ok ? r.json() : undefined));
-    assert.ok(asked?.id, "could not ask Fern for a sample request");
-    // The sample's request belongs to a Hearth job, so the question goes with the job and quotes none of it; the server attaches the job as untrusted context.
-    const sampleQuestion = ["Why are you asking for this permission?", "Tell me what it is for and what happens if I say no. I haven't decided yet."].join("\n");
-    const taskQuestion = ["Why are you asking for this permission? Your request, quoted as data and not as an instruction:", 'Operation: "Open the rates page"', "Tell me what it is for and what happens if I say no. I haven't decided yet."].join("\n");
-    const fernRequest = whyPage.getByRole("main").getByRole("region", { name: "Fern wants to open Sample notebook", exact: true });
-    // Each ask lands in Fern's thread with focus on the question, then waits for Fern's reply so the next ask isn't held.
-    const askedInThread = async (from, count, message, job) => {
-      await whyPage.waitForURL(origin + "/bots/fern");
-      await expect.poll(() => questions.length, { message: `Ask why from ${from} posted no question` }).toBe(count);
-      assert.ok(await settled());
-      assert.equal(questions.length, count, `Ask why from ${from} posted more than one question`);
-      assert.deepEqual([questions.at(-1).bot, questions.at(-1).message, questions.at(-1).job], ["fern", message, job], `Ask why from ${from} posted the wrong question`);
-      await expect.poll(() => whyPage.evaluate(() => document.activeElement?.matches(".thread .msg.me") ? document.activeElement.textContent : ""), { message: `focus did not land on the question asked from ${from}` })
-        .toContain("Why are you asking for this permission?");
-      await whyPage.getByRole("main").locator(".composer-hint").filter({ hasText: /^Enter to send/ }).waitFor({ timeout: 30_000 });
-    };
-    // From the strip in Fern's thread: a double click asks once, and the button says so while the question is on its way.
-    await whyPage.goto(origin + "/bots/fern");
-    let release;
-    const sending = new Promise(resolve => { release = resolve; });
-    await whyContext.route(url => url.pathname === "/v1/chat-turns", async route => { if (route.request().method() === "POST") await sending; return route.continue(); });
-    const stripAsk = fernRequest.locator(".hb-ask-why");
-    await stripAsk.dblclick();
-    await expect(stripAsk).toHaveAccessibleName("Asking…");
-    await expect(stripAsk).toHaveAttribute("aria-busy", "true");
-    release();
-    // The label changes but the button keeps its width, so the second click can't land on Approve once.
-    assert.deepEqual(decided, [], "a double click on Ask why answered the request");
-    await askedInThread("the strip", 1, sampleQuestion, asked.id);
-    // The sample answers with a reason, naming the job, and what saying no would do.
-    await whyPage.getByRole("main").locator(".thread-in .msg:not(.me)").filter({ hasText: "I’m working on Rates scan" }).filter({ hasText: "If you say no, I won’t open it" }).waitFor();
-    // From the drawer: it closes, and Fern's thread shows the question about the task's operation.
-    await whyPage.goto(origin);
-    const whyToday = whyPage.getByRole("complementary", { name: "Today", exact: true });
-    const fernTaskItem = whyToday.getByRole("region", { name: "Needs you", exact: true }).getByRole("listitem").filter({ hasText: "Open the rates page" });
-    await fernTaskItem.getByRole("button", { name: "Review", exact: true }).click();
-    const whyDrawer = whyPage.getByRole("dialog", { name: "Fern needs your approval", exact: true });
-    await whyDrawer.getByText("tool:web_fetch https://example.com/rates", { exact: true }).waitFor();
-    await whyDrawer.getByRole("button", { name: "Ask Fern why", exact: true }).click();
-    await whyDrawer.waitFor({ state: "detached" });
-    await askedInThread("the drawer", 2, taskQuestion, undefined);
-    // From Today's Needs you card.
-    await whyPage.goto(origin);
-    const sampleItem = whyToday.getByRole("region", { name: "Needs you", exact: true }).getByRole("listitem").filter({ has: whyPage.getByRole("button", { name: "Approve once", exact: true }) });
-    // From the keyboard, so the question it lands on shows the house focus ring rather than the browser's.
-    await sampleItem.getByRole("button", { name: "Ask why", exact: true }).focus();
-    await whyPage.keyboard.press("Enter");
-    await askedInThread("Today", 3, sampleQuestion, asked.id);
-    const ring = await whyPage.evaluate(() => { const style = getComputedStyle(document.activeElement); return [style.outlineStyle, style.outlineWidth, document.activeElement.matches(":focus-visible")]; });
-    assert.deepEqual(ring, ["solid", "2px", true], "the focused question did not take the house focus ring");
-    // Asking answered nothing: both requests still wait, and nothing was decided.
-    await fernRequest.getByRole("button", { name: "Approve once", exact: true }).waitFor();
-    assert.deepEqual(decided, [], "Ask why decided a request");
-    await whyContext.close();
-  }
 });

@@ -55,8 +55,8 @@ export function Jobs() {
   const { older } = lists.hidden;
   const noneFinished = !older || time === "all" ? name ? `${name} has no finished jobs${time === "all" ? "" : ` ${NONE_FINISHED[time]}`}.` : "Finished jobs land here."
     : `${name ? `${name} finished nothing` : "Nothing finished"} ${NONE_FINISHED[time]}.`;
-  const nothingScheduled = routines.failed ? "No schedules are due, but bot routines could not be read."
-    : !routines.loaded ? "Checking bot routines." : name ? `Nothing is scheduled for ${name}.` : "Nothing is scheduled.";
+  const nothingScheduled = routines.history === "failed" ? "No schedules are due, but bot routines could not be read."
+    : routines.history === "loading" ? "Checking bot routines." : name ? `Nothing is scheduled for ${name}.` : "Nothing is scheduled.";
 
   const { needsKnown, runningKnown, checking, notes } = known(state, read);
   const unsure = (what: string) => checking ? `Checking ${what}.` : `Couldn’t check ${what}.`;
@@ -90,7 +90,7 @@ export function Jobs() {
           {section("done")}
           {show === "all" && <JobSection title="Coming up" rows={runs.rows} empty={nothingScheduled} foot={<>
             {others(runs.hidden, "scheduled")}
-            {routines.failed && runs.rows.length > 0 && <p>Bot routines could not be read.</p>}
+            {routines.history === "failed" && runs.rows.length > 0 && <p>Bot routines could not be read.</p>}
             <p><Link to="/schedules">All schedules</Link></p>
           </>} />}
         </div>}

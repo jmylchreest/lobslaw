@@ -7,7 +7,7 @@ export type Written = Pick<SettingRow, "key" | "value" | "source">;
 
 export const idle: Outcome = { status: "idle" };
 
-export const overtaken = "Someone else changed this first. The latest value is shown; check it and save again if you still want your change.";
+export const overtaken = "This changed after you opened it. The latest value is shown; check it and save again if you still want your change.";
 
 export function shown(row: SettingRow, value: number | undefined) {
   if (value === undefined) return "Not set";
@@ -52,14 +52,7 @@ function inTurn<T>(job: () => Promise<T>): Promise<T> {
 /** Resolves when no write is on its way. Undefined if none is. */
 export const underway = () => last;
 
-// Our last writes are never taken for someone else's change.
-const ours = new Map<string, string>();
 const stamp = (row: Written) => `${row.source} ${row.value}`;
-
-/** Once something else has been seen, our old write proves nothing. */
-export function seen(rows: SettingRow[]) {
-  for (const row of rows) if (ours.get(row.key) !== stamp(row)) ours.delete(row.key);
-}
 
 const find = async (key: string) => {
   const view = await api.settings(inTime());
@@ -72,8 +65,7 @@ async function write(row: SettingRow, intent: Intent, value: number): Promise<Wr
     const { revision, now } = await find(row.key);
     if (intent === "reset" && now?.source === "file") throw new ApiError(404, "no stored override");
     if (now && stamp(now) === stamp(wanted)) return wanted;
-    if (!now || (stamp(now) !== stamp(row) && stamp(now) !== ours.get(row.key))) throw new ApiError(409, "changed");
-    ours.set(row.key, stamp(wanted));
+    if (!now || stamp(now) !== stamp(row)) throw new ApiError(409, "changed");
     try {
       if (intent === "reset") await api.clearSetting(row.key, revision, inTime());
       else await api.setSetting(row.key, value, revision, inTime());

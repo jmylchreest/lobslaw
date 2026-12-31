@@ -13,6 +13,7 @@ import { approvalReader } from "../lib/approvalReader";
 import { inTime } from "../lib/inTime";
 import type { Reads } from "../lib/standing";
 import { takingTurns } from "../lib/takingTurns";
+import type { PrefPatch } from "../hearth/prefQueue";
 import { usePrefSaving } from "./usePrefSaving";
 
 const ACTIVITY_LIMIT = 200;
@@ -127,9 +128,9 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     }
   }, [mark]);
 
-  const acceptPrefs = useCallback((prefs: Snapshot["prefs"]) => {
+  const acceptPrefs = useCallback((patch: PrefPatch) => {
     shown.current = ++asked.current;
-    setState(now => now && { ...now, prefs });
+    setState(now => now && { ...now, prefs: { ...now.prefs, ...patch } });
   }, []);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
