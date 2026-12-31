@@ -1,5 +1,6 @@
 import { type ComponentProps } from "react";
 import { SubmitButton } from "../../components/ui";
+import { Notice } from "../../ui/notice";
 import "./change-request.css";
 
 /** Brings the form into view, ready to type. */
@@ -15,10 +16,12 @@ function keepFields(form: HTMLFormElement) {
   return () => form.removeEventListener("reset", keep);
 }
 
-export function ChangeRequest({ hob, others, text, onText, target, onTarget, action, onSubmit, busy, disabled }: {
+export function ChangeRequest({ hob, others, text, onText, target, onTarget, action, onSubmit, busy, disabled, problem }: {
   hob: string; others: readonly { id: string; name: string }[];
   text: string; onText: (value: string) => void; target: string; onTarget: (value: string) => void;
   action: () => void; onSubmit: ComponentProps<"form">["onSubmit"]; busy: boolean; disabled: boolean;
+  /** What is known about a follow-up that got no clear answer. */
+  problem?: string;
 }) {
   const label = target ? "Hand off" : "Ask for changes";
   return <section className="hb-change-request" id="hb-followup" aria-labelledby="hb-followup-title">
@@ -36,6 +39,7 @@ export function ChangeRequest({ hob, others, text, onText, target, onTarget, act
         </label>
         <SubmitButton className="hb-btn" busy={busy} disabled={disabled} pendingLabel={label}>{label}</SubmitButton>
       </div>
+      {problem && <Notice>{problem}</Notice>}
     </form>
   </section>;
 }
