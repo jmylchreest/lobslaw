@@ -262,6 +262,44 @@ await workshop(async ({ browser, origin }) => {
     await expect(welcome(page, "New")).toBeDisabled();
   });
 
+  // Requests to these paths are taken and never answered.
+  const silent = async (page, method, ...paths) => {
+    let hung = true;
+    await page.addInitScript(() => {
+      const real = AbortSignal.timeout.bind(AbortSignal);
+      AbortSignal.timeout = ms => real(Math.min(ms, 1500));
+    });
+    await page.route(url => paths.includes(url.pathname), route => {
+      if (!hung || method && route.request().method() !== method) return route.fallback();
+    });
+    return () => { hung = false; };
+  };
+
+  await step("a send that is never answered is given up on", async () => {
+    const { page, world } = await open();
+    page.setDefaultTimeout(6000);
+    const answer = [await silent(page, "POST", "/v1/bots"), await silent(page, undefined, "/v1/bots/researcher")];
+    await page.goto(origin + "/bots/new");
+    await welcome(page).click();
+    await panel(page).getByRole("alert").filter({ hasText: "we cannot tell whether Researcher was added" }).waitFor();
+    answer.forEach(start => start());
+    await panel(page).getByRole("button", { name: "Check for Researcher" }).click();
+    await panel(page).getByRole("button", { name: "Send Researcher again" }).click();
+    await page.waitForURL(origin + "/bots/researcher");
+    assert.equal(world.sent.length, 1);
+  });
+
+  await step("a list of tools that never comes can be asked for again", async () => {
+    const { page } = await open();
+    page.setDefaultTimeout(6000);
+    const answer = await silent(page, undefined, "/v1/tools");
+    await page.goto(origin + "/bots/new");
+    await panel(page).getByRole("alert").filter({ hasText: "Tools could not be listed. It gave no answer in time." }).waitFor();
+    answer();
+    await panel(page).getByRole("button", { name: "Try again" }).click();
+    await expect(welcome(page)).toBeEnabled();
+  });
+
   done();
 });
 console.log("Add a hob: lost and refused replies, leaving mid-send, focus and drafts passed.");

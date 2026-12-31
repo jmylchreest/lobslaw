@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type Bot } from "../api";
-import { changeHob, impactText, keepNote, keptNote, latestOnly, noteLanded, noteView, readHob, removeHob, saveNote, stillHere } from "./hobChanges";
+import { changeHob, impactText, keepNote, keptNote, latestOnly, noteKey, noteLanded, notesRead, noteView, readHob, removeHob, saveNote, stillHere } from "./hobChanges";
 
 const fern = { id: "fern", display_name: "Fern", enabled: true, revision: 3, created_at: "one" } as Bot;
 const roster = () => {
@@ -144,19 +144,22 @@ describe("removeHob", () => {
 });
 
 describe("notes", () => {
-  const kept = (key: string) => keptNote(key)!;
+  const kept = (bot: string) => keptNote(noteKey("ann", bot))!;
   /** A server that checks the note a save was written over, and the page's own copy. */
-  const saving = (key: string, saved: string, server = saved, checksNotes = true) => {
-    const at = { note: server }, page = { note: saved }, setMessage = vi.fn();
-    const reload = vi.fn(async () => { page.note = at.note; });
+  const saving = (bot: string, saved: string, server = saved, checksNotes = true) => {
+    const key = noteKey("ann", bot), at = { note: server, revision: server === saved ? 1 : 2 }, page = { note: saved, revision: 1 }, setMessage = vi.fn();
+    const store = (note: string) => { at.note = note; at.revision++; return { revision: `${at.revision}` }; };
+    const look = () => { Object.assign(page, at); notesRead("ann", { [bot]: page.note }); };
+    const reload = vi.fn(async () => look());
     const post = vi.fn(async (text: string, from: string) => {
       if (at.note !== from && at.note !== text) throw new ApiError(409, "the saved note changed elsewhere");
-      at.note = text;
+      return store(text);
     });
-    const read = vi.fn(async () => ({ note: at.note, checksNotes })), show = vi.fn((change: (shown: string) => string) => { page.note = change(page.note); });
-    return { at, page, setMessage, reload, post, read, save: () => saveNote(key, "Fern", page.note, { read, post, show, reload, setMessage }),
-      type: (text: string) => { const { from } = noteView(kept(key), page.note); keepNote(key, { ...kept(key), from, text }); },
-      view: () => noteView(kept(key), page.note) };
+    const read = vi.fn(async () => ({ note: at.note, revision: `${at.revision}`, checksNotes }));
+    const show = (note: string, revision = "0") => { if (page.revision < Number(revision)) page.note = note; };
+    return { at, store, look, setMessage, reload, post, read, save: () => saveNote(key, "Fern", page.note, { read, post, show, reload, setMessage }),
+      type: (text: string) => { const { from } = noteView(kept(bot), page.note); keepNote(key, { ...kept(bot), from, text }); },
+      view: () => noteView(kept(bot), page.note), landed: () => noteLanded(kept(bot), page.note) };
   };
 
   it("shows the draft, and the newer saved note beside it", () => {
@@ -194,7 +197,7 @@ describe("notes", () => {
   it("saves again after a lost reply was found to have landed, without a refresh", async () => {
     const run = saving("eight", "original");
     run.reload.mockImplementation(async () => run.type("second"));
-    run.post.mockImplementationOnce(async text => { run.at.note = text; throw lost; });
+    run.post.mockImplementationOnce(async text => { run.store(text); throw lost; });
     run.type("first");
     await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern saved");
@@ -202,55 +205,76 @@ describe("notes", () => {
     expect(run.at.note).toBe("second");
   });
 
-  it.each([["reply", undefined], ["read after a lost reply", lost]])("keeps a newer note the page has read when a slow %s settles an older one", async (_, failure) => {
-    const key = `late ${!!failure}`, run = saving(key, "original");
-    run.reload.mockImplementation(async () => {});
-    // Saved elsewhere straight after, and read by the page, before this is answered.
-    const overtaken = () => { run.type("second"); run.at.note = run.page.note = "theirs"; };
-    run.post.mockImplementationOnce(async text => { run.at.note = text; if (failure) throw failure; overtaken(); });
-    run.read.mockImplementationOnce(async () => { overtaken(); return { note: "first", checksNotes: true }; });
-    run.type("first");
-    await run.save();
-    expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern saved");
-    expect(run.view()).toEqual({ text: "second", from: "first", newer: "theirs" });
+  // Someone else writes, and the page reads it, before the reply comes.
+  it.each([["other words", "theirs"], ["the words it began from", "original"]])("keeps a newer note the page has read, with %s, when a slow reply comes", async (_, theirs) => {
+    for (const failure of [undefined, lost]) {
+      const run = saving(`${theirs} ${!!failure}`, "original");
+      run.reload.mockImplementation(async () => {});
+      const overtaken = () => { run.type("second"); run.look(); run.store(theirs); run.look(); };
+      run.post.mockImplementationOnce(async text => {
+        const saved = run.store(text);
+        if (failure) throw failure;
+        overtaken();
+        return saved;
+      });
+      run.read.mockImplementationOnce(async () => { const { revision } = run.at; overtaken(); return { note: "first", revision: `${revision}`, checksNotes: true }; });
+      run.type("first");
+      await run.save();
+      expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern saved");
+      expect(run.view()).toEqual({ text: "second", from: "first", newer: theirs });
+    }
   });
 
   it("knows its own text when the page reads it before the reply", async () => {
     const run = saving("ten", "original");
-    run.type("first");
     let reply = () => {};
-    run.post.mockImplementationOnce(text => { run.at.note = text; return new Promise<void>(resolve => { reply = resolve; }); });
+    run.post.mockImplementationOnce(text => { const saved = run.store(text); return new Promise(resolve => { reply = () => resolve(saved); }); });
+    run.type("first");
     const saved = run.save();
     run.type("second");
-    await run.reload();
+    run.look();
     expect(run.view()).toEqual({ text: "second", from: "first" });
     reply();
     await saved;
     expect(run.view()).toEqual({ text: "second", from: "first" });
   });
 
-  it("knows its own text when a lost save turns up later", async () => {
+  it("knows its own text when a lost save turns up later, and that it was put back after", async () => {
     const run = saving("eleven", "original");
-    run.type("first");
     run.post.mockImplementationOnce(async () => { throw lost; });
+    run.type("first");
     await run.save();
     run.type("second");
-    run.at.note = "first";
-    await run.reload();
+    run.store("first");
+    run.look();
     expect(run.view()).toEqual({ text: "second", from: "first" });
+    run.store("original");
+    run.look();
+    expect(run.view()).toEqual({ text: "second", from: "first", newer: "original" });
   });
 
-  it("keeps the first text typed back in while another is on its way", async () => {
+  it("keeps the first words typed back in while others are on their way", async () => {
     const run = saving("twelve", "original");
-    run.type("first");
     let reply = () => {};
-    run.post.mockImplementationOnce(text => { run.at.note = text; return new Promise<void>(resolve => { reply = resolve; }); });
+    run.post.mockImplementationOnce(text => { const saved = run.store(text); return new Promise(resolve => { reply = () => resolve(saved); }); });
+    run.type("first");
     const saved = run.save();
     run.type("original");
-    expect(noteLanded(kept("twelve"), run.page.note)).toBe(false);
+    expect(run.landed()).toBe(false);
     reply();
     await saved;
     expect(run.view()).toEqual({ text: "original", from: "first" });
+  });
+
+  it("sends the newer note back unchanged when the draft was undone", async () => {
+    const run = saving("thirteen", "original");
+    run.type("mine");
+    run.store("theirs");
+    run.look();
+    run.type("original");
+    expect(run.view()).toEqual({ text: "theirs", from: "theirs" });
+    await run.save();
+    expect(run.view()).toEqual({ text: "theirs", from: "theirs" });
   });
 
   it("shows a note put back elsewhere after its own save", async () => {
@@ -258,7 +282,7 @@ describe("notes", () => {
     run.type("first");
     await run.save();
     run.type("second");
-    run.at.note = "original";
+    run.store("original");
     await run.reload();
     expect(run.view()).toEqual({ text: "second", from: "first", newer: "original" });
   });
@@ -269,7 +293,7 @@ describe("notes", () => {
     run.type("first");
     await run.save();
     run.type("second");
-    run.at.note = "original";
+    run.store("original");
     await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern were not saved. The saved note changed elsewhere.");
     expect(run.view()).toEqual({ text: "second", from: "first", newer: "original" });
@@ -285,7 +309,7 @@ describe("notes", () => {
     await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Your earlier try may have saved, so check the note first. This one was refused: this page and this node are on different versions, so reload the page.");
     // The earlier try lands late.
-    run.at.note = "earlier";
+    run.store("earlier");
     run.post.mockImplementation(refuse(409, "the saved note changed elsewhere"));
     await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern were not saved. The saved note changed, perhaps by your earlier try.");
@@ -297,7 +321,7 @@ describe("notes", () => {
     run.post.mockImplementationOnce(async () => { throw lost; });
     await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Could not tell whether notes for Fern were saved. Saving again is safe.");
-    run.post.mockImplementationOnce(async text => { run.at.note = text; throw lost; });
+    run.post.mockImplementationOnce(async text => { run.store(text); throw lost; });
     await run.save();
     expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern saved");
     expect(run.reload).toHaveBeenCalled();

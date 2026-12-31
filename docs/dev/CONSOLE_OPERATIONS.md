@@ -112,7 +112,8 @@ revisions must never be passed through `Number()`.
 Schedules and monitors accept a request ID, so a repeated save returns the first
 record. A hob's note is sent with the text it replaces, and is refused if the
 saved note is no longer that. The workspace says so in `savesOnce` and
-`checksNotes`. A page left open while its node goes back to a version without them
+`checksNotes`. Its `revision` rises with each save, and a saved note is answered
+with its own, so a page can tell a late answer from a newer note. A page left open while its node goes back to a version without them
 is told to reload; it never saves without the check.
 
 Regression coverage includes omitted versus empty/false patches, generated enum

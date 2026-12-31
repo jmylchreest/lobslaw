@@ -1,11 +1,11 @@
 // The proposals waiting and the replies each step decides.
-// Lists carry another digest, so sending theirs is refused.
+// "listed" is an older list than the ideas themselves.
 export const proposal = (id, over = {}) => ({ id: `skill:${id}`, name: id, author: "bot:pip", revision: "9007199254740993", digest: `digest-${id}`,
   active: false, origin: "review", description: `How to ${id}.`, body: `Steps for ${id}.`, files: {}, turnId: "turn-1", ...over });
 export const workshopOf = (browser, origin) => async (rows, options = {}) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block", timezoneId: "UTC", ...options });
   const world = { rows, detail: {}, decisions: [], reply: "ok", hold: undefined, list: "ok" };
-  await page.route("**/v1/learned-reviews", route => world.list === "ok" ? route.fulfill({ json: { reviews: world.rows.map(({ warnings: _, ...row }) => ({ ...row, digest: `list-${row.digest}` })) } })
+  await page.route("**/v1/learned-reviews", route => world.list === "ok" ? route.fulfill({ json: { reviews: (world.listed ?? world.rows).map(({ warnings: _, ...row }) => row) } })
     : route.fulfill({ status: 503, json: { error: "reviews offline" } }));
   await page.route("**/v1/learned-reviews/**", async route => {
     const parts = new URL(route.request().url()).pathname.split("/");
@@ -22,6 +22,7 @@ export const workshopOf = (browser, origin) => async (rows, options = {}) => {
       return route.fulfill({ status: 409, json: { error: "proposal changed or already decided; reload before reviewing again" } });
     }
     world.rows = world.rows.filter(r => r.id !== id);
+    world.listed = undefined;
     if (world.reply === "lost-made") return route.abort();
     return route.fulfill({ json: { message: route.request().postDataJSON().approve ? "Approval recorded." : "Proposal denied and archived." } });
   });

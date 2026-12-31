@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type Bot, type Group, type InboxItem, type TaskApproval } from "../api";
 import { useChatAsks } from "../components/ChatSessions";
@@ -15,7 +15,7 @@ import type { Saving } from "../hearth/sent";
 import { blankWatch, type WatchFields, type WatchMemory } from "../hearth/watchFields";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
-import { keepChanging, stillHere } from "../lib/hobChanges";
+import { keepChanging, notesRead, stillHere } from "../lib/hobChanges";
 import { approvalReader } from "../lib/approvalReader";
 import { inTime, whyNot } from "../lib/inTime";
 import { ACTIVITY_LIMIT, reachesBack, type Reads } from "../lib/standing";
@@ -60,8 +60,8 @@ export interface Desk {
   reload: () => Promise<void>;
   reloadTeam: () => Promise<void>;
   setRoster: (update: (bots: Bot[]) => Bot[]) => void;
-  /** Changes the note shown for a hob, until it is next read. */
-  showNote: (bot: string, change: (shown: string) => string) => void;
+  /** Shows a saved note, unless the page has read a later one. */
+  showNote: (bot: string, note: string, revision?: string) => void;
   mutate: <T = unknown>(path: string, value: unknown, signal?: AbortSignal) => Promise<T>;
   setMessage: (value: string) => void;
   newJob: (job?: Partial<JobDraft>) => void;
@@ -175,7 +175,9 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     setState(now => now && { ...now, ...change(now) });
   }, []);
   const acceptPrefs = useCallback((patch: PrefPatch) => accept(now => ({ prefs: { ...now.prefs, ...patch } })), [accept]);
-  const showNote = useCallback((bot: string, change: (shown: string) => string) => accept(({ notes }) => ({ notes: { ...notes, [bot]: change(notes?.[bot] || "") } })), [accept]);
+  const showNote = useCallback((bot: string, note: string, revision = "0") =>
+    accept(now => BigInt(now.revision ?? 0) < BigInt(revision) ? { notes: { ...now.notes, [bot]: note } } : {}), [accept]);
+  useLayoutEffect(() => { if (state) notesRead(user, state.notes ?? {}); }, [state, user]);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
   const listAsked = useRef(0);

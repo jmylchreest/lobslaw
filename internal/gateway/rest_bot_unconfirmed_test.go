@@ -35,7 +35,7 @@ func TestBotWriteStatusSaysWhetherItMayStillLand(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			srv := startWebREST(t, &captureRunner{}, func(c *RESTConfig) {
-				c.Bots = &failingBots{err: tc.err, memBots: memBots{recs: map[string]*lobslawv1.BotRecord{"worker": {Id: "worker", Owner: "user:alice", Revision: 1}}}}
+				c.Bots = &failingBots{err: tc.err, recs: map[string]*lobslawv1.BotRecord{"worker": {Id: "worker", Owner: "user:alice", Revision: 1}}}
 				c.Groups = &memGroups{recs: []*lobslawv1.GroupRecord{{Id: "ops", Name: "Operations", Owner: "user:alice"}}}
 				c.Inbox, c.Routines = &deleteTestInbox{}, &deleteTestRoutines{}
 			})

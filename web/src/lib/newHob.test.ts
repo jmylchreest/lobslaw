@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { api, ApiError, type Bot } from "../api";
 import { addHob, hobId, keepSend, type NewHob } from "./newHob";
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const hob: NewHob = { group_id: "crew", id: "sorrel", display_name: "Sorrel", description: "Watches", instructions: "Watch the page" };
 const bot = { ...hob } as unknown as Bot;
@@ -114,4 +114,28 @@ it("does not take a hob with another description for the one sent", async () => 
   const create = vi.spyOn(api, "createBot").mockRejectedValue(conflict);
   expect(await addHob({ ...hob, description: "Another" }, [{ hob: { ...hob, description: "Another" }, state: "missing" }])).toMatchObject({ kind: "refused", settled: "sorrel" });
   expect(create).not.toHaveBeenCalled();
+});
+
+/** A server that never answers, but for the looks given. */
+function silent(...answers: (() => Response)[]) {
+  vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort(new DOMException("timed out", "TimeoutError")));
+  const fetch = vi.fn((_path: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+    const answer = init?.method === "POST" ? undefined : answers.shift();
+    if (answer) resolve(answer()); else if (init?.signal?.aborted) reject(init.signal.reason);
+  }));
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
+
+it("takes a send that is never answered as a lost reply", { timeout: 1000 }, async () => {
+  silent(() => new Response('{"error":"not permitted"}', { status: 403 }));
+  expect(await addHob(hob)).toEqual({ kind: "lost", sent: { hob, state: "missing" } });
+});
+
+it("is unsure when the look is never answered either", { timeout: 1000 }, async () => {
+  const fetch = silent();
+  const sent = { hob, state: "unsure" };
+  expect(await addHob(hob)).toEqual({ kind: "lost", sent });
+  expect(await addHob(hob, [{ hob, state: "missing" }])).toEqual({ kind: "lost", sent });
+  expect(fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
 });

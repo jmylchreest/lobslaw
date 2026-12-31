@@ -34,6 +34,8 @@ await workshop(async ({ browser, origin }) => {
 
   await step("the version on screen is the one approved, not the list's", async () => {
     const { page, world } = await open([proposal("first")]);
+    world.listed = [proposal("first", { revision: "9007199254740992", digest: "digest-older" })];
+    await page.reload();
     await approve(page);
     await news(page, "“first”: Approval recorded.").waitFor();
     assert.deepEqual(world.decisions, [{ id: "skill:first", revision: "9007199254740993", digest: "digest-first", approve: true }]);
@@ -97,16 +99,20 @@ await workshop(async ({ browser, origin }) => {
     assert.deepEqual(world.decisions.map(({ digest, approve }) => [digest, approve]), [["digest-first", true], ["digest-first", true]]);
   });
 
-  await step("a lost answer can be checked, and is free once the idea changes", async () => {
+  await step("a lost answer is free once checked, or once the idea changes", async () => {
     const { page, world } = await open([proposal("first")]);
     world.reply = "lost-unmade";
     await approve(page);
     await again(page).waitFor();
-    const read = page.waitForResponse("**/v1/learned-reviews/skill%3Afirst");
+    await expect(refuse(page)).toHaveCount(0);
     await card(page).getByRole("button", { name: "Check again" }).click();
-    await read;
-    await alert(page, UNSURE).waitFor({ state: "detached" });
-    await again(page).waitFor();
+    await news(page, "“first” is still waiting, so you can choose again.").waitFor();
+    await card(page).getByText("It is still waiting. If your first answer arrives late, whichever is taken first counts.").waitFor();
+    await assertHobAccessibility(page);
+    await tick(page).check();
+    await refuse(page).click();
+    await page.getByRole("button", { name: "Send “No thanks” again" }).waitFor();
+    assert.deepEqual(world.decisions.map(({ approve }) => approve), [true, false]);
     world.rows = [proposal("first", { revision: "9007199254740994", digest: "digest-new", body: "Newer steps." })];
     await card(page).getByRole("button", { name: "Check again" }).click();
     await alert(page, "“first” has changed since you answered. We cannot tell whether that answer counted. Read it again before choosing.").waitFor();
@@ -122,7 +128,7 @@ await workshop(async ({ browser, origin }) => {
     await expect(keep(page)).toHaveAttribute("aria-disabled", "true");
     await leave(page);
     go();
-    await news(page, "“first”: Approval recorded, but local skill activation failed: disk full.").waitFor();
+    await news(page, "“first”: Approval recorded, but local skill activation failed: disk full").waitFor();
   });
 
   await step("no opposite answer after leaving and coming back", async () => {
@@ -161,6 +167,30 @@ await workshop(async ({ browser, origin }) => {
     await card(page).getByRole("button", { name: "Check again" }).click();
     await card(page).getByText("No proposals are waiting for you.").waitFor();
     await expect(tick(page)).toHaveCount(0);
+  });
+
+  await step("a name used again is another idea", async () => {
+    const second = proposal("first", { digest: "digest-second", body: "The second idea." });
+    const { page, world } = await open([proposal("first")]);
+    await tick(page).check();
+    await refuse(page).click();
+    await card(page).getByText("No proposals are waiting for you.").waitFor();
+    world.rows = [second];
+    await card(page).getByRole("button", { name: "Check again" }).click();
+    await card(page).getByText("The second idea.").waitFor();
+    await expect(tick(page)).not.toBeChecked();
+    world.reply = "lost-unmade";
+    await approve(page);
+    await again(page).waitFor();
+    world.rows = [proposal("first", { digest: "digest-third", body: "The third idea." })];
+    await card(page).getByRole("button", { name: "Read it again" }).click();
+    await card(page).getByText("The third idea.").waitFor();
+    await expect(again(page)).toHaveCount(0);
+    world.reply = "ok";
+    await tick(page).check();
+    await refuse(page).click();
+    await news(page, "“first”: Proposal denied and archived.").waitFor();
+    assert.deepEqual(world.decisions.map(({ digest }) => digest), ["digest-first", "digest-second", "digest-third"]);
   });
 
   await step("the warnings are counted beside the buttons and one press away", async () => {
