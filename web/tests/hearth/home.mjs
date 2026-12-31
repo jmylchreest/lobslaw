@@ -77,7 +77,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await ask("home-2", "Support summary", "pip");
   await expect(requests).toHaveCount(2);
   const all = main.getByRole("link", { name: "See all 3 requests", exact: true });
-  await expect(all).toHaveAttribute("href", "/threads");
+  await expect(all).toHaveAttribute("href", "/jobs");
   await expect(main.getByRole("region", { name: "New for you", exact: true })).toHaveCount(0);
   // Two requests can share a heading, so compare their details.
   const first = requests.first().getByText(/^Read-only, for /);

@@ -69,7 +69,7 @@ await workshop(async ({ browser, origin }) => {
     await threadRow.click();
     await threadPage.waitForURL(`${origin}/threads/${job.id}`);
     await expect(threadRow).toHaveAttribute("aria-current", "page");
-    await expect(threadPage.getByRole("navigation", { name: "Sections", exact: true }).getByRole("link", { name: "Home", exact: true }), "a job thread left no section lit").toHaveClass(/\bactive\b/);
+    await expect(threadPage.getByRole("navigation", { name: "Sections", exact: true }).getByRole("link", { name: "Jobs", exact: true }), "a job thread left no section lit").toHaveClass(/\bactive\b/);
     const main = threadPage.getByRole("main");
     await main.getByRole("heading", { name: "Tariff scan", level: 1, exact: true }).waitFor();
     const number = await threadRow.locator(".hb-thread-number").textContent();
