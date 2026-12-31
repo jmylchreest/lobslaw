@@ -1,13 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { Bot } from "../../api";
-import { PortraitSlots, workshopCapacity, workshopPortraits } from "../../hearth/HobPortrait";
+import { HobPortrait, PortraitSlots, workshopCapacity, workshopPortraits } from "../../hearth/HobPortrait";
 import { HobArt } from "./HobArt";
 import { painting } from "./paintings";
 
 const hob = (id: string, day: number, lead = false) => ({ id, created_at: `2026-01-${String(day).padStart(2, "0")}`, is_coordinator: lead }) as Bot;
 const full = [hob("bracken", 1, true), hob("fern", 2), hob("pip", 3), ...Array.from({ length: 7 }, (_, i) => hob(`hob-${i}`, 4 + i))];
-const paintings = (bots: Bot[]) => { const slots = workshopPortraits(bots); return new Map(bots.map(bot => [bot.id, painting(slots.get(bot.id)!).src])); };
+// Unpainted hobs are told apart by their slot.
+const paintings = (bots: Bot[]) => { const slots = workshopPortraits(bots); return new Map(bots.map(bot => { const slot = slots.get(bot.id)!; return [bot.id, painting(slot).src ?? `face ${slot}`]; })); };
 
 it("gives a full workshop ten different paintings", () => {
   expect(full).toHaveLength(workshopCapacity);
@@ -34,4 +35,11 @@ it("draws the painting for the hob's slot, as decoration", () => {
   const html = renderToStaticMarkup(<PortraitSlots value={new Map([["fern", 1]])}><HobArt bot="fern" /></PortraitSlots>);
   expect(html).toContain('data-tint="peach"');
   expect(html).toContain('src="/hob/fern-working.webp" alt=""');
+});
+
+it("draws the small face's own artwork large where no painting is of them", () => {
+  const big = (slot: number) => renderToStaticMarkup(<PortraitSlots value={new Map([["x", slot]])}><HobArt bot="x" /></PortraitSlots>).replace(/^<div[^>]*>|<\/div>$/g, "");
+  const small = (slot: number) => renderToStaticMarkup(<HobPortrait bot="x" slot={slot} size={190} />);
+  for (let slot = 3; slot < workshopCapacity; slot++) expect(big(slot)).toBe(small(slot));
+  expect(new Set(Array.from({ length: 7 }, (_, i) => big(3 + i))).size).toBe(7);
 });

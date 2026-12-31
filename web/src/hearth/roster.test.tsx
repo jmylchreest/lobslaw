@@ -30,7 +30,7 @@ function render(route: string, state: string, extra: Partial<Snapshot> = {}, tas
   snapshot.now = extra.now ?? "";
   harness.index = 0;
   harness.values = [false, approvals, [], snapshot, [{ id: "fern", display_name: "Fern", enabled: true, group_id: "ours" }],
-    [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", ""];
+    [{ id: "ours", name: "Hollow Lane workshop", is_default: true }], "user:james", "James", "", "", "", { workspace: true, hobs: true, approvals: true, activity: true }];
   return renderToStaticMarkup(<MemoryRouter initialEntries={[route]}><Hearth pages={pages}/></MemoryRouter>);
 }
 
@@ -137,7 +137,7 @@ const report = (approved?: number, read = true) => ({
 
 it("shows what each hob is doing now, then the team's activity", () => {
   const working = render("/hobs", "working");
-  expect(working).toContain('<h1 class="hb-page-title">One hob lives here</h1><p class="hb-page-intro">Fern is working.</p>');
+  expect(working).toContain('<h1 class="hb-page-title" tabindex="-1">One hob lives here</h1><p class="hb-page-intro">Fern is working.</p>');
   const busy = card(working);
   // Without a progress report there is no bar: the card names the work and when it started.
   expect(busy).not.toContain('role="progressbar"');
@@ -193,7 +193,7 @@ it("drops a stale report's percent and says how long the hob has been quiet", ()
 });
 
 it("puts a working hob's fresh report under its name in the hob list", () => {
-  const list = (extra: Partial<Snapshot>) => render("/threads", "working", extra).match(/<nav class="hb-channel-list"[^>]*>(.*?)<\/nav>/s)![1];
+  const list = (extra: Partial<Snapshot>) => render("/bots/bracken", "working", extra).match(/<nav class="hb-channel-list"[^>]*>(.*?)<\/nav>/s)![1];
   const fresh = list(reported(12, 60));
   expect(fresh).toMatch(/aria-label="Fern, working, lead" aria-describedby="[^"]+-fern-progress"/);
   expect(fresh).toMatch(/<span class="hb-channel-status" id="[^"]+-fern-progress"><span class="sr-only">Working · <\/span><bdi>Comparing \u202Ethree pricing pages<\/bdi> <span class="hb-channel-percent">60%<\/span><\/span>/);
@@ -204,7 +204,7 @@ it("puts a working hob's fresh report under its name in the hob list", () => {
 });
 
 it("lists job threads under the hobs in the channel list, which Inbox, Hobs and Schedules leave out", () => {
-  const list = render("/threads", "waiting").replaceAll(" data-discover=\"true\"", "").match(/<nav class="hb-channel-list"[^>]*>(.*?)<\/nav>/s)![1];
+  const list = render("/bots/bracken", "waiting").replaceAll(" data-discover=\"true\"", "").match(/<nav class="hb-channel-list"[^>]*>(.*?)<\/nav>/s)![1];
   expect(list).toMatch(/<div class="hb-thread-group" role="group" aria-labelledby="([^"]+)"><div class="hb-eyebrow" id="\1">Job threads<\/div>/);
   expect(list).toContain('<a class="hb-thread-row attention" href="/threads/scan"><span class="hb-thread-number">HOB-142</span><span class="hb-thread-title"><bdi dir="auto">Pricing scan</bdi></span><span class="sr-only">, needs you, 1 request</span>');
   for (const route of ["/", "/hobs", "/schedules"]) expect(render(route, "waiting")).not.toContain("hb-thread-row");

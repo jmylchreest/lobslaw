@@ -24,7 +24,7 @@ async function freePort() {
 // Runs the checks against a fresh workshop, then fails on any page error or blocked script.
 export async function workshop(checks) {
   const listen = `127.0.0.1:${await freePort()}`, origin = `http://${listen}`;
-  const data = await mkdtemp(join(tmpdir(), "hob-flow-"));
+  const data = await mkdtemp(join(process.env.HOB_FLOW_DATA ?? tmpdir(), "hob-flow-"));
   const server = spawn(process.env.HOB_PREVIEW_BIN || fromRepo("bin/hob-preview"), ["-listen", listen, "-data", data, "-assets", fromRepo("internal/gateway/ui/dist")], { stdio: "inherit" });
   // Runs however the script ends, Ctrl+C included.
   process.on("exit", () => {
@@ -40,9 +40,16 @@ export async function workshop(checks) {
   }
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, args: ["--no-sandbox"] });
   const errors = [], cspViolations = [], watched = new WeakSet();
+  // A late answer to a closed page is no fault.
+  const letGo = async context => { for (const target of [context, ...context.pages()]) await target.unrouteAll({ behavior: "ignoreErrors" }); };
+  const closeQuietly = (target, context) => {
+    const close = target.close.bind(target);
+    target.close = async options => { await letGo(context); await close(options); };
+  };
   const watch = context => {
     if (watched.has(context)) return;
     watched.add(context);
+    closeQuietly(context, context);
     context.on("weberror", e => errors.push(e.error().message));
     // The console's own policy must not block its own app.
     context.on("console", message => {
@@ -51,7 +58,7 @@ export async function workshop(checks) {
   };
   const openContext = browser.newContext.bind(browser), openPage = browser.newPage.bind(browser);
   browser.newContext = async options => { const context = await openContext(options); watch(context); return context; };
-  browser.newPage = async options => { const page = await openPage(options); watch(page.context()); return page; };
+  browser.newPage = async options => { const page = await openPage(options); watch(page.context()); closeQuietly(page, page.context()); return page; };
 
   // Sends work straight to the workshop as its owner, to set up what a check needs.
   const post = async (path, body) => {
@@ -68,6 +75,7 @@ export async function workshop(checks) {
     assert.deepEqual(errors, []);
     assert.deepEqual(cspViolations, []);
   } finally {
+    await Promise.all(browser.contexts().map(letGo));
     await browser.close();
     if (server.exitCode === null) { const done = once(server, "exit"); server.kill(); await done; }
   }
@@ -75,11 +83,13 @@ export async function workshop(checks) {
 
 // Checks the whole Hearth by default; a scope narrows it, for example to an open modal that leaves the rest inert.
 export async function assertHobAccessibility(page, scope = ".hb") {
-  await page.locator(scope).evaluate(el => Promise.all(el.getAnimations({ subtree: true })
-    .filter(animation => animation.effect.getTiming().iterations !== Infinity)
-    .map(animation => animation.finished.catch(() => {}))));
+  await page.locator(scope).waitFor();
   await page.keyboard.press("Tab");
-  const failures = await page.evaluate(scope => {
+  const failures = await page.evaluate(async scope => {
+    // Colours are only read once every fade has ended.
+    const fades = () => document.querySelector(scope).getAnimations({ subtree: true })
+      .filter(animation => animation.playState === "running" && animation.effect.getTiming().iterations !== Infinity);
+    for (let running = fades(); running.length; running = fades()) await Promise.all(running.map(animation => animation.finished.catch(() => {})));
     const failures = [];
     const rgb = value => value.match(/[\d.]+/g).map(Number);
     const luminance = channels => channels.slice(0, 3).reduce((sum, channel, i) => {
@@ -200,17 +210,6 @@ export async function pipsWork({ post, snapshot }) {
   assert.deepEqual(deliveries.map(d => d.version), [1, 2]);
   const request = await post("/v1/hearth/jobs", { ...asPip, request: "inbox-request", title: "Inbox notebook check", outcome: "Check the inbox source [sample approval]", formats: [] });
   return { report, request, deliveries };
-}
-
-// Gives the Board several cards in Needs you and Finished.
-export async function fillBoard({ post, snapshot }) {
-  const jobs = [];
-  for (const title of ["Reading list", "Notes from the last three supplier calls, with prices", "Orchard notebook", "Support themes this month", "Tariffs", "Weekly review"]) {
-    jobs.push(await post("/v1/hearth/jobs", { request: `board-${jobs.length}`, title, outcome: "Check the notebook [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] }));
-  }
-  const states = async () => (await snapshot()).jobs.filter(job => jobs.some(({ id }) => id === job.id)).map(job => job.state);
-  await expect.poll(states, { timeout: 30_000 }).toEqual(jobs.map(() => "waiting"));
-  for (const { id } of jobs.slice(3)) await post(`/v1/hearth/jobs/${id}`, { action: "deny" });
 }
 
 /** Runs every step, so one failure does not hide the rest. */

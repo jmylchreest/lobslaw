@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
-import type { TaskApproval } from "../api";
+import type { InboxItem, TaskApproval } from "../api";
 import type { Job, Snapshot } from "../hearth/model";
 import { inboxSummary } from "../hearth/presentation";
-import { standing, type StandingFacts } from "./standing";
+import { ACTIVITY_LIMIT, cutShort, reachesBack, standing, type StandingFacts } from "./standing";
 
 const job = (id: string, fields: Partial<Job> = {}): Job => ({ id, title: id, outcome: "", bot: "fern", team: "ours", context: "", formats: [], created: "2026-12-09T11:50:00Z", state: "waiting", ...fields });
 const task = (id: string, state: TaskApproval["state"]): TaskApproval => ({ id, actor: "bot:fern", revision: "1", state });
-const state = (jobs: Job[] = []) => ({ jobs, deliveries: [], demo: false, now: "2026-12-09T12:00:00Z" }) as unknown as Snapshot;
+const state = (jobs: Job[] = []) => ({ jobs, deliveries: [], demo: false, prefs: {}, now: "2026-12-09T12:00:00Z" }) as unknown as Snapshot;
 const bots = [{ id: "fern", enabled: true, group_id: "ours" }] as StandingFacts["bots"];
 const read = { workspace: true, hobs: true, approvals: true, activity: true };
 const of = (facts: Partial<StandingFacts> = {}) => standing({ state: state(), team: "ours", bots, approvals: [], activity: [], sessions: {}, read, ...facts });
@@ -43,8 +43,17 @@ it("says what is known, and names what failed", () => {
 
 it("says when nothing is running the schedules", () => {
   const at = (last: string) => of({ state: { ...state(), last } as Snapshot }).notes;
-  expect(at("2026-12-09T11:59:30Z")).toEqual([]);
-  expect(at("2026-12-09T11:50:00Z")).toEqual(["Schedules and watches have stopped running."]);
+  expect(at("2026-12-09T11:58:00Z")).toEqual([]);
+  expect(at("2026-12-09T11:50:00Z")).toEqual([expect.stringMatching(/^Schedules and watches may have stopped\. They were last checked .*:50.*\.$/)]);
+  // In the workshop's own time, not the browser's.
+  expect(of({ state: { ...state(), last: "2026-12-09T11:50:00Z", prefs: { timezone: "Asia/Kolkata" } } as Snapshot }).notes[0]).toMatch(/\b(5|17):20/);
   // A new workshop has not checked anything yet.
   expect(at("0001-01-01T00:00:00Z")).toEqual([]);
+});
+
+it("knows when a full list of hob work leaves something out", () => {
+  const items = (count: number, created_at?: string) => Array.from({ length: count }, () => ({ created_at }) as InboxItem);
+  const now = new Date().toISOString(), old = "2026-01-01T10:00:00Z";
+  expect([items(ACTIVITY_LIMIT - 1, now), [...items(ACTIVITY_LIMIT - 1, now), ...items(1, old)], items(ACTIVITY_LIMIT)].map(list => [cutShort(list), reachesBack(list)]))
+    .toEqual([[false, true], [true, true], [true, false]]);
 });

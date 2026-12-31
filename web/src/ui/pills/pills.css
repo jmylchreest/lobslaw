@@ -21,3 +21,9 @@
 .hb .hb-pill-choice label:has(:focus-visible) { outline: 2px solid var(--hb-focus); outline-offset: 2px; }
 @media (forced-colors: active) { .hb .hb-pill-choice label:has(:checked) { outline: 2px solid Highlight; outline-offset: -2px; } }
 .hb .hb-pill-choice input:checked:focus-visible { outline-color: var(--primary-ink); }
+.hb .hb-pill-choice label.with-art { gap: 10px; min-height: 50px; padding: 0 18px 0 5px; }
+.hb .hb-pill-fixed { display: inline-flex; flex: none; align-items: center; min-height: 44px; padding: 0 18px; border-radius: var(--hb-radius-pill); background: var(--hb-button); color: var(--primary-ink); font: 600 var(--hb-text-control)/1.3 var(--hb-sans); }
+@media (forced-colors: active) { .hb .hb-pill-fixed { border: 1px solid CanvasText; } }
+/* In a form the groups sit apart without a rule. */
+.hb .hb-stack-even > .hb-pill-choice { padding: 0; border: 0; }
+.hb .hb-stack-even > .hb-pill-choice > :is(legend, p) { margin-bottom: 8px; }

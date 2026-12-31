@@ -16,6 +16,7 @@
   .hb-hob-card .hb-hob-art img { max-width: 100%; }
   .hb-hob-card-body { gap: 8px; padding: 14px 16px; }
   .hb .hb-hob-card h2 { font-size: 22px; }
+  .hb .hb-hob-card h2 a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
   .hb-hob-card .hb-hob-card-tools, .hb-hob-card-actions { display: none; }
   /* The whole card opens the hob; links inside stay on top. */
   .hb .hb-hob-card h2 a::after { content: ""; position: absolute; inset: 0; }

@@ -9,7 +9,7 @@ const job = (id: string, fields: Partial<UnderwayJob> = {}): UnderwayJob => ({ i
 
 it("says when nothing is running, and still leads to all jobs", () => {
   expect(card([])).toContain("Nothing running.");
-  expect(card([])).toMatch(/href="\/threads"[^>]*>See all jobs<\/a>/);
+  expect(card([])).toMatch(/href="\/jobs\?time=all"[^>]*>See all jobs<\/a>/);
 });
 
 it("shows a percent and its bar, or else the step", () => {

@@ -42,8 +42,8 @@
 .hb-btn.accent,.hb-btn.accent:hover:not(:disabled) { color: var(--hb-moss); }
 .hb :is(.btn, .hb-btn):disabled { background: var(--hb-tonal); border-color: transparent; box-shadow: none; }
 /* Buttons on amber are white, wherever the amber is. */
-.hb :is(.hb-card.attention, .hb-job-permission, .hb-request-strip, .hb-notice) .hb-btn:not(.primary, .ghost) { background-color: var(--hb-card); }
-.hb :is(.hb-card.attention, .hb-job-permission, .hb-request-strip, .hb-notice) .hb-btn:not(.primary, .ghost):hover:not(:disabled) { background-color: var(--hb-tonal); }
+.hb :is(.hb-card.attention, .hb-request-strip, .hb-notice) .hb-btn:not(.primary, .ghost) { background-color: var(--hb-card); }
+.hb :is(.hb-card.attention, .hb-request-strip, .hb-notice) .hb-btn:not(.primary, .ghost):hover:not(:disabled) { background-color: var(--hb-tonal); }
 .hb-btn[aria-busy=true] { pointer-events: none; }
 .hb-spinner { flex: none; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; animation: hb-spin .8s linear infinite; }
 @keyframes hb-spin { to { transform: rotate(1turn); } }
@@ -104,7 +104,6 @@
 /* clip, not hidden: no scroll container, so sticky children still stick to the page. */
 .hb-layout > main { min-width: 0; min-height: calc(100dvh - var(--hb-chrome)); border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); overflow: clip; }
 /* Pages with a side column are two cards, so main steps back. */
-.hb-layout > main:has(> .hb-board-layout.docked) { border-radius: 0; background: transparent; box-shadow: none; overflow: visible; }
 
 .hb-channels { display: flex; flex-direction: column; gap: 16px; align-self: start; position: sticky; top: var(--hb-gap); height: calc(100dvh - var(--hb-chrome)); overflow-y: auto; padding: 16px 10px; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); }
 .hb-channel-list { display: grid; gap: 16px; }
@@ -153,7 +152,7 @@
 }
 /* Forced colours drop fills, so selected controls keep an outline. */
 @media (forced-colors: active) {
-  .hb :is(.hb-tabs a.active, .hb-tabbar > .active, .hb-more-sheet a.active, .hb-chips > a.active, .hb-chip[aria-pressed=true], .hb-sb-option:has(:checked), .hb-sb-option[aria-pressed=true]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .hb :is(.hb-tabs a.active, .hb-tabbar > .active, .hb-more-sheet a.active, .hb-chips > a.active, .hb-chip[aria-pressed=true]) { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 /* The switch, and older console controls Hob still shows. */
 .hb .switch { width: 58px; }
@@ -229,50 +228,28 @@
 .hb-page > h1 { margin: 0 0 9px; }
 .hb-page > p { color: var(--hb-muted); }
 .hb-page > h2 { margin: 22px 0 10px; }
-.hb-page > a + .hb-eyebrow { margin: 16px 0 4px; }
 .hb-breadcrumb { display: flex; align-items: center; flex-wrap: wrap; column-gap: 9px; row-gap: 4px; color: var(--hb-muted); font-size: 13px; }
 .hb-breadcrumb a { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; }
 .hb-breadcrumb a:hover { text-decoration: underline; }
-.hb-actions,.hb-toolbar { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; margin: 13px 0; }
-.hb-toolbar > label { flex: 1 1 130px; }
-.hb-toolbar > input { flex: 1 1 190px; }
+.hb-actions { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; margin: 13px 0; }
 .hb-card.stack { display: grid; align-content: start; min-width: 0; gap: 9px; }
 .hb-joblist { padding-left: 20px; }
 .hb-joblist li { padding: 8px 0; border-bottom: 1px solid var(--hb-soft-rule); }
 .hb-joblist a { color: var(--hb-moss); text-decoration: underline; }
-.hb-work-record > .hb-breadcrumb { padding: var(--hb-margin) var(--hb-margin) 0; }
-.hb-job-person { display: flex; align-items: center; gap: 13px; padding: 16px var(--hb-margin); border-bottom: 1px solid var(--hb-rule); }
-.hb-job-person > div { margin-right: auto; }
-.hb-job-person p,.hb-job-meta { color: var(--hb-muted); font-size: var(--hb-text-small); }
-.hb-job-layout { display: grid; grid-template-columns: minmax(175px,.32fr) minmax(0,1fr); min-height: calc(100dvh - var(--hb-chrome) - 139px); }
-.hb-job-index { padding: 16px; border-right: 1px solid var(--hb-rule); }
-.hb-job-index a { display: grid; padding: 10px; border-radius: var(--hb-radius); }
-.hb-job-index .hb-text-btn { display: inline-flex; }
-.hb-job-index a[aria-current=page] { background: var(--hb-amber); }
-.hb-job-index small { color: var(--hb-muted); }
-.hb-job-record { width: min(860px,100%); padding: 24px var(--hb-margin) 35px; }
-.hb-job-brief,.hb-job-permission { margin: 18px 0; padding: 17px; background: var(--hb-ground); border-radius: var(--hb-radius); }
-.hb-job-brief .hb-eyebrow { margin-bottom: 7px; }
-.hb-job-permission { background: var(--hb-amber); }
-.hb-job-details summary { color: var(--hb-muted); cursor: pointer; }
 
-.hb-form-narrow { max-width: 760px; }
 .hb label,.hb legend { font-size: var(--hb-text-small); font-weight: 650; }
-.hb label:not(.hb-check) { display: block; }
+.hb label:not(.sr-only) { display: block; }
 .hb input:not([type=checkbox]):not(.sr-only),.hb select,.hb textarea { width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid var(--hb-control); border-radius: var(--hb-radius); background-color: var(--hb-deep); color: var(--hb-ink); }
 .hb select { padding-inline: 12px; }
 .hb textarea { resize: vertical; }
 .hb form label { margin-top: 5px; }
 .hb fieldset { border: 1px solid var(--hb-rule); border-radius: var(--hb-radius); padding: 10px; }
-.hb-check { display: inline-flex; align-items: center; gap: 6px; margin-right: 11px; }
-.hb-check input { accent-color: var(--hb-moss); width: 18px; height: 18px; flex: none; }
 .hb form .hb-btn { justify-self: start; }
 .hb-paused-note { display: none; }
 .hb-notice,.hb-receipt { border-radius: var(--hb-radius); background: var(--hb-amber); padding: 12px 16px; overflow-wrap: anywhere; }
 .hb-receipt { display: flex; justify-content: space-between; gap: 12px; background: var(--hb-moss-light); }
 .hb-receipt button { border: 0; background: none; padding: 0 7px; }
 .hb-layout > main > :is(.hb-notice, .hb-receipt) { margin: 16px 16px 0; }
-.hb-layout > main:has(> .hb-board-layout.docked) > :is(.hb-notice, .hb-receipt) { margin: 0 0 var(--hb-gap); }
 
 .hb-empty { padding: 18px 21px; color: var(--hb-muted); }
 .hb-empty > p,.hb-empty > .hb-btn { margin-top: 8px; }
@@ -289,13 +266,6 @@
   .hb-focused .hb-top { display: none; }
   .hb-reading .md { font-size: 17px; }
   .hb-card { padding: 14px; }
-  .hb-job-layout { display: block; min-height: auto; }
-  .hb-job-person,.hb-work-record > .hb-breadcrumb { padding-inline: var(--hb-margin); }
-  .hb-job-person .hb-btn { display: none; }
-  .hb-job-index { display: flex; gap: 5px; overflow-x: auto; padding: 6px var(--hb-margin); border-right: 0; }
-  .hb-job-index a { min-width: max-content; font-size: var(--hb-text-small); padding: 5px; }
-  .hb-job-index > .hb-eyebrow,.hb-job-index > .hb-text-btn { display: none; }
-  .hb-job-record { padding: 17px var(--hb-margin); }
 }
 @media (prefers-reduced-motion: reduce) {
   .hb-portrait,.hb-spinner { animation: none !important; }
@@ -326,9 +296,6 @@
 .hb-schedule-receipt-meta .hb-eyebrow { color: var(--hb-moss); }
 .hb-schedule-receipt small { display: block; margin-top: 5px; color: var(--hb-ember); }
 .hb-schedule-receipt > button { flex: none; }
-/* Segmented control: native radios carry the semantics, the label carries the look and the focus ring. */
-/* The label draws the ring; the radio itself is hidden. */
-.hb .hb-sb-option input:checked:focus-visible { outline-color: var(--primary-ink); }
 @media (max-width: 660px) {
   .hb-chat-workspace .hb-layout > main { height: 100%; }
   .hb-chat-handoff { margin-left: 0; width: 100%; }

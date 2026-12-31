@@ -5,9 +5,6 @@ import type { Job } from "./model";
 
 type SessionActivity = { ask?: unknown };
 
-/** The address of the Board view, which the phone's toggle and bottom bar both open. */
-export const BOARD_PATH = "/board";
-
 /** One thing waiting on the reader, as the phone's needs-you banner shows it. */
 export type PhoneDecision =
   | { kind: "job"; bot: string; job: Job; thread?: JobThread }

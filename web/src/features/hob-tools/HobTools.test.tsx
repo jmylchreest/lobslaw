@@ -1,27 +1,35 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { expect, it } from "vitest";
 import type { Bot } from "../../api";
 import { HobTools } from "./HobTools";
 
-const catalogue = ["a", "b", "c", "d", "e", "f", "web_search"].map(name => ({ name, description: `Does ${name}` }));
-const card = (tools: string[], extra: { catalogue?: typeof catalogue; error?: string } = { catalogue }) => renderToStaticMarkup(
-  <HobTools bot={{ id: "fern", tools } as Bot} name="Fern" onRetry={() => {}} onSave={() => {}} onRefuse={() => {}} {...extra} />);
+const catalogue = [..."abcdefghijkl"].map(name => ({ name, description: `Does ${name}` })).concat({ name: "web_search", description: "Find things" });
+const card = (tools: string[], extra: { error?: string; unread?: boolean } = {}) => renderToStaticMarkup(<MemoryRouter>
+  <HobTools bot={extra.unread ? undefined : { id: "fern", tools } as Bot} catalogue={catalogue} name="Fern" onRetry={() => {}} error={extra.error} change="/bots/fern?settings" />
+</MemoryRouter>);
 
-it("shows a few switches, the common ones first, and offers the rest", () => {
+it("lists what the hob may use, with no switches, and links to the editor", () => {
   const html = card([]);
-  expect(html.match(/role="switch"/g)).toHaveLength(6);
+  expect(html).not.toContain('role="switch"');
+  expect(html).toContain("except its own GitHub write tools, and tools kept for the lead.");
   expect(html.indexOf("Search the web")).toBeLessThan(html.indexOf("Does a"));
-  expect(html).toContain("Show all 7 tools");
-  expect(html).toContain("The usual tools.");
+  expect(html).toContain("Show all 13 tools");
+  expect(html).toMatch(/aria-label="Change what Fern may do"[^>]*href="\/bots\/fern\?settings"/);
 });
 
-it("shows only the listed tools on", () => {
-  const html = card(["web_search"]);
-  expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
+it("names what is not available just now without calling it uninstalled", () => {
+  const html = card(["web_search", "tidy-up"]);
+  expect(html).toContain("Also named, but not available just now or a learned guide: tidy-up.");
+  expect(html).not.toContain("installed");
+  expect(html).not.toContain("Does a");
 });
 
-it("says while listing, and why it could not", () => {
-  expect(card([], {})).toContain("Listing tools…");
-  expect(card([], { error: "Offline." })).toContain("Tools could not be listed. ");
-  expect(card([], { error: "Offline." })).toContain(">Try again</button>");
+it("lists nothing until it has been read, or when it could not be", () => {
+  expect(card([], { unread: true })).toContain("Reading what Fern may do…");
+  expect(card([], { unread: true })).not.toContain("Search the web");
+  const failed = card([], { error: "Offline." });
+  expect(failed).toContain("Could not read what Fern may do. ");
+  expect(failed).not.toContain("Search the web");
+  expect(failed).toContain(">Try again</button>");
 });

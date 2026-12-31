@@ -1,0 +1,10 @@
+.hb-job-mark { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--hb-deep); color: var(--hb-body); }
+.hb-job-mark[data-mark="done"], .hb-job-mark[data-mark="running"] { background: var(--hb-moss); color: var(--hb-card); }
+.hb-job-mark[data-mark="waiting"] { background: var(--hb-amber); color: var(--hb-ember); }
+.hb-job-mark[data-mark="failed"] { background: var(--hb-danger-light); color: var(--hb-danger); }
+.hb-job-said { display: block; white-space: pre-line; }
+.hb-job-status { flex: none; color: var(--hb-muted); font-variant-numeric: tabular-nums; }
+.hb-job-status[data-mark="waiting"] { color: var(--hb-ember); font-weight: 600; }
+.hb-job-status[data-mark="failed"] { color: var(--hb-danger); font-weight: 600; }
+@media (forced-colors: active) { .hb-job-mark { border: 1px solid CanvasText; } }
+.hb-job-record-card { display: grid; min-width: 0; }

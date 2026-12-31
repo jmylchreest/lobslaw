@@ -12,3 +12,8 @@
 /* The chat panel takes room, so measure the cards' own width. */
 .hb-scene-cards:has(> .hb-hob-profile) { container-type: inline-size; }
 @container (max-width: 700px) { .hb-hob-profile { grid-template-columns: minmax(0, 1fr); } }
+/* Long names wrap inside the card, buttons and all. */
+.hb-hob-about { min-width: 0; overflow-wrap: anywhere; }
+.hb-hob-about-body { grid-template-columns: minmax(0, 1fr); }
+.hb-hob-about-actions > .hb-btn { min-width: 0; max-width: 100%; height: auto; white-space: normal; }
+.hb-hob-about-actions .hb-btn-text { min-width: 0; overflow-wrap: anywhere; }

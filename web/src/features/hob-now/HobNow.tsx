@@ -13,11 +13,26 @@ const number = (n?: number) => n ? <span className="hb-now-number">HOB-{n} </spa
 /** The bold line on what a hob is doing, and what goes with it. */
 export function HobNow({ now }: { now: HobNowView }) {
   const question = useId();
-  const { bot, name, status, request, approval, ask, review, active, handed, delivery, next, progress, demo } = now;
+  const { bot, name, status, question: asked, unsure, blind, request, approval, ask, review, active, handed, delivery, next, progress, demo } = now;
   const lastDelivered = delivery && <p className="hb-now-delivered"><span className="hb-now-quiet">Last delivered </span>
     <Link to={`/inbox/${encodeURIComponent(delivery.id)}`}>{delivery.title}</Link> <time dateTime={delivery.date}>{listTime(delivery.date)}</time></p>;
-  // A request still waits while its hob rests, so both are said.
-  const resting = status === "Off duty" && <p className="hb-now-line">Resting</p>;
+  // Requests and running jobs carry on while a hob rests.
+  const off = status === "Off duty";
+  const finishing = off && active && <>
+    <p className="hb-now-quiet">{active.state === "working" ? "Still finishing " : "Waiting until they’re back: "}<Link to={jobPath(active.id)}>{active.title}</Link></p>
+    <Link className="hb-now-link" to={threadPath(active.id)}>Open job thread</Link>
+  </>;
+  const resting = off && <><p className="hb-now-line">Resting</p>{!review && finishing}</>;
+  if (asked !== undefined) {
+    const other = request ? jobPath(request.id) : ask ? `/approvals/${encodeURIComponent(ask.id)}` : review && jobPath(review.id);
+    return <div className="hb-now">
+      {resting}
+      <p className="hb-now-line" id={question}>{name} has a question</p>
+      <p>{asked || "A conversation needs your answer."}</p>
+      <Link className="hb-btn primary" to={`/bots/${encodeURIComponent(bot.id)}`} aria-describedby={question}>Answer</Link>
+      {other && <Link className="hb-now-link" to={other}>Also waiting for you: review it</Link>}
+    </div>;
+  }
   if (request || ask) {
     const copy = requestCopy({ name, job: request, approval: request ? approval : ask, demo });
     const since = request?.created ?? ask?.createdAt;
@@ -53,8 +68,8 @@ export function HobNow({ now }: { now: HobNowView }) {
   }
   const run = next && nextRunParts(next.next);
   return <div className="hb-now">
-    <p className="hb-now-line">{status === "Off duty" ? "Resting" : "Ready for a job"}</p>
-    {lastDelivered ?? (status !== "Off duty" && <p className="hb-now-quiet">Nothing delivered yet.</p>)}
+    {resting || <p className="hb-now-line">{unsure ?? "Ready for a job"}</p>}
+    {lastDelivered ?? (!off && !blind && <p className="hb-now-quiet">Nothing delivered yet.</p>)}
     {next && run && <p className="hb-now-next"><span className="hb-now-quiet">Next </span><time dateTime={next.next}>{run.time}, {run.day}</time>: {next.title}</p>}
   </div>;
 }

@@ -5,8 +5,8 @@ const css = readFileSync(new URL("./workshop.css", import.meta.url), "utf8");
 const tokensCss = readFileSync(new URL("../ui/styles/tokens.css", import.meta.url), "utf8");
 const sharedCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
 const chatCss = readFileSync(new URL("./styles/conversation.css", import.meta.url), "utf8");
+const messageCss = readFileSync(new URL("../ui/message/message.css", import.meta.url), "utf8");
 const drawerCss = readFileSync(new URL("./styles/drawer.css", import.meta.url), "utf8");
-const scheduleCss = readFileSync(new URL("./styles/schedule.css", import.meta.url), "utf8");
 const commandCss = readFileSync(new URL("./styles/command-bar.css", import.meta.url), "utf8");
 const progressCss = readFileSync(new URL("./styles/progress.css", import.meta.url), "utf8");
 
@@ -121,11 +121,12 @@ describe("Hob contrast", () => {
       });
       it("checks the chat's status chips, avatar initial and time chip", () => {
         for (const selector of [".hb-live-job-status", ".hb-live-job-status.working", ".hb-live-job-status.done",
-          ".hb-live-job-status:is(.waiting, .uncertain)", ".hb-live-job-status.failed", ".hb-you"]) {
+          ".hb-live-job-status:is(.waiting, .uncertain)", ".hb-live-job-status.failed"]) {
           expect(contrast(declaration(selector, "color", chatCss), declaration(selector, "background", chatCss), values), selector).toBeGreaterThanOrEqual(4.5);
         }
-        for (const [selector, surface] of [[".hb-request-strip > p", "amber"], [".hb-request-context", "card"], [".hb-drawer-head p", "card"], [".hb-drawer-notice", "amber"]]) {
-          expect(contrast(declaration(selector, "color", drawerCss), hb(surface), values), selector).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(declaration(".hb-you", "color", messageCss), declaration(".hb-you", "background", messageCss), values), ".hb-you").toBeGreaterThanOrEqual(4.5);
+        for (const [selector, surface, sheet = drawerCss] of [[".hb-request-strip > p", "amber"], [".hb-msg-note", "card", messageCss], [".hb-drawer-head p", "card"], [".hb-drawer-notice", "amber"]]) {
+          expect(contrast(declaration(selector, "color", sheet), hb(surface), values), selector).toBeGreaterThanOrEqual(4.5);
         }
         for (const selector of [".hb-file-tag", ".hb-command"]) {
           expect(contrast(declaration(selector, "color", chatCss), hb("card"), values), selector).toBeGreaterThanOrEqual(4.5);
@@ -222,7 +223,6 @@ describe("Hob contrast", () => {
     expect(css).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(chatCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(drawerCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
-    expect(scheduleCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(tokensCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(commandCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
   });

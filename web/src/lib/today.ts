@@ -3,6 +3,7 @@ import type { DailyAgenda, Delivery, Job, Snapshot } from "../hearth/model";
 import { jobProgress, jobStepTitle, liveJobsForRoom } from "../hearth/liveJobs";
 import { awaitsReader, chatPath, isActiveJob } from "../hearth/presentation";
 import { progressForWork, progressView, serverNow } from "../hearth/progress";
+import { runWhen } from "./when";
 
 /** Operators connect Google Calendar on the node; Home links to their guide. */
 export const CALENDAR_GUIDE = "https://github.com/jmylchreest/lobslaw/blob/main/docs/user/features/google-calendar.md";
@@ -40,7 +41,7 @@ export function newForYou(state: Snapshot, team: string | undefined, now: number
 
 export function comingUp(state: Snapshot, team: string | undefined) {
   return (state.schedules ?? [])
-    .filter(schedule => !schedule.paused && (!team || schedule.team === team) && !schedule.next.startsWith("0001") && Number.isFinite(Date.parse(schedule.next)))
+    .filter(schedule => !schedule.paused && (!schedule.completed || schedule.completed.startsWith("0001")) && (!team || schedule.team === team) && !schedule.next.startsWith("0001") && Number.isFinite(Date.parse(schedule.next)))
     .sort((a, b) => Date.parse(a.next) - Date.parse(b.next));
 }
 
@@ -119,7 +120,7 @@ export function laterRows(state: Snapshot, team: string | undefined, agenda: Dai
     const sameDay = agendaDay(Date.parse(run.next), zone) === today;
     return {
       order: Date.parse(run.next), past: false, started: false, ahead: sameDay, today: sameDay,
-      row: { key: `run-${run.id}`, at: run.next, label: run.title, to: "/schedules", time: sameDay ? timeIn(run.next, zone) : `${weekday(run.next, zone)} ${timeIn(run.next, zone)}` } as DayRow,
+      row: { key: `run-${run.id}`, at: run.next, label: run.title, to: "/schedules", time: runWhen(Date.parse(run.next), now, zone) } as DayRow,
     };
   });
   // What may still matter is kept before what has been overtaken.

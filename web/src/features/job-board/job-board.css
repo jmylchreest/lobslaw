@@ -1,0 +1,15 @@
+.hb-job-board { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr) minmax(240px, 300px); gap: 16px; }
+.hb-job-board > * { display: grid; min-width: 0; }
+.hb-job-board > :is(.hb-job-board-record, .hb-job-board-brief) { align-self: end; min-height: min(100%, 370px); }
+.hb-job-board > .hb-job-board-more { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; gap: 16px; }
+.hb-job-board > .hb-job-board-more:empty { display: none; }
+@media (max-width: 1099px) {
+  .hb-job-board { grid-template-columns: minmax(300px, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr auto; align-items: start; }
+  .hb-job-board-talk { grid-column: 1; grid-row: 1 / span 2; }
+  .hb-job-board > .hb-job-board-record { grid-column: 2; grid-row: 1; min-height: 0; }
+  .hb-job-board > .hb-job-board-brief { grid-column: 2; grid-row: 2; align-self: start; min-height: 0; }
+}
+@media (max-width: 660px) {
+  .hb-job-board { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 12px; }
+  .hb-job-board > :is(.hb-job-board-talk, .hb-job-board-record, .hb-job-board-brief) { grid-column: auto; grid-row: auto; }
+}

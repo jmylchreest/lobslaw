@@ -32,7 +32,7 @@ export function ChatPanel({ ref, hob, others, onPick, onWiden, onClose, children
     const panel = root.current;
     return () => { if (panel?.contains(document.activeElement)) document.getElementById("hearth-main")?.focus({ preventScroll: true }); };
   }, []);
-  return <aside ref={root} className="hb-chat-panel" aria-label="Chat">
+  return <aside ref={root} className="hb-chat-panel hb-bubbles" aria-label="Chat">
     <header className="hb-chat-panel-head">
       <HobPortrait bot={hob.id} size={46} />
       <div className="hb-chat-panel-name">

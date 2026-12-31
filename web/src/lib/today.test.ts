@@ -98,6 +98,20 @@ it("offers unread work first, then what arrived today", () => {
   expect(newForYou(snapshot(), "ours", now).items).toEqual([]);
 });
 
+it("leaves a one-off that has already run out of what is coming up", () => {
+  const state = snapshot({ schedules: [
+    routine("ran", "2026-12-01T09:00:00Z", { cadence: "once", completed: "2026-12-01T09:00:05Z" }),
+    routine("zero", "2026-12-10T09:00:00Z", { completed: "0001-01-01T00:00:00Z" }),
+    routine("next", "2026-12-11T09:00:00Z"),
+  ] });
+  expect(comingUp(state, "ours").map(run => run.id)).toEqual(["zero", "next"]);
+});
+
+it("dates a run a week or more away, where a weekday would mislead", () => {
+  const day = laterRows(snapshot({ schedules: [routine("near", "2026-12-15T06:30:00Z"), routine("far", "2026-12-16T06:30:00Z")] }), "ours", agenda([]), now, "UTC");
+  expect(day.rows.map(row => row.time)).toEqual(["Tue 06:30", "16 Dec 06:30"]);
+});
+
 it("lists every report on its own, even under one title, and every note", () => {
   const state = snapshot({ deliveries: [
     delivery("mon", { title: "Brief", artifact: "a", date: "2026-12-07T08:00:00Z" }),

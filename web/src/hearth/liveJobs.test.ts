@@ -71,3 +71,10 @@ it("times a job to now while it runs and to its last completion once it ends", (
   expect(jobElapsed([step("queued", "")], now)).toBeUndefined();
   expect([41_000, 59_999, 72_000, 3_723_000].map(formatElapsed)).toEqual(["41s", "59s", "1m 12s", "1h 2m"]);
 });
+
+it("keeps a deleted hob's step, but not one belonging to another workshop", () => {
+  const rows = ["fern", "gone", "elsewhere"].map(recipient => work(recipient, { recipient, origin_turn_id: "turn" }));
+  const found = (known?: Set<string>) => liveJobsForRoom("bracken", ["bracken", "fern"], [], rows, [], known).jobs[0].steps.map(s => s.item.recipient).sort();
+  expect(found(new Set(["bracken", "fern", "elsewhere"]))).toEqual(["fern", "gone"]);
+  expect(found()).toEqual(["fern"]);
+});
