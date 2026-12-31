@@ -2,11 +2,11 @@ import { readdirSync } from "node:fs";
 import { basename } from "node:path";
 import { runParts } from "./runner.mjs";
 
-// node tests/hearth/run.mjs [part ...] runs the named parts, or all of them. SHARE=1/2 runs the first half.
+// node tests/hearth/run.mjs [part ...] runs the named parts, or all of them. SHARE=1/2 runs one half of them.
 const folder = import.meta.dirname;
 const parts = readdirSync(folder).filter(file => file.endsWith(".mjs") && !/^(run|runner|workshop)\.mjs$|\.test\.mjs$/.test(file)).map(file => basename(file, ".mjs")).sort();
-const share = process.env.SHARE?.match(/^([1-9]\d*)\/([1-9]\d*)$/)?.slice(1).map(Number);
-if (process.env.SHARE && !(share?.[0] <= share?.[1])) {
+const share = process.env.SHARE && (/^([1-9])\/([1-9])$/.exec(process.env.SHARE) ?? []).slice(1).map(Number);
+if (share && !(share[0] <= share[1])) {
   console.error(`SHARE must look like 1/2, not ${process.env.SHARE}`);
   process.exit(2);
 }
