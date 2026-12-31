@@ -41,8 +41,8 @@ export function Hob() {
     on ? { done: `${name} is resting`, refused: `${name} is still at work.` } : { done: `${name} is back at work`, refused: `${name} is still resting.` });
   const key = noteKey(user, bot.id), saved = state.notes?.[bot.id] || "";
   const save = () => void saveNote(key, name, saved, {
-    read: () => hearthApi.get<Snapshot>("", inTime()).then(({ notes, checksNotes }) => ({ note: notes?.[bot.id] || "", checksNotes })),
-    post: (text, from) => hearthApi.post("notes", { bot: bot.id, team: team?.id || "", text, from }, inTime()), show: change => showNote(bot.id, change), reload, setMessage,
+    read: () => hearthApi.get<Snapshot>("", inTime()).then(({ notes, revision, checksNotes }) => ({ note: notes?.[bot.id] || "", revision, checksNotes })),
+    post: (text, from) => hearthApi.post<{ revision?: string }>("notes", { bot: bot.id, team: team?.id || "", text, from }, inTime()), show: (note, revision) => showNote(bot.id, note, revision), reload, setMessage,
   });
 
   return <ScenePage title={name} intro={hobRole(bot)} note={known(state, read).notes.join(" ") || undefined}

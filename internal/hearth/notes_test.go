@@ -1,6 +1,7 @@
 package hearth
 
 import (
+	"encoding/json"
 	"net/http"
 	"sync"
 	"testing"
@@ -57,5 +58,38 @@ func TestNotesSavedAtOnceKeepOne(t *testing.T) {
 	})
 	if n != 1 {
 		t.Fatalf("%d of the saves were called saved, want 1", n)
+	}
+}
+
+func TestSavedNoteSaysItsRevision(t *testing.T) {
+	saved := func(t *testing.T, s *Service, text string) uint64 {
+		t.Helper()
+		code, body := postHearth(t, s, "notes", `{"bot":"fern","team":"","text":"`+text+`"}`)
+		var out struct {
+			Revision uint64 `json:"revision,string"`
+		}
+		if err := json.Unmarshal([]byte(body), &out); code != http.StatusOK || err != nil {
+			t.Fatalf("save = %d: %s (%v)", code, body, err)
+		}
+		return out.Revision
+	}
+	local, err := Open(t.TempDir(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replicated, err := OpenReplicated(t.TempDir(), Options{}, &memWorkspaceStore{records: map[string]WorkspaceRecord{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, s := range map[string]*Service{"local": local, "replicated": replicated} {
+		t.Run(name, func(t *testing.T) {
+			first := saved(t, s, "one")
+			if got := getSnapshot(t, s, testOwner).Revision; got != first {
+				t.Fatalf("workspace is at %d after saving %d", got, first)
+			}
+			if again := saved(t, s, "two"); again <= first {
+				t.Fatalf("the next save is %d, not after %d", again, first)
+			}
+		})
 	}
 }
