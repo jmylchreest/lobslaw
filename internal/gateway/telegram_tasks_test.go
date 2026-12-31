@@ -277,8 +277,12 @@ func TestTelegramTaskLongDetailsArriveBeforeButtons(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h, _, messages := taskTelegram(t)
 		long := strings.Repeat("x", reviewInlineBytes)
-		h.cfg.TaskApprovals.(*telegramTaskAPI).task.Operation.Summary = long
+		op := h.cfg.TaskApprovals.(*telegramTaskAPI).task.Operation
+		op.Summary, op.HasHiddenParts = long, true
 		taskButton(t, h, messages, "approve")
+		if asked := (*messages)[1].Text; !strings.Contains(asked, hiddenTaskNote) {
+			t.Fatalf("hidden parts went unmentioned beside the buttons: %q", asked)
+		}
 		if len(*messages) < 2 || (*messages)[0].Text != "[document] Complete task details." || taskMessagesContain(*messages, long) {
 			t.Fatalf("long details were not sent as a document before the buttons: %d messages", len(*messages))
 		}

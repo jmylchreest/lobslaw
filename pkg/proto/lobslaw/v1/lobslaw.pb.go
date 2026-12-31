@@ -17298,8 +17298,10 @@ type TaskOperation struct {
 	Parameters              map[string]string      `protobuf:"bytes,9,rep,name=parameters,proto3" json:"parameters,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Private binding is omitted from owner-facing metadata.
 	PreparedFingerprint string `protobuf:"bytes,10,opt,name=prepared_fingerprint,json=preparedFingerprint,proto3" json:"prepared_fingerprint,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// True when any part of the parameters, resource or summary was hidden.
+	HasHiddenParts bool `protobuf:"varint,11,opt,name=has_hidden_parts,json=hasHiddenParts,proto3" json:"has_hidden_parts,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *TaskOperation) Reset() {
@@ -17400,6 +17402,13 @@ func (x *TaskOperation) GetPreparedFingerprint() string {
 		return x.PreparedFingerprint
 	}
 	return ""
+}
+
+func (x *TaskOperation) GetHasHiddenParts() bool {
+	if x != nil {
+		return x.HasHiddenParts
+	}
+	return false
 }
 
 // Zero means no extension in a decision; in limits it retains the existing
@@ -27759,7 +27768,7 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"F\n" +
 	"\x10PreparedApproval\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x1a\n" +
-	"\bresource\x18\x02 \x01(\tR\bresource\"\xc2\x03\n" +
+	"\bresource\x18\x02 \x01(\tR\bresource\"\xec\x03\n" +
 	"\rTaskOperation\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x1b\n" +
 	"\ttool_name\x18\x02 \x01(\tR\btoolName\x12\x16\n" +
@@ -27773,7 +27782,8 @@ const file_lobslaw_v1_lobslaw_proto_rawDesc = "" +
 	"parameters\x18\t \x03(\v2).lobslaw.v1.TaskOperation.ParametersEntryR\n" +
 	"parameters\x121\n" +
 	"\x14prepared_fingerprint\x18\n" +
-	" \x01(\tR\x13preparedFingerprint\x1a=\n" +
+	" \x01(\tR\x13preparedFingerprint\x12(\n" +
+	"\x10has_hidden_parts\x18\v \x01(\bR\x0ehasHiddenParts\x1a=\n" +
 	"\x0fParametersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"k\n" +
