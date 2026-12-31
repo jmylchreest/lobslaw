@@ -1,7 +1,7 @@
 import { useId } from "react";
 import "./pills.css";
 
-/** Any number of a few, as pressed buttons; a fixed one is always on. */
+/** A fixed one is always on. */
 export function PillToggles<T extends string>({ label, hint, fixed, options, selected, onToggle }: {
   label: string; hint?: string; fixed?: string; selected: readonly T[]; onToggle: (value: T) => void;
   options: readonly { value: T; label: string; name?: string }[];

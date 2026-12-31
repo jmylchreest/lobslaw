@@ -32,7 +32,7 @@
   .hb .hb-readpage-start .hb-select-pill.with-icon select { padding-left: 30px; padding-right: 26px; }
   .hb-readpage-start .hb-select-pill.with-icon > .hb-icon:first-child { left: 10px; }
   .hb-readpage-back { display: inline-flex; }
-  /* Lists open from the end of the row, so long file names stay on screen. */
+  /* Lists open from the row's end, keeping long names on screen. */
   .hb-readpage-end { position: relative; }
   .hb-readpage-end > .hb-menu { position: static; }
   /* Solid pills, as these sit on the scenery. */

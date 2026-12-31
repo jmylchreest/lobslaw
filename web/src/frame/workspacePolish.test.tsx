@@ -145,7 +145,7 @@ it("lays pages out the same for every form of a URL the router accepts", () => {
   const coordinatorLink = (path: string) => render(path).match(/<nav class="hb-channel-list".*?<\/nav>/s)![0].match(/<a [^>]*>/)![0];
   for (const path of ["/bots/bracken", "/bots/bracken/", "/bots/%62racken"]) expect(coordinatorLink(path), path).toContain('aria-current="page"');
   expect(coordinatorLink("/bots/fern")).not.toContain('aria-current="page"');
-  // Only wide chat keeps the hob list; every other page fills the width under the header.
+  // Only wide chat keeps the hob list; other pages fill the width.
   for (const path of ["/", "/inbox", "/inbox/delivery-1", "/hobs", "/hobs/fern", "/schedules", "/jobs/new", "/schedules/monitor", "/artifacts", "/settings/delivery", "/approvals", "/learned", "/inbox/delivery-1/not-a-route", "/threads/scan", "/jobs/job-1"]) expect(render(path), path).not.toContain('class="hb-channel-list"');
   expect(render("/bots/fern")).toContain('class="hb-channel-list"');
 });

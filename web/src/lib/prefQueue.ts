@@ -30,7 +30,7 @@ const refusal = (error: unknown) => {
 const holds = (prefs: Prefs, patch: PrefPatch) =>
   Object.entries(patch).every(([key, value]) => prefs[key as keyof PrefPatch] === value);
 
-/** One write at a time; a newer choice replaces the one still waiting. */
+/** One write at a time; newer choices replace the waiting one. */
 export function prefQueue({ read, write, accept, unsaved, say }: Server) {
   const waiting = new Map<PrefGroup, PrefPatch>();
   const slow = new Map<PrefGroup, ReturnType<typeof setTimeout>>();

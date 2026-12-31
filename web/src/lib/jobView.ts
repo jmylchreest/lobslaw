@@ -103,7 +103,7 @@ const events = {
 const when = (at: number) => at > 1 ? listTime(at) : undefined;
 const joined = (...parts: (string | undefined | false)[]) => parts.filter(Boolean).join(" · ") || undefined;
 
-/** What has happened so far, one row each. Steps appear only for work the lead shared out. */
+/** Steps appear only for work the lead shared out. */
 export function recordRows(thread: JobThread, entries: readonly ThreadEntry[], { artifacts, demo, now = Date.now(), hob }: Pick<JobSources, "artifacts" | "demo" | "now"> & { hob: (id: string) => string }): RecordRow[] {
   const review = (task: string, name: string) => ({ to: `/approvals/${encodeURIComponent(task)}`, label: "Review", name: `Review ${name}` });
   const rows: RecordRow[] = (thread.live?.steps ?? []).map(step => {

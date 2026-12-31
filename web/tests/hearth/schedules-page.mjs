@@ -1,4 +1,3 @@
-// Schedules: the week ahead, run now, pause and resume, refused writes, watches and history.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { assertHobAccessibility, assertNoBreadcrumb, assertTapArea, workshop } from "./workshop.mjs";
@@ -35,6 +34,13 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   }
 
   page = await open(1440, 950);
+  // Placed early, so a later press can't slip past it.
+  let hold = false, refuseHeld;
+  await page.route("**/v1/hearth/schedules/**", async route => {
+    if (!hold) return route.fallback();
+    await new Promise(done => { refuseHeld = done; });
+    await route.fulfill({ status: 409, json: { error: "Too late" } });
+  });
   const week = page.getByRole("group", { name: "The next seven days" });
   const chips = week.getByRole("listitem").filter({ hasText: "Morning brief" });
   await chips.first().waitFor();
@@ -74,20 +80,19 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect(chips.getByText("Paused")).toHaveCount(0);
   await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
 
-  // The switch and the week show a pause while the server is still answering, and go back if it refuses.
-  let refuseHeld;
-  const holding = async route => { await new Promise(done => { refuseHeld = done; }); await route.fulfill({ status: 409, json: { error: "Too late" } }); };
-  await page.route("**/v1/hearth/schedules/**", holding);
+  // A pause shows while the server answers, and reverts if refused.
+  hold = true;
   await page.keyboard.press("Space");
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await chips.first().getByText("Paused").waitFor();
+  await expect.poll(() => !!refuseHeld, { message: "the pause was never held" }).toBe(true);
   assert.equal((await stored("Morning brief")).paused, false);
+  hold = false;
   refuseHeld();
   await page.getByRole("status").filter({ hasText: "Too late" }).waitFor();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await expect(chips.getByText("Paused")).toHaveCount(0);
   await expect(toggle).toBeFocused();
-  await page.unroute("**/v1/hearth/schedules/**", holding);
 
   // A refused write changes nothing and says why.
   const refuse = route => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "Not just now" }) });
@@ -130,7 +135,18 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   // A watch: check, pause, remove.
   const watched = row("Status page");
   await watched.getByRole("button", { expanded: false }).click();
-  await watched.getByRole("button", { name: "Check now" }).click();
+  const checkNow = watched.getByRole("button", { name: "Check now" }), { id: watchId } = await monitorNamed("Status page");
+  const checked = async () => {
+    const answer = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === `/v1/hearth/monitors/${watchId}`);
+    await checkNow.click();
+    const status = (await answer).status();
+    await expect(checkNow).not.toHaveAttribute("aria-disabled", "true");
+    return status;
+  };
+  let status = await checked();
+  // Refused only while another check is running.
+  for (let tries = 0; status === 409 && tries < 20; tries++) { await page.waitForTimeout(250); status = await checked(); }
+  assert.equal(status, 200, "Check now was refused");
   await page.getByRole("status").filter({ hasText: "Check complete" }).waitFor();
   await watched.getByText("Saved procedure").click();
   await watched.getByText(/observe/).waitFor();
@@ -156,7 +172,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await page.waitForURL(/\/jobs\//);
   await page.context().close();
 
-  // Two rows act at once; a second press on a busy row waits.
+  // Two rows act at once; a busy row's second press waits.
   page = await open(1440, 950);
   const brief = page.getByRole("switch", { name: "Morning brief", exact: true });
   const tokyo = page.getByRole("switch", { name: "Tokyo digest", exact: true });

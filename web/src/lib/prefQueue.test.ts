@@ -6,7 +6,7 @@ import { prefQueue, type PrefPatch } from "./prefQueue";
 const start: Prefs = { sound: true, quietStart: "22:00", quietEnd: "07:00", timezone: "Europe/London", checksPaused: false };
 afterEach(() => vi.useRealTimers());
 
-/** One workspace, as the server keeps it, and any number of open tabs. */
+/** One server workspace and any number of open tabs. */
 function workspace() {
   const node = { prefs: start, sent: [] as PrefPatch[], refuse: 0, lose: false, down: false };
   const waiting: (() => void)[] = [];
@@ -51,7 +51,7 @@ it("sends only what was changed, so two tabs at once both keep theirs", async ()
   const { node, tab, answer } = workspace(), one = tab(), two = tab();
   one.save("sound", { sound: false });
   two.save("timezone", { timezone: "Asia/Tokyo" });
-  // The second tab's save lands while the first is still on its way.
+  // The second tab's save lands while the first is in flight.
   await answer(1);
   await answer(0);
   expect(node.prefs).toEqual({ ...start, sound: false, timezone: "Asia/Tokyo" });

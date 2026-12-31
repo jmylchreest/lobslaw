@@ -40,7 +40,7 @@ it("then reads only from the oldest task that can still change", async () => {
   expect(asked).toEqual([id(994)]);
   expect(records.map(record => record.id)).toEqual(stored.map(record => record.id));
   expect(records[995].state).toBe("TASK_APPROVAL_STATE_DENIED");
-  // A lost task may be picked up again, but only until it expires.
+  // A lost task can be picked up again until it expires.
   stored.push(task(1001, "OUTCOME_UNKNOWN", "2026-12-11T00:00:00Z"), task(1002, "OUTCOME_UNKNOWN"));
   stored[1000] = task(1000);
   await read();

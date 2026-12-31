@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// Just enough of React and a page to run the hook with no browser.
+// Just enough React and page to run the hook without a browser.
 const kept = vi.hoisted(() => ({ slots: [] as unknown[], next: 0, effects: [] as (() => () => void)[] }));
 vi.mock("react", () => {
   const slot = <T,>(initial: T) => { const at = kept.next++; if (!(at in kept.slots)) kept.slots[at] = initial; return at; };

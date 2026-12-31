@@ -38,7 +38,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await assertHobAccessibility(page);
     if (width < 500) {
       for (const name of ["Message Fern about this job", "Stop this job"]) await assertTapArea(name, main(page).getByRole("button", { name, exact: true }));
-      // The reply box comes last on a phone, one tap from the request.
+      // On phones the reply box is last, one tap from request.
       const [record, talk] = await Promise.all([main(page).locator(".hb-job-board-record").boundingBox(), main(page).locator(".hb-job-board-talk").boundingBox()]);
       assert.ok(record.y < talk.y, "the reply box is not last on a phone");
     }
@@ -88,7 +88,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     }
     assert.deepEqual(posts, [], "looking at a job changed it");
 
-    // A refused stop or start again leaves the job as it was and says why.
+    // A refused stop or restart changes nothing and says why.
     await context.route(url => url.pathname === `/v1/hearth/jobs/${asked.id}`, route => route.fulfill({ status: 409, json: { error: "The job has moved on." } }));
     page.on("dialog", dialog => void dialog.accept());
     for (const [state, name] of [["working", "Stop this job"], ["failed", "Start again"]]) {
@@ -121,7 +121,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await context.close();
   }
 
-  // A missing job says so with a way back; other pages' links still arrive.
+  // A missing job offers a way back; other links still arrive.
   {
     const { context, page } = await open();
     for (const path of ["/jobs/no-such-job", "/threads/no-such-job"]) {

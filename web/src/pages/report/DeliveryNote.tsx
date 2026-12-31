@@ -12,7 +12,6 @@ import { written } from "./written";
 
 const allFiles = <ButtonLink to="/artifacts" icon="back">All files</ButtonLink>;
 
-/** A delivery with no saved file: a note, a reminder or an update. */
 export function DeliveryNote() {
   const { deliveryId = "" } = useParams();
   return <DeliveryNoteView key={deliveryId} id={deliveryId} />;

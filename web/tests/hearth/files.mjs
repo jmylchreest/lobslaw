@@ -1,4 +1,3 @@
-// Files: opening one reads it, and archived reports stay out of the way.
 import { expect } from "playwright/test";
 import { assertNoBreadcrumb, workshop } from "./workshop.mjs";
 
@@ -9,7 +8,7 @@ await workshop(async ({ browser, origin, post }) => {
   await page.goto(origin);
   await link("Files").click();
   await page.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();
-  // Opening in a new tab reads a file too, and focus stays in the list as it leaves Unread.
+  // Opening in a new tab also reads; focus stays in the list.
   {
     const filesContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block" });
     const filesPage = await filesContext.newPage();

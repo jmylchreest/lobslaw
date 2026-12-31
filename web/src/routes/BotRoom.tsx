@@ -65,7 +65,7 @@ const lines = (pane: Element) => [...pane.querySelectorAll(".thread-in :is(.msg,
 });
 
 export interface ConversationPresentation {
-  /** Names the conversation, so the panel and the full page share a scroll position. */
+  /** Panel and full page share scroll position by this name. */
   place?: string;
   portrait: RoomPortrait;
   /** Beside a page: the panel has its own heading, without settings. */
@@ -249,7 +249,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     if (!follow.current && !ask || selectedWork && focusedWork.current !== selectedWork) return;
     // Instant, because smooth scrolls lag behind text that is still streaming in.
     pane.scrollTo({ top: pane.scrollHeight, behavior: "instant" });
-    // So a scroll up before the next frame still counts as the reader's.
+    // So scrolling up before the next frame still counts.
     if (follow.current) lastScrollTop.current = pane.scrollTop;
   });
   // Re-pin whenever the thread's content changes.

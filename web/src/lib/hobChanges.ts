@@ -24,7 +24,7 @@ export function impactText(name: string, impact: BotDeleteImpact): string[] {
   return lines;
 }
 
-// Kept here so leaving the page does not forget a change in flight.
+// Kept here so leaving the page keeps changes in flight.
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const changed = () => listeners.forEach(listener => listener());
@@ -177,7 +177,7 @@ export async function removeHob(bot: Bot, deps: {
   await deps.reload();
 }
 
-/** A note being written. `sent` holds each text still without a clear answer. */
+/** `sent` holds texts still without a clear answer. */
 export interface NoteDraft { text: string; from: string; sent?: string[] }
 
 // Unsaved notes last while the console is open.
@@ -205,7 +205,7 @@ export const noteKey = (user: string, bot: string) => `note:${user}/${bot}`;
 // What each save replaces, until the page reads any other note.
 const replacing = new Map<string, string>();
 
-/** Reading our own text on the page is as good as an answer. */
+/** Seeing your text on the page is as good as an answer. */
 export function notesRead(user: string, notes: Record<string, string>) {
   const start = noteKey(user, ""), read = (key: string) => notes[key.slice(start.length)] || "";
   for (const [key, over] of replacing) if (key.startsWith(start) && read(key) !== over) replacing.delete(key);
@@ -219,7 +219,7 @@ export function notesRead(user: string, notes: Record<string, string>) {
   }
 }
 
-/** A note, and the save it was read from where the server says. */
+/** `revision` is only there when the server sends it. */
 export interface ReadNote { note: string; revision?: string }
 
 /** The later of the page's note and one just saved over another. */
@@ -229,7 +229,7 @@ export function laterNote(page: ReadNote, saved: ReadNote, over: string | undefi
   return old ? saved.note : page.note;
 }
 
-/** Saves a note over the one it was written from, never over a newer one. */
+/** Never saves over a note newer than the one edited. */
 export async function saveNote(key: string, name: string, saved: string, deps: {
   read: () => Promise<ReadNote & { checksNotes?: boolean }>; post: (text: string, from: string) => Promise<{ revision?: string }>;
   show: (saved: ReadNote, over: string | undefined) => void; reload: () => Promise<void>; setMessage: (message: string) => void;

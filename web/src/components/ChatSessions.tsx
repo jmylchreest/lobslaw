@@ -44,7 +44,7 @@ interface ChatSession {
 export interface Aside { text: string; refused?: string; unsure?: string; about?: string }
 
 const UNCONFIRMED_SEND = "Couldn't confirm this was sent.";
-/** Whether a send may have arrived, though a repeat may have been refused. */
+/** A send may have arrived, even if its repeat was refused. */
 export const isUnconfirmed = (error: Error | null | undefined) => !!error?.message.startsWith(UNCONFIRMED_SEND);
 /** A server or proxy failure may follow the message being taken. */
 export const sendRefused = (error: unknown) => error instanceof ApiError && error.status !== 408 && error.status < 500;
@@ -392,7 +392,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
     if (watchers.current.get(botId) === controller) watchers.current.delete(botId);
   }, [adopt, notify, update]);
 
-  // Looks for a send whose answer was lost, until twenty looks find nothing.
+  // Looks for a lost send until twenty looks find nothing.
   const confirm = useCallback(async (botId: string, name: string, sent: Unaccepted) => {
     const { signal } = sent.looking;
     let missing = 0;
@@ -415,7 +415,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         if (!(error instanceof ApiError)) continue;
         if (error.status === 401 || error.status === 403) return;
-        // It may still be on its way, so a miss never means it was refused.
+        // It may still be on its way, not refused.
         if (error.status === 404) missing++;
       }
     }
@@ -519,7 +519,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       try { turn = await create(); }
       catch (error) {
         if (error instanceof ApiError && error.status === 409) {
-          // Follow the other reply apart from this one, which is still looked for.
+          // Track the other reply apart; this one is still being looked for.
           if (unsure) {
             discovered.current.delete(botId);
             throw error;
@@ -685,7 +685,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
 
 /** Waiting questions only, so typing does not redraw the frame. */
 export const useChatAsks = () => use(AskContext);
-/** The report each hob is being asked about. It stays with that hob's draft. */
+/** Each hob's report question stays with its draft. */
 export const useChatReports = () => use(ReportContext);
 export function useChatSessions() {
   const value = use(ChatContext);

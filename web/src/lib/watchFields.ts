@@ -21,10 +21,10 @@ export interface WatchMemory extends Saving {
   secret?: boolean;
 }
 
-/** Leaves out the key, and the consent that has to be given each time. */
+/** Never keeps the key or consent, which is given each time. */
 export const keptWatch = (fields: WatchFields): WatchFields => ({ ...fields, key: "", identifier: "", consent: false });
 
-/** The kept draft, or a blank one when that very draft has since been saved. */
+/** Blank if that very draft has since been saved. */
 export function openingWatch(memory: WatchMemory, monitors: { request?: string }[] | null | undefined, bot: string | null) {
   const saved = memory.sent === memory.draft && !!memory.save && !!monitors?.some(monitor => monitor.request === memory.save);
   const draft = saved ? blankWatch : memory.draft;
@@ -35,14 +35,14 @@ export const sampleWatch: Partial<WatchFields> = {
   name: "Provisioning watch", url: "sample://status", field: "status", match: "failure", fixUrl: "sample://reset", fixBody: "{}",
 };
 
-/** The body for monitors and test-monitor; a fix goes only when asked for. */
+/** A fix is sent only when asked for. */
 export function watchRequest({ fix, ...fields }: WatchFields, team = "") {
   // Trimmed as the server does.
   const { name, url, field, investigation } = fields;
   return { ...fields, name: name.trim(), url: url.trim(), field: field.trim(), investigation: investigation.trim(), interval: Number(fields.interval), team, fixUrl: fix ? fields.fixUrl : "", fixBody: fix ? fields.fixBody : "" };
 }
 
-/** What a test read means. The server acts at once on a value already waited for. */
+/** The server acts at once on a value already waited for. */
 export function testSentence(value: string, match: string, who: string) {
   const now = `Tried just now. It says “${value}”`;
   return match && value === match ? `${now}, which you're waiting for, so ${who} would act at the first check.` : `${now}, so ${who} would stay quiet for now.`;

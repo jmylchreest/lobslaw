@@ -5,7 +5,7 @@ import { isSampleRequest, type InboxSummary } from "./presentation";
 /** One thing waiting on the reader, as a Home card shows it. */
 export interface HomeRequest { key: string; bot: string; job?: Job; approval?: TaskApproval; question?: string }
 
-/** Those the approvals list cannot show come first, so they are never the ones left off. */
+/** Unlisted requests come first, so they are never cut off. */
 export function homeRequests(
   inbox: Pick<InboxSummary, "waiting" | "otherApprovals" | "prompts">,
   approvals: readonly TaskApproval[], reasons: Record<string, string | undefined>, demo: boolean,

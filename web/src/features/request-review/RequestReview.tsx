@@ -301,7 +301,7 @@ function Reference({ term, children }: { term: string; children: ReactNode }) {
   return <div><dt>{term}</dt><dd>{children}</dd></div>;
 }
 
-/** The sample workshop's own request, which alone may be answered in one click. */
+/** Only the sample request may be answered in one click. */
 export function SampleReview({ job, name }: { job: Job; name: string }) {
   const id = useId();
   const copy = requestCopy({ name, job, demo: true });

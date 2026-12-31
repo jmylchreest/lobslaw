@@ -17,7 +17,7 @@
 .hb :is(a, button, input, select, textarea, summary, [tabindex]:not([tabindex='-1'])):focus-visible { outline: 2px solid var(--hb-focus); outline-offset: 2px; }
 /* Packed rows keep the ring inside the row, so a neighbour never covers it. */
 .hb :is(.hb-tabs, .hb-channel-group, .hb-tabbar) :is(a[href], button):focus-visible,.hb .hb-account-menu :is(a[href], button):focus-visible { outline-offset: -2px; }
-/* On the scenery the ring gets a plate of card colour, which it always shows against. */
+/* On scenery, a card plate keeps the focus ring visible. */
 .hb :is(.hb-page-head :is(a, button), .hb-scene-more a, .hb-chat-open, .hb-skip):focus-visible { box-shadow: 0 0 0 6px var(--hb-card); }
 .hb-icon { flex: none; vertical-align: middle; }
 .hb-skip { position: absolute; left: 18px; top: -100px; padding: 10px; background: var(--hb-card); z-index: 20; }

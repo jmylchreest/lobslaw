@@ -1,4 +1,3 @@
-// The request page: reading one, every choice it offers, the next one, phones and the sample.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { freed, gate, operation, request, requestDesk, settled } from "./helpers/requests.mjs";
@@ -11,7 +10,7 @@ await workshop(async ({ browser, origin }) => {
   const heading = name => main.getByRole("heading", { level: 1, name, exact: true });
   const beside = name => page.getByRole("complementary", { name: "Chat" }).getByRole("heading", { name, exact: true });
 
-  // Home links to the page, which shows the request whole, with the asking hob beside it.
+  // Home links to the whole request, with its hob beside it.
   put(request("first"), request("second", { actor: "bot:fern", operation: { summary: "More tool calls", requiresBudgetExtension: true } }));
   await page.goto(origin);
   await main.getByRole("link", { name: "Review", exact: true }).and(main.locator('[href="/approvals/first"]')).click();

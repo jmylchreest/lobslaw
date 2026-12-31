@@ -135,7 +135,7 @@ export const sentenceText = (parts: readonly SentencePart[]) => parts.map(part =
 // The server takes a one-digit hour, such as 9:00.
 export const clockTime = (time: string) => time && time.padStart(5, "0");
 
-/** A schedule's When line, naming its zone (UTC if unset) when it differs from the workspace's. */
+/** Names the zone (UTC if unset) when it differs from the workspace's. */
 export function routineFrequency(routine: Pick<Routine, "cadence" | "time" | "date" | "days" | "timezone">, workspaceZone: string) {
   const zone = routine.timezone || FALLBACK_TIMEZONE;
   const phrase = cadencePhrase({ cadence: routine.cadence, time: clockTime(routine.time), date: routine.date ?? "", days: routine.days ?? [] }) ?? routine.cadence;
@@ -181,7 +181,7 @@ function wallClock(at: number, zone: string) {
 
 const wallTime = (date: string, time: string) => Date.parse(`${date}T${clockTime(time)}:00Z`);
 
-/** The instant of a clock time in zone, as Go chooses it; else undefined. */
+/** Picks the instant as Go would; undefined if none. */
 export function zoneInstant(date: string, time: string, zone: string) {
   const wall = wallTime(date, time);
   if (Number.isNaN(wall) || !clockIn(zone)) return undefined;

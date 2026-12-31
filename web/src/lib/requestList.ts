@@ -37,7 +37,7 @@ export function requestRow(task: TaskApproval, names: ReadonlyMap<string, string
   return { bot, title: revealProse(requestTitle(task)).replace(/\s+/g, " "), detail: `${name} · ${stateLabels[state] || state.replaceAll("_", " ")}`, needs: taskCategory(task) === "needs" };
 }
 
-/** One page of a filter, starting after the given request. Records are in id order. */
+/** Records are in ID order. */
 export function requestPage(records: TaskApproval[], filter: RequestFilter, after: string) {
   const at = records.findIndex(task => task.id === after);
   // The cursor's own request may have gone, with none after it.

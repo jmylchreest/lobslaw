@@ -58,7 +58,7 @@ it("answers the sample workshop's request in one click, worded as everywhere els
   expect(asked).toMatch(/<button type="button" class="hb-btn" aria-disabled="true" aria-describedby="[^"]+">Approve once<\/button><button type="button" class="hb-btn" aria-disabled="true" aria-describedby="[^"]+">Deny<\/button>/);
   expect(home("waiting", { demo: true, chatStarted: true }, "sample")).toMatch(/<button type="button" class="hb-btn primary" aria-disabled="true" aria-describedby="[^"]+">Approve once<\/button>/);
   expect(asked).not.toContain(">Review<");
-  // The same request, the same words and the same actions, on the hob cards.
+  // Hob cards show the same request, words and actions.
   const row = roster("waiting", { demo: true }, "sample");
   expect(row).toContain("Fern wants to open Sample notebook");
   expect(row).toContain(">Approve once</button>");

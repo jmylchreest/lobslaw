@@ -16,7 +16,7 @@ export function usePhoneLayout() {
   return useSyncExternalStore(watchPhoneLayout, () => window.matchMedia(PHONE_LAYOUT).matches, () => false);
 }
 
-/** The phone header: the workspace and the open room's buttons, then the chips row; the bottom bar carries the main pages. On desktop the workspace sits in the header beside the section tabs. */
+/** Phone header only; the bottom bar carries the main pages. */
 export function WorkspaceHeader({ groups, team, onGroupChange, actionsRef, children }: {
   groups: Group[]; team?: Group; onGroupChange: (id: string) => void; actionsRef?: (slot: HTMLDivElement | null) => void; children: ReactNode;
 }) {

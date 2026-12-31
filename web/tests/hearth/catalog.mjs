@@ -4,8 +4,7 @@ import { expect } from "playwright/test";
 import { workshop } from "./workshop.mjs";
 
 await workshop(async ({ browser, origin }) => {
-  // Add hobs against controlled tool discovery and
-  // creation results. Its suggested first task must remain an unsent draft.
+  // Its suggested first task must remain an unsent draft.
   const catalog = await browser.newPage({ serviceWorkers: "block" });
   let created;
   let toolUnavailable = true;

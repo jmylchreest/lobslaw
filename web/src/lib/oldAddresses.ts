@@ -1,6 +1,6 @@
 const chatQueries = ["report", "work", "brief"];
 
-/** Where an old Inbox list address lands now, keeping any other query values. */
+/** Keeps any other query values. */
 export function inboxAddress(search: string) {
   const query = new URLSearchParams(search);
   const filter = query.get("filter");
@@ -12,7 +12,7 @@ export function inboxAddress(search: string) {
   return `${filter === "needs" ? "/" : "/artifacts"}${rest ? `?${rest}` : ""}`;
 }
 
-/** Where the old Board and All jobs land. The Board's open job becomes its own page. */
+/** The Board's open job becomes its own page. */
 export function jobsAddress(from: "board" | "all", search: string) {
   const query = new URLSearchParams(search);
   const job = query.get("job");
@@ -23,7 +23,7 @@ export function jobsAddress(from: "board" | "all", search: string) {
   return `${job ? `/threads/${encodeURIComponent(job)}` : "/jobs"}${rest ? `?${rest}` : ""}`;
 }
 
-/** The main chat lived at "/", so an old link with a chat query goes to the lead. */
+/** The main chat was at "/": send old chat links to lead. */
 export const isOldChatLink = (search: string) => {
   const query = new URLSearchParams(search);
   return chatQueries.some(name => query.has(name));

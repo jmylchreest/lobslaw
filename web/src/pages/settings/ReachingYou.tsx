@@ -26,10 +26,10 @@ export function ReachingYou() {
   const quiet = !!(prefs.quietStart || prefs.quietEnd);
   const zone = timeZoneOrBrowser(prefs.timezone);
   const zoneList = useRef<HTMLSelectElement & HTMLInputElement>(null);
-  // Older browsers (Safari before 15.4) can't list time zones; they keep the text field.
+  // Before Safari 15.4, zones can't be listed; keep the text field.
   const zones = useMemo(() => {
     if (typeof Intl.supportedValuesOf !== "function") return undefined;
-    // The list leaves out UTC and aliases; adding only those keeps arrow keys steady.
+    // The list omits UTC and aliases; adding those keeps arrows steady.
     const listed = Intl.supportedValuesOf("timeZone");
     return [...new Set(["UTC", saved.timezone, zone].filter(z => z && !listed.includes(z))), ...listed].map(z => ({ value: z, label: z }));
   }, [saved.timezone, zone]);

@@ -1,4 +1,3 @@
-// Watch for a change: the sentence, the section below, a test read, saving, late answers and focus.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { assertHobAccessibility, workshop } from "./workshop.mjs";
@@ -26,7 +25,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
       await section.click();
       await field("Apply a specific fix on a match").check();
       await field("Name for this watch").fill("averylongunbrokenwatchname".repeat(5));
-      // The sky's words sit on their haze, so only the card is measured.
+      // The sky's words sit on haze, so only measure the card.
       await assertHobAccessibility(page, ".hb-surface");
       const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(sideways <= 0, `Watch scrolls sideways at ${width}px`);
@@ -39,7 +38,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
   await page.goto(origin + "/schedules/monitor?bot=fern");
   await expect(field("Hob")).toHaveValue("fern");
 
-  // A missing field inside the closed section opens it rather than doing nothing.
+  // A missing field in the closed section opens it.
   await button("Fill sample connection").click();
   await section.click();
   await field("Apply a specific fix on a match").check();

@@ -13,11 +13,11 @@ beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), "hob-parts-"));
   part("good", "");
   part("bad", "console.error('the reason'); process.exit(3);");
-  // Each says it has started; all but the helper ignore a polite stop.
+  // All but the helper ignore a polite stop.
   const note = `require("node:fs").appendFileSync(${JSON.stringify(join(folder, "pids"))}, process.pid + "\\n");`;
   const hold = `${note} process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);`;
   const start = (body, options) => `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(body)}], ${JSON.stringify(options)})`;
-  // The browser leads its own group. Its helper leaves a child there and goes.
+  // The browser leads its own group; its helper orphans a child.
   const browser = `${start(`${start(hold, { stdio: "ignore" })}.unref(); process.exit();`, { stdio: "ignore" })};`;
   const modern = `import { createRequire } from "node:module"; const require = createRequire(import.meta.url);`;
   part("stubborn", `${modern} ${start(hold, { stdio: "inherit" })}; ${start(browser + hold, { stdio: "ignore", detached: true })}; ${hold}`);
@@ -60,7 +60,7 @@ it("does not wait on something a part left running", async () => {
 });
 
 it("ends a browser left by a part it never looked at", async () => {
-  // ps escapes a tab, so what marks a part can't be a path.
+  // ps escapes tabs, so the part's marker can't be a path.
   const odd = join(folder, "a\tb");
   mkdirSync(odd);
   vi.stubEnv("TMPDIR", odd);

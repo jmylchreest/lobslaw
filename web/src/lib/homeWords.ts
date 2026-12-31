@@ -24,7 +24,7 @@ export interface HomeFacts {
   checking?: boolean;
 }
 
-/** Home's headline and the line under it. Neither claims more than is known. */
+/** Neither line claims more than is known. */
 export function homeWords({ needs, questions = 0, running, due, hour, needsKnown, hobsKnown = true, runningKnown, dayKnown, checking }: HomeFacts) {
   const evening = hour >= 17 || hour < 5;
   const work = running ? `${counted(running, "job", "jobs")} still running` : "";

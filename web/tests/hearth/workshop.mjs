@@ -21,7 +21,7 @@ async function freePort() {
   return port;
 }
 
-// Runs the checks against a fresh workshop, then fails on any page error or blocked script.
+// Fails on any page error or blocked script.
 export async function workshop(checks) {
   const listen = `127.0.0.1:${await freePort()}`, origin = `http://${listen}`;
   const data = await mkdtemp(join(process.env.HOB_FLOW_DATA ?? tmpdir(), "hob-flow-"));
@@ -60,7 +60,7 @@ export async function workshop(checks) {
   browser.newContext = async options => { const context = await openContext(options); watch(context); return context; };
   browser.newPage = async options => { const page = await openPage(options); watch(page.context()); closeQuietly(page, page.context()); return page; };
 
-  // Sends work straight to the workshop as its owner, to set up what a check needs.
+  // Sets up data by posting as the workshop's owner.
   const post = async (path, body) => {
     const response = await fetch(origin + path, { method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body) });
     if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
@@ -197,7 +197,6 @@ export async function openSettings(page) {
 export const assertNoBreadcrumb = async (page, section) =>
   assert.equal(await page.locator('nav[aria-label="Breadcrumb"]').count(), 0, `${section} shows a breadcrumb`);
 
-// Pip delivers a report and its revision, then asks to open the notebook for another job.
 export async function pipsWork({ post, snapshot }) {
   const asPip = { bot: "pip", team: "hollow", context: "" };
   const report = await post("/v1/hearth/jobs", { ...asPip, request: "inbox-reading", title: "Inbox reading check", outcome: "Summarise the reading pane", formats: ["pdf", "csv"] });

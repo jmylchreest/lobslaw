@@ -1,4 +1,4 @@
-/** Holds the reply to one POST, or to the read after it, until the address changes but the page has not. */
+/** Holds a reply until the address changes but the page hasn't. */
 export const answeredOnLeaving = (page, path, reread) => page.addInitScript(([wanted, after]) => {
   const send = window.fetch, push = window.history.pushState;
   let leave, sent = false;

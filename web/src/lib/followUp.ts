@@ -10,7 +10,7 @@ interface Attempt {
   unsure?: boolean;
   /** A try with its ID was lost, so every repeat carries it. */
   named?: boolean;
-  /** A try without its ID was lost, so a repeat may start another. */
+  /** A try without its ID was lost; repeating may start another. */
   unnamed?: boolean;
   /** What to tell the reader about it. */
   said?: string;
@@ -46,7 +46,7 @@ export function settleStarted(form: Kept<FollowUp>, jobs: Job[] | null | undefin
   return said.join(" ") || undefined;
 }
 
-/** This form is always valid and small, so only its ID can cause this. */
+/** The form is always valid and small, so blame the ID. */
 const refusedID = (error: unknown) => error instanceof ApiError && error.message === "invalid or oversized request";
 
 const inShort = (text: string) => {
@@ -68,7 +68,7 @@ export async function sendFollowUp(form: Kept<FollowUp>, { version, once, shows,
   const attempt: Attempt = { ...(form.get().attempts[key] ?? { request: id(), text, target }), said: undefined };
   const named = once || attempt.named;
   const keep = (change: Partial<Attempt>) => form.set(now => ({ ...now, attempts: { ...now.attempts, [key]: { ...attempt, ...change } } }));
-  // The note belongs to these words, so say it aloud if they have gone.
+  // The note belongs to these words, so announce it if they've gone.
   const elsewhere = () => attemptKey(form.get(), shows() ?? NaN) !== key;
   const unclear = `No clear answer to ${inShort(text)}, so check Jobs before sending it again.`;
   const press = target ? "Hand off" : "Ask for changes";
@@ -87,7 +87,7 @@ export async function sendFollowUp(form: Kept<FollowUp>, { version, once, shows,
       settle(form, key, attempt);
       return queued;
     }
-    // A node put back to an older version refuses the request ID itself.
+    // A node rolled back to an older version refuses request IDs.
     const older = named && (refusedID(error) || !!now && !now.followsOnce);
     const why = older ? "an older node answered" : (error as Error).message;
     if (replyLost(error)) {

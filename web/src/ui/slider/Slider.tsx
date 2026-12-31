@@ -36,7 +36,7 @@ export function Slider({ label, value, valueText, min, max, onChange }: {
   const none = value === undefined;
   return <input className="hb-slider" type="range" aria-label={label} aria-valuetext={valueText} min={range.min} max={range.max}
     value={none ? range.max : range.at(value)} onChange={e => onChange(range.value(Number(e.target.value)))}
-    // No value rests at the far right, where choosing the top changes nothing.
+    // No value rests far right, where picking top changes nothing.
     onClick={e => { if (none) onChange(range.value(Number(e.currentTarget.value))); }}
     onKeyDown={e => {
       const by = arrows[e.key], top = none && (e.key === "End" || by === 1);

@@ -1,6 +1,6 @@
-import { cutToBytes } from "../frame/commandItems";
 import { id, type Cadence, type Job } from "./model";
 import { cadenceOptions, scheduleSuggestions } from "./schedule";
+import { cutToBytes } from "./words";
 
 /** What New job holds: the text, and the chosen hob or "" for Auto. */
 export interface JobDraft { text: string; bot: string }
@@ -8,7 +8,7 @@ export interface JobDraft { text: string; bot: string }
 export type Attempts = Map<string, string>;
 export const emptyDraft: JobDraft = { text: "", bot: "" };
 
-/** Everything the New job page keeps; only what the person or a link set. */
+/** Only what the person or a link set. */
 export interface FormDraft extends JobDraft {
   title?: string; context?: string; files?: { name: string; text: string }[]; formats?: string[];
   when?: Cadence | "now"; time?: string; date?: string; days?: number[]; zone?: string;
@@ -18,7 +18,7 @@ export interface FormDraft extends JobDraft {
 
 const SCHEDULE_PARAMS = ["from", "example", "cadence", "schedule"];
 
-/** What an address or a button brings to the form, or undefined when nothing arrives. */
+/** Undefined when neither address nor button brings anything. */
 export function arrival(query: URLSearchParams, handover: Partial<JobDraft> | undefined, { jobs, team, demo }: { jobs: Job[]; team?: string; demo?: boolean }): Partial<FormDraft> | undefined {
   if (!handover && ![...SCHEDULE_PARAMS, "outcome", "bot"].some(name => query.has(name))) return undefined;
   const source = jobs.find(job => job.id === query.get("from") && job.state === "delivered" && (!team || job.team === team));
@@ -60,7 +60,7 @@ export const JOB_TITLE_MAX_BYTES = 180;
 /** A job's title: its first line with words, within the server's limit. */
 export const jobTitle = (text: string) => cutToBytes(text.trim().split(/\r?\n/)[0].trim(), JOB_TITLE_MAX_BYTES).trim();
 
-/** One attempt is the same words, hob and team, with the words as they are sent. */
+/** One attempt: same words as sent, same hob and team. */
 export const attemptKey = ({ text, bot, team }: { text: string; bot: string; team?: string }) => JSON.stringify([text.trim(), bot, team ?? ""]);
 
 /** The request ID for what the person asked for. It stays the same until the job is known to have started, so the server never starts it twice. */

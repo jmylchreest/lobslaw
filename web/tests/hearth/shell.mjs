@@ -1,4 +1,3 @@
-// The header, its menus and the channel list, on every page and at every desktop width.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { assertHobAccessibility, assertNoBreadcrumb, openSettings, shellFit, workshop } from "./workshop.mjs";
@@ -70,7 +69,7 @@ await workshop(async ({ browser, origin }) => {
   const hobsLink = workspaceNav.getByRole("link", { name: "Hobs", exact: true });
   assert.ok(await hobsLink.isVisible(), "desktop header is missing Hobs");
   assert.equal(await hobsLink.getAttribute("href"), "/hobs");
-  // Counts describe their tabs rather than renaming them: Home carries the decisions waiting, Files what is unread.
+  // Counts describe tabs, not rename them.
   const homeLink = workspaceNav.getByRole("link", { name: "Home", exact: true }), filesLink = workspaceNav.getByRole("link", { name: "Files", exact: true });
   const needsBadge = homeLink.locator(".hb-tab-count.attention");
   await needsBadge.waitFor();
@@ -138,7 +137,7 @@ await workshop(async ({ browser, origin }) => {
     }
     await fitContext.close();
   }
-  // With two workshops the switcher lists both, in the header above 900px and in the account menu from 661px to 900px, and choosing one opens its lead's chat with its roster.
+  // The switcher sits in the header above 900px, else account menu.
   {
     const twoContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
     const twoPage = await twoContext.newPage();
@@ -236,7 +235,7 @@ await workshop(async ({ browser, origin }) => {
   assert.equal(await notFound.getByRole("link", { name: "Go home", exact: true }).getAttribute("href"), "/");
   assert.equal(await notFound.getByRole("link", { name: "Look in Files", exact: true }).getAttribute("href"), "/artifacts");
   await assertHobAccessibility(page);
-  // This page has no search bar, so its shortcut must not open one on the next page.
+  // This page has no search bar; the shortcut mustn't carry over.
   await page.keyboard.press("Control+k");
   await notFound.getByRole("link", { name: "Look in Files", exact: true }).click();
   await page.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();

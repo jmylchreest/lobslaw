@@ -29,7 +29,7 @@ export function Watch() {
   const [fields, setFields] = useState(opening.draft);
   // A key typed before leaving has to be typed again.
   const [secretGone, setSecretGone] = useState(opening.secret);
-  // Kept with what was asked, so a late answer can't describe newer fields.
+  // Kept with its fields, so late answers can't describe newer ones.
   const [tried, setTried] = useState<{ key: string; value?: string; error?: string }>();
   const [error, setError] = useState("");
   const [testing, setTesting] = useState(false);

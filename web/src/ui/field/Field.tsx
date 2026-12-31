@@ -3,7 +3,7 @@ import "./field.css";
 
 export interface FieldProps { id: string; "aria-describedby"?: string; "aria-invalid"?: true }
 
-/** A label, a hint and an error, tied to the control for screen readers. */
+/** Ties label, hint and error to the control for screen readers. */
 export function Field({ label, hint, error, children }: {
   label: string; hint?: string; error?: string; children: (props: FieldProps) => ReactNode;
 }) {

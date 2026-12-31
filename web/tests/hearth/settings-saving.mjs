@@ -91,7 +91,7 @@ await workshop(tools => settingsChecks(tools, async ({ check, prefs, usual, post
     await expect.poll(async () => (await prefs()).quietStart).toBe("21:00");
   });
 
-  // Long waits are cut short, so a request with no answer is given up soon.
+  // Cuts long waits short, so unanswered requests give up soon.
   const hasty = page => page.addInitScript(() => {
     const real = AbortSignal.timeout.bind(AbortSignal);
     AbortSignal.timeout = ms => real(Math.min(ms, 1500));

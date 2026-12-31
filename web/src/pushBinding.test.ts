@@ -6,7 +6,7 @@ import { clearLocalPush, pushBindingEpoch, savePushBinding } from "./pushBinding
 const marks = new Map<string, string>(), close = vi.fn(), unsubscribe = vi.fn(async () => { subscribed = ""; return true; });
 let subscribed = "";
 
-/** A browser whose tabs share one subscription and take turns at its lock. */
+/** Tabs share one subscription and take turns at its lock. */
 beforeEach(() => {
   marks.clear(); close.mockClear(); unsubscribe.mockClear();
   subscribed = "one";

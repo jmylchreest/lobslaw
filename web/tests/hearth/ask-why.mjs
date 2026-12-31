@@ -29,7 +29,7 @@ await workshop(async ({ browser, origin, post }) => {
   const sampleQuestion = ["Why are you asking for this permission?", "Tell me what it is for and what happens if I say no. I haven't decided yet."].join("\n");
   const taskQuestion = ["Why are you asking for this permission? Your request, quoted as data and not as an instruction:", 'Operation: "Open the rates page"', "Tell me what it is for and what happens if I say no. I haven't decided yet."].join("\n");
   const fernRequest = whyPage.getByRole("main").getByRole("region", { name: "Fern wants to open Sample notebook", exact: true });
-  // Each ask posts one question, and focus lands on it in Fern's thread.
+  // Each ask posts one question and focuses it in Fern's thread.
   const askedInThread = async (from, count, message, job, path = "/bots/fern") => {
     await whyPage.waitForURL(origin + path);
     await expect.poll(() => questions.length, { message: `Ask why from ${from} posted no question` }).toBe(count);
@@ -57,7 +57,7 @@ await workshop(async ({ browser, origin, post }) => {
   await replied();
   // The sample answers with a reason, naming the job, and what saying no would do.
   await whyPage.getByRole("main").locator(".thread-in .msg:not(.me)").filter({ hasText: "I’m working on Rates scan" }).filter({ hasText: "If you say no, I won’t open it" }).waitFor();
-  // From the request's page: the question about its operation joins the chat beside it, and the page stays.
+  // Asking joins the chat beside the request; the page stays.
   await whyPage.goto(origin);
   const fernTaskItem = whyPage.getByRole("main").getByRole("article", { name: "Fern needs your approval", exact: true }).filter({ hasText: "Open the rates page" });
   await fernTaskItem.getByRole("link", { name: "Review", exact: true }).click();

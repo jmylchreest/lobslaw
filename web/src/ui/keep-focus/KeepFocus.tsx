@@ -44,7 +44,7 @@ export function KeepFocus({ children, fallback }: { children: ReactNode; fallbac
     held.current = undefined;
     // A whole page leaving is for the router to handle.
     if (!last.parent.isConnected || document.activeElement !== document.body) return;
-    // The same link elsewhere, else the nearest row still here, else the link now in its place.
+    // Same link, else nearest remaining row, else link now in its place.
     const links = last.href === null ? [] : shown(last.root, "a[href]"), row = last.rows.find(row => row.isConnected);
     const to = links.find(link => link.getAttribute("href") === last.href)
       ?? (last.rows.length ? row && shown(row, CONTROLS).find(el => !el.closest("[data-no-autofocus]")) : links[last.index] ?? links.at(-1));

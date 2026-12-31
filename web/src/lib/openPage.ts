@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 
-/** The router numbers each visit, and keeps the number when it rewrites one. */
+/** The router numbers each visit and keeps it through rewrites. */
 const visit = () => (window.history.state as { idx?: number } | null)?.idx;
 
 /** Asks whether this visit to the page is still the one open. */

@@ -24,7 +24,7 @@ The header holds the tabs **Home**, **Jobs**, **Schedules**, **Files** and **Hob
 
 ## Chat beside a page
 
-On **Home**, **Jobs**, **Files**, **Schedules**, **Settings**, **New job**, **Watch for a change**, a report and a note, a hob’s chat sits to the left of the page when the window is at least 1180px wide. A report or note opens its hob’s chat; the others open the lead’s. The small portraits switch hob, and your choice holds until you open a page that belongs to another hob. Moving between these pages keeps the draft, the scroll position, attachments and any reply on its way.
+On every page except a shared report, the full chat and one job, which has its own conversation, a hob’s chat sits to the left of the page when the window is at least 1180px wide. A report, a note, a request or a hob’s own page opens that hob’s chat; the others open the lead’s. The small portraits switch hob, and your choice holds until you open a page that belongs to another hob. Moving between these pages keeps the draft, the scroll position, attachments and any reply on its way.
 
 **Close chat** leaves a **Chat** button in the header, and this browser remembers the choice. **⌘J** (Ctrl+J) shows or hides the panel. **Widen chat** opens the hob’s full chat page; **Put chat back beside the page** returns to where you were. On a report, **Ask** puts that report in the panel’s message box. It stays with that hob’s draft, here and in the full chat, until you remove it. Chat **Settings** stay on the full chat page. In a narrower window, **Chat** opens the full page instead. Phones have no panel.
 
@@ -38,7 +38,7 @@ Your bot routines are listed under **Bot routines**. The week shows only their n
 
 **Appearance** in Settings switches between **System**, **Light** and **Dark**. System follows the device; the choice is saved in this browser. The lane behind each page follows your clock, with a rough sunrise and sunset for your time zone. Turn off **Follow my time of day** to keep it daytime, or **Let the house move** to keep it still.
 
-On a phone, **Home** shows one request at a time, with **Later** moving to the next, and a message box that opens the lead’s chat with what you typed. **Jobs** can show one group at a time. Other pages have a row of hobs and open jobs at the top, and on a hob’s chat a banner names the first request that needs you; **Review** opens it. The bottom bar holds **Home**, **Jobs**, **Schedules**, **Files** and **More**, which has Team, Settings, Search, Help and your workshops.
+On a phone, **Home** shows one request at a time, with **Later** moving to the next, and a message box that opens the lead’s chat with what you typed. **Jobs** can show one group at a time. Lists, forms, settings and chats have a row of hobs and open jobs at the top, starting with whatever needs you. Slide it along to see the rest. Home, and the page of a single hob, job, report or request, leave it out. On a hob’s chat a banner names the first request that needs you; **Review** opens it. The bottom bar holds **Home**, **Jobs**, **Schedules**, **Files** and **More**, which has Hobs, Settings, Search, Help and your workshops.
 
 ![A new custom schedule on Mondays and Thursdays, with its plain-English summary and next four runs.](../docs/images/hob/new-schedule.png)
 

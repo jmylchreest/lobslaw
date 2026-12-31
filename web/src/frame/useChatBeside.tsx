@@ -24,7 +24,7 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
   const chat = state ? page?.chat : undefined;
   const owner = chat?.(params, desk as Desk);
   const [pick, setPick] = useState<{ owner?: string; bot?: string; returning?: boolean }>({});
-  // A choice by hand lasts until a page with its own hob opens.
+  // A manual choice lasts until a page with its own hob opens.
   if (chat && (pick.returning || pick.owner !== owner)) setPick({ owner, bot: pick.returning || !owner ? pick.bot : undefined });
   const [lent, setLent] = useState<string>();
   const hob = chat && (bots.find(bot => bot.id === lent) ?? bots.find(bot => bot.id === pick.bot) ?? bots.find(bot => bot.id === owner) ?? coordinator);
@@ -40,7 +40,7 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
   const from = { panelFrom: location.pathname + location.search };
   const scroll = useRef(0);
 
-  // A link can name a report. Each is taken once, so Back does not bring a removed one back.
+  // Take each linked report once, so Back can't restore removed ones.
   const taken = useRef(new Set<string>());
   const talking = page?.layout === "chat" ? params.botId ?? coordinator?.id : undefined;
   const query = new URLSearchParams(location.search);
@@ -59,7 +59,7 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
   }
   function hide() {
     flushSync(() => setPanelOpen(false));
-    // The header may be out of sight, and the page should not jump to it.
+    // The header may be out of sight; don't jump there.
     button.current?.focus({ preventScroll: true });
   }
 
@@ -143,7 +143,7 @@ export function useChatBeside(page: Page | undefined, params: Readonly<Params>) 
       }}>
       <HobChat bot={hob} panel />
     </ChatPanel>
-      // Holds the space until the hobs are known, so the page stays put.
+      // Holds the space until hobs load, so the page stays put.
       : chat && !hob && fits && open && desk.read.hobs === undefined ? <div className="hb-chat-panel" aria-hidden="true" /> : undefined,
   };
 }

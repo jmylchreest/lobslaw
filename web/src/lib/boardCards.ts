@@ -19,7 +19,7 @@ export const BOARD_TIMES: readonly { id: BoardTime; label: string }[] = [
 export const DEFAULT_BOARD_TIME: BoardTime = "week";
 const WEEK_MS = 7 * DAY_MS;
 
-/** What a listed job shows; step is the hob's own words and only ever plain text. */
+/** The step is the hob's own words: plain text only. */
 export interface BoardCard {
   thread: JobThread;
   column: BoardColumn;
@@ -30,7 +30,7 @@ export interface BoardCard {
   /** "1/2" for work handed out in steps, until a hob reports a percent. */
   fraction?: string;
   step?: string;
-  /** When the job last moved: the hob's latest report, else the job's start. */
+  /** The hob's latest report, else the job's start. */
   moved: number;
 }
 
@@ -40,7 +40,7 @@ export function boardColumn(thread: Pick<JobThread, "tone" | "open">): BoardColu
   return thread.open ? "progress" : "done";
 }
 
-/** Open jobs always show; finished ones only if they ended in the window. */
+/** Open jobs always show; finished ones only if ended in the window. */
 export function inBoardTime(thread: Pick<JobThread, "ended"> & Partial<Pick<JobThread, "open" | "at">>, time: BoardTime, now: number, zone: string) {
   if (time === "all" || thread.open) return true;
   const ended = thread.ended ?? thread.at;
@@ -76,7 +76,7 @@ export function boardCard(thread: JobThread, column: BoardColumn, progress: read
   };
 }
 
-/** Each group's jobs for the chosen time and hob, waiting and working newest first, done by when it finished. */
+/** Waiting and working are newest first; done by finish time. */
 export function boardColumns(threads: readonly JobThread[], { time, hob, progress, now, zone }: {
   time: BoardTime; hob: string; progress?: readonly Progress[] | null; now: number; zone: string;
 }): Record<BoardColumn, BoardCard[]> {

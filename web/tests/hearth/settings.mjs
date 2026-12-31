@@ -1,4 +1,3 @@
-// Settings and System settings: every control, refused saves, other people's changes and narrow screens.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { assertHobAccessibility, assertTapArea, openSettings, workshop } from "./workshop.mjs";
@@ -73,7 +72,6 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await page.getByRole("heading", { name: "Settings", exact: true, level: 1 }).waitFor();
   await expect(page.locator(".hb-chat-panel")).toBeVisible();
 
-  // Time zone: offered, saved on request, saved on change, and put back when refused.
   const zone = page.getByRole("combobox", { name: "Time zone", exact: true });
   await expect(zone).toHaveValue("UTC");
   await expect(zone).toHaveAccessibleDescription("Schedules and quiet hours follow this zone.");
@@ -101,7 +99,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect(sound).toBeChecked({ checked: !before });
   await button("Play sample sound").click();
 
-  // Quiet hours save as they change, and the times when their field is left.
+  // Quiet hours save on change; times save on leaving the field.
   const quiet = toggle("Quiet hours"), from = page.getByLabel("Quiet from", { exact: true }), until = page.getByLabel("Quiet until", { exact: true });
   if (await quiet.isChecked()) await quiet.click();
   await expect(from).toHaveCount(0);
@@ -124,7 +122,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await until.fill("06:30");
   await until.blur();
 
-  // Preferences have no revision, so what is typed here wins over a change made meanwhile.
+  // Preferences have no revision, so typing here beats changes made meanwhile.
   await from.fill("20:00");
   await post("/v1/hearth/settings", { ...await prefs(), quietStart: "23:15" });
   await page.waitForTimeout(2600);
@@ -202,7 +200,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect(tailBox).toHaveValue("99");
   await tail.getByText("Changed by user:sam").waitFor();
   await expect(tailBox).toBeFocused();
-  // Their change can also arrive with another row's save, before this one is sent.
+  // Their change can arrive with another row's save, before ours sends.
   await toolsBox.fill("30");
   await tailBox.fill("6000");
   node.race = true;
@@ -216,7 +214,6 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect(tail.getByRole("button")).toHaveCount(0);
   await expect(tailBox).toBeFocused();
 
-  // System settings: copy the line, secrets hidden, and a failed load can be retried.
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.getByRole("link", { name: "System settings", exact: true }).click();
   await page.getByRole("heading", { name: "System settings", exact: true, level: 1 }).waitFor();
@@ -234,7 +231,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await page.reload();
   await page.getByText("Available in a live workshop").first().waitFor();
 
-  // A live workshop: push, GitHub, install, learned proposals, sign out, and a read-only account.
+  // Needs a live workshop, not the sample.
   const live = await browser.newPage({ serviceWorkers: "block" });
   await live.route(url => url.pathname === "/v1/hearth", async route => {
     const response = await route.fetch();
@@ -302,7 +299,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect(push).not.toBeChecked();
   await expect(push).toBeEnabled();
   assert.deepEqual(calls, ["GET", "POST", "DELETE"]);
-  // Another tab signing out ends the alerts while they are being turned on.
+  // Another tab signs out while alerts are being turned on.
   await live.route("**/v1/push", async route => {
     if (route.request().method() === "POST") await live.evaluate(() => window.endAlerts());
     return route.fallback();

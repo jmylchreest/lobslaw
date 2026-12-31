@@ -8,7 +8,7 @@
 .hb-chat-panel-name { flex: 1 1 80px; min-width: 0; }
 .hb .hb-chat-panel-name h2 { margin: 0; overflow: hidden; color: var(--hb-ink); font: 600 var(--hb-text-title)/1.3 var(--hb-sans); letter-spacing: normal; text-overflow: ellipsis; white-space: nowrap; }
 .hb .hb-chat-panel-name p { display: -webkit-box; margin: 0; overflow: hidden; color: var(--hb-muted); font-size: var(--hb-text-small); line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-/* Two rows of three, then it scrolls. The padding keeps focus rings whole. */
+/* Scrolls after two rows. Padding keeps focus rings whole. */
 .hb-chat-panel-hobs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; box-sizing: border-box; max-width: 132px; max-height: 80px; margin: -4px; padding: 4px; overflow-y: auto; scrollbar-width: thin; }
 .hb-chat-panel-hobs button { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--hb-radius-pill); background: transparent; }
 .hb-chat-panel-hobs button::before { content: ""; position: absolute; inset: -4px; }

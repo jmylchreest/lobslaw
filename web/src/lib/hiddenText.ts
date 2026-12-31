@@ -1,4 +1,4 @@
-// Characters that hide, blank or reorder text, and odd line breaks and spaces.
+// Characters that hide or reorder text, plus odd breaks and spaces.
 export const HIDDEN = /[\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00a0\u1680\u2000-\u200a\u202f\u205f\u2800\u3000]/gu;
 // Marks stacked deep enough to spill over other lines.
 const STACKED = /\p{M}{4,}/gu;

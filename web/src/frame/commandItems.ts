@@ -5,6 +5,7 @@ import type { IconName } from "../ui/icon";
 import type { SearchKind, SearchResponse, SearchResult } from "../lib/model";
 import { HEARTH_GUIDE, hobRole, listTime } from "../lib/presentation";
 import type { Theme } from "../lib/hearthTheme";
+import { cutToBytes } from "../lib/words";
 
 /** How long typing must pause before the workspace is searched. */
 export const SEARCH_DEBOUNCE_MS = 200;
@@ -13,9 +14,6 @@ export const SEARCH_QUERY_MIN_RUNES = 2;
 /** The server refuses longer queries (searchQueryMaxBytes, checked the same way), so the bar sends at most this many UTF-8 bytes. */
 export const SEARCH_QUERY_MAX_BYTES = 200;
 const HTTP_TOO_MANY_REQUESTS = 429;
-
-/** As much of the text as fits in this many UTF-8 bytes, cut on a whole character. */
-export const cutToBytes = (text: string, max: number) => text.slice(0, new TextEncoder().encodeInto(text, new Uint8Array(max)).read);
 
 /** The query the server is sent, or "" when too short: trimmed as the server trims and cut to the byte cap on a whole character, so a long paste still searches. */
 export function serverQuery(text: string) {
@@ -66,7 +64,6 @@ const resultKinds: Record<SearchKind, string> = { artifact: "File", delivery: "N
 const fold = (text: string) => text.toLocaleLowerCase();
 const matches = (query: string, ...fields: string[]) => fields.some(field => fold(field).includes(query));
 
-/** The bar's groups for a query: local items, hobs from the loaded bot list, the workspace (dated as lists date them), then the Ask row. */
 export function commandGroups({ pages, text, bots, demo, theme, workspace, dateLabel = listTime }: {
   pages: readonly Page[]; text: string; bots: Bot[]; demo: boolean; theme: Theme; workspace: WorkspaceState; dateLabel?: (date: string) => string;
 }): CommandGroup[] {
@@ -160,7 +157,7 @@ const browserEnv = (): DraftFocusEnv => ({
   frame: next => void requestAnimationFrame(next),
 });
 
-/** After Ask, focus the lead chat's composer holding exactly the asked text, once the choosing key is up; it gives up on blur, a hidden page, leaving chat or the frame budget. */
+/** Waits for key release; gives up if attention or chat is lost. */
 export function focusDraftAfterRelease(text: string, heldKey: string | undefined, chat: string, env: DraftFocusEnv = browserEnv()) {
   let released = !heldKey, arrived = false, framesLeft = COMPOSER_WAIT_FRAMES, done = false;
   const release = (event: Event) => {

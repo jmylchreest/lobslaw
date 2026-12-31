@@ -1,4 +1,3 @@
-// The painted lane: rings that show against it, a picture that opens in place, and no sliding when still.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { steps, workshop } from "./workshop.mjs";
@@ -17,7 +16,7 @@ await workshop(async ({ browser, origin }) => {
     return page;
   };
 
-  // Reads the drawn ring above a control's middle, and what is drawn on each side of it.
+  // Samples the focus ring above a control and either side.
   const ringContrast = async (page, control) => {
     await page.keyboard.press("Tab");
     await control.focus();

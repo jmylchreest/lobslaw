@@ -1,4 +1,4 @@
-// Jobs: filters say what they hide, and the lists agree with Home, Files and Schedules.
+// Filters say what they hide; lists agree across pages.
 import assert from "node:assert/strict";
 import { expect as base } from "playwright/test";
 import { workshop } from "./workshop.mjs";

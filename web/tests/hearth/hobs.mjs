@@ -41,7 +41,7 @@ await workshop(async ({ browser, origin }) => {
     await page.close();
   }
 
-  // Two workshops: nothing from one shows in the other, and paintings start again.
+  // Nothing leaks between two workshops, and paintings start again.
   {
     const groups = [{ id: "hollow", name: "Hollow Lane workshop", is_default: true }, { id: "mill", name: "Mill workshop" }];
     const other = { ...hobs(1, "mill")[0], id: "rook", display_name: "Rook" };
@@ -72,7 +72,6 @@ await workshop(async ({ browser, origin }) => {
     await page.close();
   }
 
-  // Talk and Tools and notes, then Give a job from the hob's page.
   {
     const { page } = await open({});
     await page.getByRole("link", { name: "Tools and notes for Fern" }).click();

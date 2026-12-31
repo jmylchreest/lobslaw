@@ -5,7 +5,7 @@ import { landOnHeading, leaveHeading } from "../lib/focus";
 // Phones scroll this, wider windows the document.
 const phonePane = () => document.getElementById("root")!;
 
-/** Opens a new page at its top, and at its heading if the old page took the focus with it. */
+/** Also go to the heading if the old page took focus. */
 export function useLanding({ key, pathname }: Location) {
   const at = useRef({ key, pathname }), waiting = useRef(false), held = useRef<Element>(null), places = useRef(new Map<string, number>());
   // Read while the old page is still there.
@@ -21,7 +21,7 @@ export function useLanding({ key, pathname }: Location) {
       document.documentElement.scrollTo({ top: 0, behavior: "instant" });
       phonePane().scrollTo({ top: 0, behavior: "instant" });
     } else if ([held.current, document.body].includes(document.activeElement)) {
-      // Browsers don't return a pane to its place. Pages that place focus scroll too.
+      // Browsers don't restore pane scroll. Pages that place focus scroll too.
       phonePane().scrollTo({ top: places.current.get(key) ?? 0, behavior: "instant" });
     }
   }, [pathname]);

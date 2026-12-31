@@ -30,7 +30,7 @@ const folder = (file: string) => file.split("/").slice(0, 2).join("/");
 /** What is wrong with how a page uses its template, if anything. */
 function templateFault(files: Record<string, string>) {
   const parsed = Object.entries(files).map(([file, text]) => [file, ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)] as const);
-  // Components that return a whole page. Using one inside another page is as bad as a second template.
+  // Using a whole-page view inside a page equals a second template.
   const views = new Set<string>();
   let drawn = new Set<string>(), faults: string[] = [], known = -1;
   // Finding one can reveal another that returns it.
@@ -71,7 +71,6 @@ function templateFault(files: Record<string, string>) {
   return faults[0] ?? (drawn.size === 1 ? undefined : `must use one template from templates/, but uses ${[...drawn].join(" and ") || "none"}`);
 }
 
-/** The tag at the top of everything a component returns, or nothing where there is none. */
 function returns(body: ts.Node) {
   const tags: string[] = [];
   const visit = (node: ts.Node): void => {

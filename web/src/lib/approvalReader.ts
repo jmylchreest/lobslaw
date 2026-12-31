@@ -11,7 +11,7 @@ const over = new Set<TaskApproval["state"]>(["TASK_APPROVAL_STATE_COMPLETED", "T
 const mayChange = (task: TaskApproval, now: number) => !over.has(task.state)
   && !(task.state === "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN" && Date.parse(task.expiresAt ?? "") <= now);
 
-/** Reads every task approval once, then only from the oldest that can still change. */
+/** After the first read, only rereads from the oldest changeable one. */
 export function approvalReader() {
   // Oldest first, as the server lists them.
   let known: TaskApproval[] = [];

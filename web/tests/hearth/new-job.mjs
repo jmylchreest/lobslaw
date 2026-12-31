@@ -1,4 +1,3 @@
-// New job: every cadence, a lost reply, a late preview, a kept draft, focus after errors, old addresses.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { assertHobAccessibility, workshop } from "./workshop.mjs";
@@ -73,7 +72,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await expect.poll(() => posts.length).toBe(2);
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(button("Start now")).toBeFocused();
-    // Leaving and coming back keeps the draft, and the retry is the same job.
+    // Leaving and returning keeps the draft; retrying makes the same job.
     await page.getByRole("link", { name: "Schedules", exact: true }).first().click();
     await page.waitForURL(origin + "/schedules");
     await page.keyboard.press("Control+k");
@@ -159,7 +158,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.context().close();
   }
 
-  // Leaving while a schedule is being saved: it can't be sent again, and the draft clears when it lands.
+  // Leaving mid-save: no resending, and the draft clears when saved.
   {
     const page = await open();
     const { text, button } = parts(page);
@@ -191,7 +190,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.context().close();
   }
 
-  // A late preview never describes a newer form, and a failed one can be tried again.
+  // Late previews never describe newer forms; failed ones can retry.
   {
     const page = await open();
     const { text, when, summary, button } = parts(page);
@@ -222,7 +221,6 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.context().close();
   }
 
-  // From a browser in Chicago: its zone, another zone, and a one-off date in that zone.
   {
     const page = await open({ timezoneId: "America/Chicago" });
     const { text, when, summary, button } = parts(page);
@@ -262,7 +260,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.waitForURL(url => url.pathname === "/schedules/monitor");
     await page.goBack();
     await expect(text).toHaveValue("Count the stock twice");
-    // A finished job can be saved as a routine, as the job page links it.
+    // The job page links here to save a finished job.
     let done;
     await expect.poll(async () => (done = (await snapshot()).jobs.find(job => job.state === "delivered")), { timeout: 30_000 }).toBeTruthy();
     await page.goto(origin + `/schedules/new?from=${encodeURIComponent(done.id)}`);
@@ -272,7 +270,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.context().close();
   }
 
-  // Chat's /job and the Board's button both open the page; chat text never reaches the address.
+  // Chat text never reaches the address.
   {
     const page = await open();
     const { text, who } = parts(page);

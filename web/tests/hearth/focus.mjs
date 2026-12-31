@@ -1,4 +1,4 @@
-// The keyboard: focus stays in sight on phones, and moves on when a page or message goes.
+// Phones keep focus in sight; focus moves on when things go.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { request, requestDesk } from "./helpers/requests.mjs";
@@ -17,7 +17,7 @@ await workshop(async ({ browser, origin }) => {
   const phone = { viewport: { width: 390, height: 844 } };
   const follow = async (page, link) => { await link.focus(); await page.keyboard.press("Enter"); };
 
-  // Tabs through the page and lists each control wholly behind the bar at the bottom.
+  // Lists controls wholly hidden behind the bottom bar while tabbing.
   const covered = async (page, key) => {
     const hidden = [];
     let seen = 0;

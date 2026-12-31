@@ -222,7 +222,7 @@ await workshop(async ({ browser, origin }) => {
     await toHobs(page);
     await page.goBack();
     await panel(page).getByText("Not available here, so it starts without: Search the web.").waitFor();
-    // The first send lands just after the look, so the second is refused.
+    // The first send lands after the look, refusing the second.
     const release = held(world);
     await panel(page).getByRole("button", { name: "Send Researcher again" }).click();
     await expect.poll(() => world.sent.length).toBe(2);

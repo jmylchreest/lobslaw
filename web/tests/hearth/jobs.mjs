@@ -32,7 +32,6 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect.poll(() => state(stopped.id), { timeout: 30_000 }).toBe("cancelled");
   await post("/v1/hearth/schedules", { title: "Morning brief", outcome: "Sum up", context: "", bot: "bracken", team: "hollow", formats: [], cadence: "daily", time: "06:30", timezone: "UTC" });
 
-  // Every job the workshop holds is under the heading the Board gave it.
   const desk = await open();
   await desk.getByRole("heading", { level: 1, name: "Jobs", exact: true }).waitFor();
   const jobs = (await snapshot()).jobs;
@@ -70,7 +69,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await desk.keyboard.press("Control+j");
   await panel.waitFor();
 
-  // Tab goes from New job through every row in reading order; Enter opens it, and Back keeps the filters.
+  // Tab follows reading order; Back keeps the filters.
   const rows = await desk.getByRole("main").locator(".hb-job-row a").evaluateAll(links => links.map(link => link.getAttribute("href")));
   const add = desk.getByRole("main").getByRole("button", { name: "New job", exact: true });
   await add.focus();
@@ -120,7 +119,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   assert.equal(await search.getByRole("option", { name: /^(Board|All jobs)$/ }).count(), 0);
   await desk.keyboard.press("Escape");
 
-  // States the sample cannot hold still: running, failed, long words, many and none.
+  // States the sample can't hold still, including long words and many.
   const made = (id, state, extra = {}) => ({ id, title: `Job ${id}`, outcome: "", context: "", bot: "pip", team: "hollow", formats: [], created: new Date(Date.now() - 600_000).toISOString(), state, ...extra });
   const busy = await open("/jobs", { inject: data => ({ ...data,
     jobs: [...data.jobs, made("run", "working", { number: 90 }), made("wait", "queued"), made("bad", "failed", { ended: new Date().toISOString(), error: "The site did not answer" }),

@@ -26,7 +26,7 @@ await workshop(async ({ browser, origin }) => {
     await code(page).fill("1234567890123456");
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
   };
-  /** Makes the next page slow, so the old one has time to act. */
+  /** Slows the next page, so the old one has time to act. */
   const slowly = async context => {
     const left = gate(), next = gate();
     await context.route(`${origin}/`, async route => { left.release(); await next.held; await route.continue(); });

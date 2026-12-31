@@ -4,7 +4,7 @@ import { useFeedback } from "../components/Motion";
 import { send, useDecision } from "./decisions";
 import { extraBudget, taskOffers, taskState, type Offer } from "./taskDecision";
 
-/** The one way to decide on a task. Each decision carries the task and revision passed in. */
+/** Each decision carries the task and revision passed in. */
 export function useTaskDecision(task: TaskApproval, { reload, onStart, dataUnit = 1 }: {
   reload: () => unknown;
   onStart?: () => void;

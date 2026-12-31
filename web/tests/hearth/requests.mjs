@@ -6,7 +6,7 @@ import { workshop } from "./workshop.mjs";
 await workshop(async ({ browser, origin, post }) => {
   // Answered first, so only the requests asked for below are waiting.
   await post("/v1/hearth/jobs/pricing-scan", { action: "approve" });
-  // Approvals: the waiting hob's own thread carries its request, and a real task is reviewed on its page.
+  // A real task is reviewed on its own page.
   const approvalsContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
   const approvalsPage = await approvalsContext.newPage();
   await approvalsPage.goto(origin);
@@ -21,7 +21,7 @@ await workshop(async ({ browser, origin, post }) => {
   await fernApprove.click();
   await fernRequest.waitFor({ state: "detached" });
 
-  // Pip's task is mocked. A real task only ever offers Review, and Ask why.
+  // Pip's task is mocked. Real tasks only offer Review and Ask why.
   const pipTask = { id: "review-task", actor: "bot:pip", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
     operation: { action: "tool:web_fetch", resource: "https://example.com/prices", summary: "Open the pricing page", grantable: true, labels: ["reads"] } };
   await approvalsContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [pipTask] } }));

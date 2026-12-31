@@ -14,14 +14,14 @@ export function hobNow(bot: Bot, desk: Pick<Desk, "state" | "approvals" | "inbox
   const asking = sessions[bot.id]?.ask, question = asking ? (asking as { reason?: string }).reason ?? "" : undefined;
   const jobs = (state.jobs || []).filter(j => j.bot === bot.id);
   const request = jobs.find(j => j.state === "waiting");
-  // A task approval with no job behind it still belongs to its hob.
+  // A task approval without a job still belongs to its hob.
   const ask = request ? undefined : inbox.otherApprovals.find(a => a.actor === `bot:${bot.id}`);
   const review = request || ask ? undefined : jobs.find(j => j.state === "uncertain");
   const active = jobs.find(j => j.state === "working") ?? jobs.find(isActiveJob);
   const delivery = inbox.entries.find(d => d.bot === bot.id && !d.archived);
   const next = (state.schedules || []).filter(s => s.bot === bot.id && !s.paused && Date.parse(s.next)).sort((x, y) => Date.parse(x.next) - Date.parse(y.next))[0];
   const status = hobStatus(bot, state, approvals, sessions, work);
-  // A running job shows its own report; a conversation shows the hob's newest.
+  // Running jobs show their own report; conversations show the hob's newest.
   const report = status === "Working" ? active ? progressForWork(state.progress, { job: active.id }) : progressForHob(state.progress, bot.id) : undefined;
   const progress = report && progressView(report, serverNow(state));
   // Work handed out in chat has a thread too.

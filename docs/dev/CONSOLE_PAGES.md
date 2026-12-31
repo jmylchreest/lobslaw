@@ -10,12 +10,12 @@ How the Hob console in `web/src` is put together, and how to add a page. For wha
 | `templates/` | The page layouts: heading, actions, empty state, phone layout | `ui/` |
 | `features/` | Parts that know about jobs, hobs, requests and files | `ui/` |
 | `ui/` | Buttons, cards, fields, notices: parts that know nothing of Hob | nothing above |
-| `lib/` | Rules and data shapes | each other |
+| `lib/` | Rules and data shapes | each other, types from anywhere, and helpers in `components/` |
 | `frame/` | The header, menu, chat panel and shared data around every page | all of it |
 
 Change a template and every page that uses it changes with it.
 
-`components/` and `routes/` are older: chat, sign in, and the console a node shows without the workshop. A hob's own chat keeps its own layout there. New pages go in the folders above.
+`components/` and `routes/` are older: chat, sign in, and the console a node shows without the workshop. New pages go in the folders above.
 
 ## Templates
 
@@ -55,7 +55,13 @@ Change a template and every page that uses it changes with it.
    { path: "/notes", title: "Notes", element: <Notes />, chat: () => undefined, menu: { icon: "files", label: "Notes" } },
    ```
 
-The entry gives the page its address, its tab title, its place in the menu, **More** and search, and the chat beside it. `parent` keeps a section's tab lit for a page with no tab of its own. `Page` in `frame/page.ts` lists the rest.
+The entry gives the page its address, its tab title, its place in **More** and search, and the chat beside it. Add `tab` to `menu` to put it in the header as well, for example `tab: 6` for sixth place. Phones show the first four in the bottom bar and the rest under **More**. `parent` keeps a section's tab lit for a page with no tab of its own. `Page` in `frame/page.ts` lists the rest.
+
+### Exceptions
+
+A hob's own chat, `/bots/:id`, uses no template. It fills the window and keeps its own layout in `routes/`, which the console without the workshop also uses.
+
+### New parts
 
 Anything new to look at goes in its own folder under `ui/` or `features/`, with its styles and tests beside it.
 

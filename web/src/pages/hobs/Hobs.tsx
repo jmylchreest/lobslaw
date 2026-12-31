@@ -21,7 +21,7 @@ export function Hobs() {
   const rows = teamActivity({ activity: work, deliveries: inbox.entries, waiting: inbox.waiting, approvals: inbox.otherApprovals, bots });
   // The roster has loaded once the account has.
   const title = phone || !user ? "Hobs" : hobsTitle(bots.length);
-  // The cards show who is free, so only the busy are summed up.
+  // Cards already show who's free, so only sum up the busy.
   const busy = people.filter(p => p.status === "Needs you" || p.status === "Working");
   const intro = !phone && busy.length ? teamSummary(busy) : undefined;
 

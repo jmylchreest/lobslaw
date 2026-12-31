@@ -1,4 +1,3 @@
-// New job and Watch: lost replies, what fills the form, focus, the phone bar and attached files.
 import assert from "node:assert/strict";
 import { expect as base } from "playwright/test";
 import { workshop } from "./workshop.mjs";

@@ -1,4 +1,3 @@
-// The lead's chat: a first visit, the composer, replies and saved schedule receipts.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { workshop } from "./workshop.mjs";
@@ -20,7 +19,7 @@ async function assertReplyToastClear(page, send) {
 }
 
 await workshop(async ({ browser, origin }) => {
-  // A first visit leads with something to try: beside Home the example sits under the greeting, and Fern's request does not outrank it.
+  // On first visit, Fern's request must not outrank the example.
   {
     const firstContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
     const firstPage = await firstContext.newPage();
@@ -226,7 +225,7 @@ await workshop(async ({ browser, origin }) => {
   assert.ok(await routine.evaluate(el => el.getBoundingClientRect().right <= innerWidth));
   await receiptPage.close();
 
-  // Zoomed in, the page scrolls so the message box has room above the menu.
+  // Zoomed in, the message box needs room above the menu.
   for (const viewport of [{ width: 320, height: 256 }, { width: 360, height: 225 }, { width: 844, height: 170 }]) {
     const size = `${viewport.width}x${viewport.height}`;
     const short = await browser.newPage({ viewport, serviceWorkers: "block", timezoneId: "UTC" });
@@ -253,7 +252,7 @@ await workshop(async ({ browser, origin }) => {
     await short.close();
   }
 
-  // On a phone the words get the whole width, with the buttons beneath.
+  // Phones give words the full width, buttons beneath.
   for (const [width, path] of [[390, "/bots/bracken"], [320, "/bots/bracken"], [390, "/threads/support-report"]]) {
     const phone = await browser.newPage({ viewport: { width, height: 740 }, serviceWorkers: "block", timezoneId: "UTC", hasTouch: true, isMobile: true });
     await phone.goto(origin + path);
@@ -266,7 +265,7 @@ await workshop(async ({ browser, origin }) => {
     await phone.close();
   }
 
-  // On its side or sharing the screen, a phone still shows the whole message box.
+  // Landscape or split-screen phones still show the whole message box.
   for (const viewport of [{ width: 667, height: 375 }, { width: 375, height: 400 }]) {
     const side = await browser.newPage({ viewport, serviceWorkers: "block", timezoneId: "UTC" });
     await side.goto(origin + "/bots/bracken");
