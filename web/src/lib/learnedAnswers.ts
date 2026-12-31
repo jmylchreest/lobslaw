@@ -1,6 +1,7 @@
 import { api, ApiError, type LearnedReview } from "../api";
 import { REPLY_MS } from "./decisions";
 import { oneLine } from "./hiddenText";
+import { inTime } from "./inTime";
 import type { Kept } from "./kept";
 
 type Version = Pick<LearnedReview, "id" | "revision" | "digest">;
@@ -44,7 +45,7 @@ export const versionOf = ({ id, revision, digest }: Version) => `${id} ${revisio
 
 export async function readList(store: Store): Promise<Listed> {
   const since = store.get().clock;
-  return { since, rows: await api.learnedReviews() };
+  return { since, rows: await api.learnedReviews(inTime()) };
 }
 
 /** Whether a list from before an answer may be showing something settled. */

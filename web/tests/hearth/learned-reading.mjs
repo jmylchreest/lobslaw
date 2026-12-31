@@ -158,6 +158,25 @@ await workshop(async ({ browser, origin }) => {
     await page.getByRole("alert").filter({ hasText: "We could not confirm your answer on “first”. It may still go through. The server said: disk full." }).waitFor();
   });
 
+  await step("a list or an idea that never comes can be asked for again", async () => {
+    const page = await browser.newPage({ serviceWorkers: "block" });
+    await page.addInitScript(() => {
+      const real = AbortSignal.timeout.bind(AbortSignal);
+      AbortSignal.timeout = ms => real(Math.min(ms, 1500));
+    });
+    const one = proposal("slow"), silent = new Set(["list", "idea"]);
+    await page.route("**/v1/learned-reviews", route => silent.has("list") ? undefined : route.fulfill({ json: { reviews: [one] } }));
+    await page.route("**/v1/learned-reviews/**", route => silent.has("idea") ? undefined : route.fulfill({ json: one }));
+    await page.goto(origin + "/learned");
+    await page.getByText("These could not be read. It gave no answer in time.").waitFor();
+    silent.delete("list");
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.getByText("This one could not be read. It gave no answer in time.").waitFor();
+    silent.delete("idea");
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.getByText("Steps for slow.").waitFor();
+    await page.close();
+  });
   await step("A13 the waiting proposals are listed by name, at any width", async () => {
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       const { page } = await open([proposal("first"), changed("second"), proposal("third", { origin: "job" })], { viewport: { width, height } });

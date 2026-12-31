@@ -3,6 +3,7 @@ import { api, ApiError, type LearnedChange, type LearnedReview } from "../../api
 import { useLoad } from "../../components/ui";
 import { moveFocus } from "../../lib/focus";
 import { oneLine, reveal } from "../../lib/hiddenText";
+import { inTime, whyNot } from "../../lib/inTime";
 import { versionOf, type Answer } from "../../lib/learnedAnswers";
 import { diffLines, type LineDiff } from "../../lib/lineDiff";
 import { Button } from "../../ui/button";
@@ -39,7 +40,7 @@ export function LearnedIdeas({ queue, hobOf }: { queue: LearnedQueue; hobOf: Hob
     <div role="status">{news && !news.failed && <p className="hb-learned-news">{news.text}</p>}</div>
     {news?.failed && <Notice>{news.text}</Notice>}
     <div className="hb-learned-card" ref={card} tabIndex={-1} role="group" aria-label={current ? oneLine(current.name) : "Proposals"}>
-      {queue.error ? <Notice action={<Button onClick={then(queue.refresh)}>Try again</Button>}>{queue.error.message}</Notice>
+      {queue.error ? <Notice action={<Button onClick={then(queue.refresh)}>Try again</Button>}>These could not be read. {whyNot(queue.error)}</Notice>
         : queue.loading ? <p role="status">Reading what there is to learn…</p>
         : !current ? <div className="hb-learned-empty"><p>No proposals are waiting for you.</p><Button onClick={then(queue.refresh)}>Check again</Button></div>
         : <>
@@ -65,14 +66,14 @@ function Idea({ reading, row, queue, hobOf, card }: {
   reading: string; row: LearnedReview; queue: LearnedQueue; hobOf: HobOf; card: RefObject<HTMLDivElement | null>;
 }) {
   const { id } = row;
-  const { data, error, reload } = useLoad(() => api.learnedReview(id), [id]);
+  const { data, error, reload } = useLoad(() => api.learnedReview(id, inTime()), [id]);
   const gone = error instanceof ApiError && (error.status === 404 || error.status === 409);
   // The list is out of date if this one has gone.
   useEffect(() => { if (gone) queue.gone(row); }, [gone]);
   const { open } = queue;
   useEffect(() => { if (data) open(reading, data); }, [data, open, reading]);
   if (gone) return <Notice>This one has already been decided, or has changed.</Notice>;
-  if (error) return <Notice action={<Button onClick={() => { moveFocus(document.activeElement, card.current); void reload(); }}>Try again</Button>}>{error.message}</Notice>;
+  if (error) return <Notice action={<Button onClick={() => { moveFocus(document.activeElement, card.current); void reload(); }}>Try again</Button>}>This one could not be read. {whyNot(error)}</Notice>;
   if (!data) return <p role="status">Opening the proposal…</p>;
   return <Proposal review={data} hob={hobOf(data.author)} answer={queue.answers[versionOf(data)]} onDecide={queue.decide} onCheck={() => { moveFocus(document.activeElement, card.current); void queue.reload(); }} />;
 }
