@@ -34,6 +34,13 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   }
 
   page = await open(1440, 950);
+  // Placed early, so a later press can't slip past it.
+  let hold = false, refuseHeld;
+  await page.route("**/v1/hearth/schedules/**", async route => {
+    if (!hold) return route.fallback();
+    await new Promise(done => { refuseHeld = done; });
+    await route.fulfill({ status: 409, json: { error: "Too late" } });
+  });
   const week = page.getByRole("group", { name: "The next seven days" });
   const chips = week.getByRole("listitem").filter({ hasText: "Morning brief" });
   await chips.first().waitFor();
@@ -74,19 +81,18 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
 
   // A pause shows while the server answers, and reverts if refused.
-  let refuseHeld;
-  const holding = async route => { await new Promise(done => { refuseHeld = done; }); await route.fulfill({ status: 409, json: { error: "Too late" } }); };
-  await page.route("**/v1/hearth/schedules/**", holding);
+  hold = true;
   await page.keyboard.press("Space");
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await chips.first().getByText("Paused").waitFor();
+  await expect.poll(() => !!refuseHeld, { message: "the pause was never held" }).toBe(true);
   assert.equal((await stored("Morning brief")).paused, false);
+  hold = false;
   refuseHeld();
   await page.getByRole("status").filter({ hasText: "Too late" }).waitFor();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await expect(chips.getByText("Paused")).toHaveCount(0);
   await expect(toggle).toBeFocused();
-  await page.unroute("**/v1/hearth/schedules/**", holding);
 
   // A refused write changes nothing and says why.
   const refuse = route => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "Not just now" }) });
