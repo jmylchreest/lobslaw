@@ -155,6 +155,68 @@ await workshop(async ({ browser, origin }) => {
     assert.equal(await main.getByText("Nothing has been decided.").count(), 0);
   });
 
+  // Every time limit is held until a check says it has passed.
+  const limits = async context => {
+    await context.addInitScript(() => {
+      const held = [];
+      AbortSignal.timeout = () => { const limit = new AbortController(); held.push(limit); return limit.signal; };
+      window.outOfTime = () => held.splice(0).forEach(limit => limit.abort(new DOMException("too long", "TimeoutError")));
+    });
+    return page => page.evaluate(() => window.outOfTime());
+  };
+  /** Never answers a read of the request, and counts them. */
+  const hang = async context => {
+    const reads = [];
+    await context.route(single, route => { reads.push(route); });
+    return reads;
+  };
+
+  await rule("a first read that hangs is asked once, then given up", async open => {
+    const { context, page, main, allow } = await open();
+    const expire = await limits(context), reads = await hang(context);
+    put(request("a"));
+    await page.goto(`${origin}/approvals/a`);
+    await main.getByRole("heading", { name: "Opening the request" }).waitFor();
+    await page.clock.runFor(20_000);
+    assert.equal(reads.length, 1, "reads piled up");
+    await expire(page);
+    await main.getByRole("heading", { name: "Couldn’t load this request" }).waitFor();
+    await context.unroute(single);
+    await main.getByRole("button", { name: "Try again", exact: true }).click();
+    await allow.waitFor();
+  });
+
+  await rule("a later read that hangs is given up, and an answer never waits for it", async open => {
+    const { context, page, main, allow, said, settle } = await open();
+    const expire = await limits(context);
+    put(request("a"));
+    await page.goto(`${origin}/approvals/a`);
+    await allow.waitFor();
+    const reads = await hang(context);
+    await page.clock.runFor(20_000);
+    assert.equal(reads.length, 1, "reads piled up");
+    await expire(page);
+    await main.getByText("Couldn’t check for changes just now.").waitFor();
+    await page.clock.runFor(5000);
+    await expect.poll(() => reads.length).toBe(2);
+    await context.unroute(single);
+    await settle(allow);
+    desk.answer = ({ route }) => route.fulfill({ status: 500, json: { error: "the store is busy" } });
+    await allow.click();
+    await expect(said).toHaveText("The server couldn’t confirm your answer. the store is busy. It is unchanged and still waiting.");
+  });
+
+  await rule("leaving stops a read still going", async open => {
+    const { context, page, main, allow } = await ready(open);
+    const reads = await hang(context);
+    await page.clock.runFor(5000);
+    await expect.poll(() => reads.length).toBe(1);
+    const stopped = page.waitForEvent("requestfailed", request => single(new URL(request.url())));
+    await main.getByRole("link", { name: "All requests" }).click();
+    await stopped;
+    await expect(allow).toHaveCount(0);
+  });
+
   await rule("the next request can be one whose outcome is unknown", async open => {
     const { main, allow } = await ready(open, request("lost", { state: "OUTCOME_UNKNOWN" }));
     await allow.click();
