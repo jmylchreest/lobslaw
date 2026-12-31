@@ -245,6 +245,23 @@ Handler errors are logged; the next tick retries via the regular cron schedule (
 
 A due task whose handler ref is not registered on the leading node is left alone: it is not claimed, it adds nothing to the next-due calculation, and the scheduler logs one warning per ref every ten minutes. This keeps a handler added in a rolling upgrade, or lost in a rollback, from costing a claim and a release on every pass. The task runs as soon as a leader that registers the handler is elected. Commitments are unchanged.
 
+Direct Hob reminders also use the post-delivery completion order: their Hearth
+publication is deduplicated by commitment ID. The commitment stays pending while
+delivery runs, then completes with a done or failed reminder outcome. Failures
+are logged; only the fixed
+outcome is exposed in chat receipts and the run history. A successful publication
+is logged even though this path does not run an agent turn. Bound notification
+channels receive the reminder too; a partial channel failure is also a failed
+reminder outcome, with its publication retained. Local-only reminders stay in
+the workspace.
+Each Hearth request refreshes replicated workspace state so a console on another
+voter can read publications made by the scheduler's node.
+
+Relative chat reminders use the timestamp of the server-minted turn ULID, which
+approval resumes retain. A positive delay that elapsed during approval is saved
+with its original due time, and the tool says that it will run now. Absolute past
+times and non-positive delays remain refused.
+
 ### Idempotent handlers and `RetryAfter`
 
 A commitment handler registered with `Idempotent()` runs *before* its commitment is completed (at-least-once), and may return `*scheduler.RetryAfter` to leave the commitment pending: `rearmCommitment` moves `DueAt`, releases the claim and writes the record as the handler left it, all under the claim's revision CAS. `generation:poll` uses this to poll a provider job; `agent:watch` uses it to schedule its next check.

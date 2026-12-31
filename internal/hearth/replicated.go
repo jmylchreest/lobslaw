@@ -46,7 +46,9 @@ func (s *Service) ready(ctx context.Context) error {
 		return nil
 	}
 	if s.loaded.Load() {
-		return nil
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.loadReplicated(ctx)
 	}
 	s.initMu.Lock()
 	defer s.initMu.Unlock()

@@ -93,6 +93,8 @@ export interface JobListFacts extends RowFacts {
   threads: readonly JobThread[];
   /** What Home says is waiting on the reader. */
   requests: readonly HomeRequest[];
+  routines?: readonly RoutineHistory[];
+  team?: string;
   time: BoardTime;
   /** "" is every hob. */
   hob: string;
@@ -118,9 +120,14 @@ export function jobList(facts: JobListFacts) {
   const done = all.done.filter(mine);
   const finished = done.filter(card => inBoardTime(card.thread, time, now, zone)).map(card => jobRow(card, facts));
   const progress = rows(running.filter(mine));
+  const reminders = (facts.routines ?? []).filter(row => row.source === "commitment" && (!facts.team || row.team === facts.team) && (!hob || row.bot === hob))
+    .flatMap(row => row.history.filter(run => ["done", "failed"].includes(run.outcome)).map(run => ({ row, run })));
+  for (const { row, run } of reminders) {
+    if (inBoardTime({ ended: Date.parse(run.at) }, time, now, zone)) finished.push({ key: `commitment:${row.id}`, bot: row.bot, hob: botName(facts.bots as Bot[], row.bot), title: row.title, to: `/bots/${encodeURIComponent(row.bot)}`, detail: [run.outcome === "done" ? "Done" : "Reminder failed. Check the hob’s chat receipt."], end: endedWhen(Date.parse(run.at), now, zone), tone: run.outcome === "failed" ? "failed" : undefined });
+  }
   return {
     waiting, running: progress, finished,
-    hidden: { waiting: loose.length + needs.length - waiting.length, running: running.length - progress.length, older: done.length - finished.length },
+    hidden: { waiting: loose.length + needs.length - waiting.length, running: running.length - progress.length, older: done.length + reminders.length - finished.length },
   };
 }
 
@@ -132,8 +139,8 @@ export function runList({ state, routines = [], team, bots, hob, now, zone }: {
 }) {
   const runs = [
     ...comingUp(state, team).map(run => ({ key: run.id, bot: run.bot, title: run.title, often: cadenceShort(run), at: Date.parse(run.next) })),
-    ...routines.filter(row => row.source === "bot" && !row.paused && Number.isFinite(Date.parse(row.nextRun ?? "")) && (!team || !row.team || row.team === team))
-      .map(row => ({ key: `bot:${row.id}`, bot: row.bot, title: row.title, often: "Bot routine", at: Date.parse(row.nextRun!) })),
+    ...routines.filter(row => (row.source === "bot" || row.source === "commitment") && !row.paused && Number.isFinite(Date.parse(row.nextRun ?? "")) && (!team || !row.team || row.team === team))
+      .map(row => ({ key: `bot:${row.id}`, bot: row.bot, title: row.title, often: row.source === "commitment" ? "Once" : "Bot routine", at: Date.parse(row.nextRun!) })),
   ].sort((a, b) => a.at - b.at);
   const mine = runs.filter(run => !hob || run.bot === hob);
   return {

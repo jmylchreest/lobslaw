@@ -37,6 +37,8 @@ const (
 // channel-agnostic plaintext; sinks render it however their
 // channel demands.
 type Notification struct {
+	// RequireAll reports partial broadcasts to callers that retain a visible delivery outcome.
+	RequireAll bool
 	// SkipChannels have already been accepted by a durable transport outbox.
 	SkipChannels      []string
 	BotID             string
@@ -136,6 +138,9 @@ var ErrExternalUndelivered = errors.New("notify: stored in the Hob inbox but no 
 // ErrUndelivered means no sink took the message; logs keep only a failure category and HTTP status.
 var ErrUndelivered = errors.New("notify: no channel accepted the message")
 
+// ErrPartlyUndelivered means some bound channels accepted a broadcast and others failed.
+var ErrPartlyUndelivered = errors.New("notify: some channels did not accept the message")
+
 // StatusError reports a sink's HTTP status without its address.
 type StatusError struct{ Code int }
 
@@ -173,6 +178,7 @@ func failureKind(err error) (kind string, status int) {
 // successfully delivered, OR ErrUserUnbound when no sink could
 // be matched, OR ErrExpired, OR ErrUndelivered when no sink
 // accepted the message.
+// RequireAll also reports a partial broadcast failure to callers that record the outcome.
 func (s *Service) Send(ctx context.Context, n Notification) error {
 	if strings.TrimSpace(n.UserID) == "" {
 		return errors.New("notify: user_id required")
@@ -324,6 +330,9 @@ func (s *Service) broadcast(ctx context.Context, n Notification, targets []targe
 	}
 	if delivered == 0 {
 		return ErrUndelivered
+	}
+	if n.RequireAll && delivered != len(targets) {
+		return ErrPartlyUndelivered
 	}
 	return nil
 }

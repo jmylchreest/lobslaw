@@ -1011,7 +1011,8 @@ func (s *Scheduler) runCommitmentHandler(ctx context.Context, c *lobslawv1.Agent
 	// The default ordering below protects a human from a duplicate
 	// message; this one protects work that is already running and
 	// already being billed from being dropped on the floor.
-	if s.handlers.IsIdempotent(c.HandlerRef) {
+	// Direct reminders deduplicate their publication by commitment ID before completion.
+	if s.handlers.IsIdempotent(c.HandlerRef) || c.HandlerRef == AgentTurnHandlerRef && c.Params["reminder"] != "" {
 		s.runIdempotentCommitment(ctx, handler, c)
 		return
 	}
@@ -1062,6 +1063,12 @@ func (s *Scheduler) runIdempotentCommitment(ctx context.Context, handler Commitm
 
 	updated := proto.Clone(c).(*lobslawv1.AgentCommitment)
 	updated.Status = string(statusDone)
+	if c.HandlerRef == AgentTurnHandlerRef && c.Params["reminder"] != "" {
+		updated.Params["reminder_outcome"] = "done"
+		if err != nil {
+			updated.Params["reminder_outcome"] = "failed"
+		}
+	}
 	updated.ClaimedBy = ""
 	updated.ClaimExpiresAt = nil
 	if applyErr := s.applyClaim(&lobslawv1.LogEntry{

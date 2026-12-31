@@ -17,6 +17,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/hearth"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/notify"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -57,7 +58,17 @@ func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment,
 		return errors.New("reminder no longer belongs to this workspace")
 	}
 	_, err = n.hearth.PostReminder(ctx, bot.GetOwner(), bot.GetId(), bot.GetGroupId(), c.Id, strings.TrimSpace(text), localOnly)
-	return err
+	if err != nil {
+		return fmt.Errorf("node: saving reminder: %w", err)
+	}
+	if n.notifySvc != nil && !localOnly {
+		err = n.notifySvc.Send(ctx, notify.Notification{RequireAll: true, UserID: strings.TrimPrefix(bot.GetOwner(), "user:"), BotID: bot.GetId(), Body: text, Reason: "reminder"})
+		if err != nil && !errors.Is(err, notify.ErrUserUnbound) {
+			return fmt.Errorf("node: notifying reminder owner: %w", err)
+		}
+	}
+	n.log.Info("scheduler: reminder delivered", "commitment_id", c.Id, "bot_id", bot.GetId())
+	return nil
 }
 
 // ErrHearthLocalOnlyContract refuses persistence when members may discard local-only flags.

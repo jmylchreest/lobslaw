@@ -25,6 +25,12 @@ func commitmentReceipt(c *pb.AgentCommitment) console.ScheduleReceipt {
 	if row.Title == "" {
 		row.Title = "One-time task"
 	}
+	if row.Status == "done" {
+		switch c.Params["reminder_outcome"] {
+		case "done", "failed":
+			row.Status = c.Params["reminder_outcome"]
+		}
+	}
 	if row.Status == "pending" && memory.CommitmentClaimLive(c, time.Now()) {
 		row.Status = "dispatching"
 	}
