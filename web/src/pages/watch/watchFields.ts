@@ -16,7 +16,9 @@ export const sampleWatch: Partial<WatchFields> = {
 
 /** The body for monitors and test-monitor; a fix goes only when asked for. */
 export function watchRequest({ fix, ...fields }: WatchFields, team = "") {
-  return { ...fields, interval: Number(fields.interval), team, fixUrl: fix ? fields.fixUrl : "", fixBody: fix ? fields.fixBody : "" };
+  // Trimmed as the server does, to recognise a lost save.
+  const { name, url, field, investigation } = fields;
+  return { ...fields, name: name.trim(), url: url.trim(), field: field.trim(), investigation: investigation.trim(), interval: Number(fields.interval), team, fixUrl: fix ? fields.fixUrl : "", fixBody: fix ? fields.fixBody : "" };
 }
 
 /** What a test read means. The server acts at once on a value already waited for. */

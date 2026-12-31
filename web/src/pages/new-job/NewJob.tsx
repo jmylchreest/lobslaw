@@ -1,19 +1,20 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { ApiError } from "../../api";
 import { JobSummary } from "../../features/job-summary";
 import { StartKind } from "../../features/start-kind";
 import { useDesk } from "../../frame/DeskProvider";
 import { HobPortrait } from "../../hearth/HobPortrait";
 import { jobTaker } from "../../hearth/jobTaker";
 import { threadPath } from "../../hearth/jobThreads";
-import { hearthApi, previewSchedule, type Job, type Routine, type ScheduleRequest, type Snapshot } from "../../hearth/model";
-import { alreadyStarted, arrival, attemptKey, jobRequest, openingDraft, type FormDraft } from "../../hearth/newJobDraft";
+import { hearthApi, previewSchedule, type Job, type ScheduleRequest, type Snapshot } from "../../hearth/model";
+import { arrival, asRepeat, attemptKey, emptyDraft, jobRequest, openingDraft, type FormDraft } from "../../hearth/newJobDraft";
 import { botName } from "../../hearth/presentation";
 import {
   cadenceOptions, deliveryFormats, nowSentence, ONCE_MAX_DAYS, runLabel, scheduleSentence, scheduleSuggestions,
   weekdays, zoneDate, zoneOptions,
 } from "../../hearth/schedule";
-import { saveOnce } from "../../hearth/saveOnce";
+import { saveOnce, startedAs } from "../../hearth/sent";
 import { browserTimeZone, isTimeZone } from "../../hearth/timezone";
 import { moveFocus } from "../../lib/focus";
 import { PanelPage } from "../../templates/panel-page";
@@ -43,16 +44,23 @@ export function NewJob() {
 
   const [opening] = useState(() => {
     const brought = arrival(query, memory.handover, { jobs: state.jobs ?? [], team: team?.id, demo: state.demo });
-    return { draft: openingDraft(memory.draft, brought), focus: !!memory.handover };
+    return { draft: asRepeat(openingDraft(memory.draft, brought), query.get("repeat"), state.demo), focus: !!memory.handover };
   });
+  // Lost starts that have since shown up are said once, then forgotten.
+  const [returned] = useState(() => sending ? [] : [...memory.attempts].flatMap(([key, request]) => {
+    const job = startedAs(state.jobs, request);
+    return job ? [{ key, job }] : [];
+  }));
+  const visit = (location.state as { visit?: string } | null)?.visit ?? location.key;
   const [draft, setDraft] = useState(opening.draft);
   const [runs, setRuns] = useState<RunsPreview>();
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState("");
   const [fileError, setFileError] = useState("");
   const [doing, setDoing] = useState<"submit" | "try">();
-  // A job that had already started when it was sent again.
-  const [begun, setBegun] = useState<{ number: number; text: string; forget: () => void }>();
+  // An earlier try saved this schedule with other settings.
+  const [changed, setChanged] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [shown, setShown] = useState(round);
   const field = useRef<HTMLTextAreaElement>(null);
   const live = useRef(true);
@@ -65,15 +73,22 @@ export function NewJob() {
     setDraft(memory.draft);
     setError("");
     setFileError("");
-    setBegun(undefined);
+    setChanged(false);
+  }
+
+  // The address says only whether this is a schedule, so a reload keeps that.
+  function address(when: FormDraft["when"]) {
+    const search = !when || when === "now" ? "" : `?repeat=${when}`;
+    if (search !== location.search) navigate({ pathname: location.pathname, search }, { replace: true, state: { visit } });
   }
 
   useEffect(() => {
     live.current = true;
     memory.draft = opening.draft;
     delete memory.handover;
+    returned.forEach(({ key }) => memory.attempts.delete(key));
     // What arrived is read once, so Back and reload can't bring it again.
-    if (location.search) navigate({ pathname: location.pathname }, { replace: true, state: { visit: location.key } });
+    address(opening.draft.when);
     if (opening.focus) moveFocus(document.activeElement, field.current);
     return () => { live.current = false; };
   }, []);
@@ -81,7 +96,9 @@ export function NewJob() {
   // Whatever had focus may have gone with the draft.
   const first = useRef(round);
   useEffect(() => {
-    if (shown !== first.current) moveFocus(null, field.current);
+    // A button that has just been disabled counts as gone.
+    const stuck = document.activeElement?.matches(":disabled") ? document.activeElement : null;
+    if (shown !== first.current) moveFocus(stuck, field.current);
   }, [shown]);
 
   const form = newJobForm(draft, { bots, team, notes: state.notes, timezone: state.prefs.timezone });
@@ -91,8 +108,12 @@ export function NewJob() {
   const previewKey = when !== "now" && !missing && !problem ? JSON.stringify(form.schedule) : "";
   const current = runs && runs.key === previewKey ? runs : undefined;
   const busy = sending;
-  const source = state.jobs?.find(job => job.id === draft.from);
-  const startedJob = begun && state.jobs?.find(job => job.number === begun.number);
+  const source = state.jobs?.find(job => job.id === draft.from && (!team || job.team === team.id));
+  const attempt = attemptKey({ text: form.job.outcome, bot: form.job.bot, team: form.job.team });
+  const pending = sending ? undefined : startedAs(state.jobs, memory.attempts.get(attempt));
+  const startedJob = pending ?? returned.find(earlier => earlier.key === attempt)?.job;
+  const files = draft.files ?? [];
+  const holds = !!(draft.text || draft.title || draft.context || files.length || draft.from);
 
   useEffect(() => {
     if (!previewKey) return;
@@ -114,7 +135,19 @@ export function NewJob() {
     memory.draft = { ...memory.draft, ...patch };
     setDraft(memory.draft);
     setError("");
-    setBegun(undefined);
+    setChanged(false);
+    if (patch.when) address(patch.when);
+  }
+
+  function clear() {
+    if (running.current || sending) return;
+    // It stays the kind of page it was.
+    memory.draft = { ...emptyDraft, when: draft.when };
+    setDraft(memory.draft);
+    setError("");
+    setFileError("");
+    setChanged(false);
+    moveFocus(document.activeElement, field.current);
   }
 
   async function send(kind: "submit" | "try", action: () => Promise<void>) {
@@ -137,17 +170,15 @@ export function NewJob() {
   // The same request ID until the job is known to have started, so it never starts twice.
   async function start(keep: boolean) {
     const sent = draft.text;
-    const { request, started } = jobRequest(memory.attempts, { text: form.job.outcome, bot: draft.bot, team: team?.id });
+    const { request, started } = jobRequest(memory.attempts, { text: form.job.outcome, bot: form.job.bot, team: form.job.team });
     let job: Job;
     try {
       job = await mutate<Job>("jobs", { ...form.job, request });
     } catch (error) {
-      const number = alreadyStarted(error);
-      if (!number) throw error;
+      if (!(error instanceof ApiError)) throw new Error(`No reply, so it may have started. Pressing ${keep ? "Try it once" : "Start now"} again is safe.`);
+      // A changed retry is refused; a reload shows what it had started.
       await reload();
-      if (live.current) setBegun({ number, text: sent, forget: started });
-      else setMessage(`This had already started as HOB-${number}.`);
-      return;
+      throw error;
     }
     started();
     if (live.current) navigate(threadPath(job.id));
@@ -157,18 +188,23 @@ export function NewJob() {
 
   async function save() {
     const sent = draft.text;
-    const { outcome, bot, team: room } = form.schedule;
-    const earlier = await saveOnce<Routine>({
+    setChanged(false);
+    const earlier = await saveOnce({
       lost: memory.lost,
-      key: attemptKey({ text: outcome, bot: draft.bot, team: team?.id }),
+      key: attempt,
+      body: form.schedule,
       held: state.schedules ?? [],
       read: async () => (await hearthApi.get<Snapshot>()).schedules ?? [],
-      same: item => item.outcome === outcome && item.bot === bot && item.team === room,
       send: () => mutate("schedules", form.schedule),
       where: "Schedules",
     });
     if (earlier) await reload();
-    setMessage(earlier ? "Your first try had already saved this schedule. Check its time here." : "Schedule saved.");
+    if (earlier === "changed") {
+      if (live.current) setChanged(true);
+      else setMessage("Your earlier try saved this schedule with other settings.");
+      return;
+    }
+    setMessage(earlier ? "Your first try had already saved this schedule." : "Schedule saved.");
     if (live.current) navigate("/schedules");
     jobForm.clear(sent);
   }
@@ -187,8 +223,11 @@ export function NewJob() {
       return;
     }
     try {
-      const contents = await file.text();
-      change({ context: `${file.name}\n${contents}`, filename: file.name });
+      const added = { name: file.name, text: await file.text() };
+      const next = [...(memory.draft.files ?? []).filter(other => other.name !== added.name), added];
+      if (newJobForm({ ...memory.draft, files: next }, { bots, team, notes: state.notes, timezone: state.prefs.timezone }).tooLong) {
+        setFileError(`${file.name} would make this too long to send. Shorten the context or remove a file.`);
+      } else change({ files: next });
     } catch {
       setFileError("Could not read the file");
     }
@@ -217,6 +256,7 @@ export function NewJob() {
               {props => <textarea {...props} ref={field} required maxLength={12000} rows={4} readOnly={busy}
                 placeholder="Compare our prices with three competitors." value={draft.text} onChange={e => change({ text: e.target.value })} />}
             </Field>
+            {holds && <Toolbar><Button onClick={clear}>Clear</Button></Toolbar>}
             {!draft.text && (
               <Toolbar label="Try">
                 {scheduleSuggestions.map(s => <Button key={s.title} onClick={() => {
@@ -260,20 +300,27 @@ export function NewJob() {
             <PillToggles label="What do you want back?" fixed="A note, always" hint="Files are attached to the note and saved to your library."
               options={deliveryFormats} selected={formats as (typeof deliveryFormats)[number]["value"][]}
               onToggle={format => change({ formats: deliveryFormats.map(f => f.value).filter(f => (f === format) !== formats.includes(f)) })} />
-            <Disclosure summary={draft.filename ? `Name, files and links (${draft.filename} attached)` : "Name, files and links"}>
+            <Disclosure summary={files.length ? `Name, files and links (${files.map(f => f.name).join(", ")} attached)` : "Name, files and links"}>
               <Field label="Job title (optional)">
                 {props => <input {...props} maxLength={180} value={draft.title ?? ""} onChange={e => change({ title: e.target.value })} />}
               </Field>
-              <Field label="Add a text or CSV file" hint={draft.filename && `Added ${draft.filename}.`} error={fileError}>
-                {props => <input {...props} key={round} type="file" accept=".txt,.md,.csv,.json" onChange={e => {
+              <Field label="Add a text or CSV file" error={fileError}>
+                {props => <input {...props} key={round} ref={fileInput} type="file" accept=".txt,.md,.csv,.json" onChange={e => {
                   void addFile(e.target.files?.[0]);
                   // So the same file can be chosen again.
                   e.target.value = "";
                 }} />}
               </Field>
+              {files.length > 0 && (
+                <Toolbar label="Attached">
+                  {files.map(file => <Button key={file.name} onClick={() => {
+                    change({ files: files.filter(other => other !== file) });
+                    moveFocus(document.activeElement, fileInput.current);
+                  }}>Remove {file.name}</Button>)}
+                </Toolbar>
+              )}
               <Field label="Context or reference links">
-                {props => <textarea {...props} maxLength={28000} rows={2} value={draft.context ?? ""}
-                  onChange={e => change({ context: e.target.value, ...(!e.target.value.trim() && { filename: undefined }) })} />}
+                {props => <textarea {...props} maxLength={28000} rows={2} value={draft.context ?? ""} onChange={e => change({ context: e.target.value })} />}
               </Field>
             </Disclosure>
             {state.demo && (
@@ -298,10 +345,19 @@ export function NewJob() {
               setRuns(undefined);
               setRetry(retry + 1);
             }}>Try the runs again</Button></Toolbar>}
-            {error && <Notice>{error}</Notice>}
-            {begun && (
-              <Notice action={startedJob && <ButtonLink to={threadPath(startedJob.id)} onClick={() => { begun.forget(); jobForm.clear(begun.text); }}>Open HOB-{begun.number}</ButtonLink>}>
-                This has already started as HOB-{begun.number}. Starting it again would run it twice.
+            {error && !startedJob && <Notice>{error}</Notice>}
+            {startedJob && (
+              <Notice action={<ButtonLink to={threadPath(startedJob.id)} onClick={() => {
+                memory.attempts.delete(attempt);
+                // A schedule being set up outlives its trial run.
+                if (when === "now") jobForm.clear(draft.text);
+              }}>Open HOB-{startedJob.number}</ButtonLink>}>
+                This has already started as HOB-{startedJob.number}.{!pending && " Starting it again would run it twice."}
+              </Notice>
+            )}
+            {changed && (
+              <Notice action={<ButtonLink to="/schedules">Open Schedules</ButtonLink>}>
+                Your earlier try saved this schedule with other settings. Start the schedule again to add these too.
               </Notice>
             )}
             <Toolbar>

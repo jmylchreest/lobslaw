@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { StartKind } from "../../features/start-kind";
 import { useDesk } from "../../frame/DeskProvider";
-import { hearthApi, type Monitor, type Snapshot } from "../../hearth/model";
+import { hearthApi, type Snapshot } from "../../hearth/model";
 import { botName } from "../../hearth/presentation";
-import { saveOnce } from "../../hearth/saveOnce";
+import { saveOnce, type Lost } from "../../hearth/sent";
 import { ScenePage } from "../../templates/scene-page";
 import { Button } from "../../ui/button";
+import { ButtonLink } from "../../ui/button-link";
 import { Disclosure } from "../../ui/disclosure";
 import { Notice } from "../../ui/notice";
 import { Blank, Sentence } from "../../ui/sentence";
@@ -26,7 +27,9 @@ export function Watch() {
   const [doing, setDoing] = useState<"test" | "save">();
   const running = useRef(false);
   const live = useRef(true);
-  const lost = useRef(new Map<string, string[]>());
+  const lost = useRef<Lost>(new Map());
+  // An earlier try saved this watch with other settings.
+  const [changed, setChanged] = useState(false);
   useEffect(() => {
     live.current = true;
     return () => { live.current = false; };
@@ -43,6 +46,7 @@ export function Watch() {
   function set(change: Partial<WatchFields>) {
     setFields(f => ({ ...f, consent: false, ...change }));
     setError("");
+    setChanged(false);
   }
 
   async function run(kind: "test" | "save", action: () => Promise<void>) {
@@ -63,16 +67,22 @@ export function Watch() {
     void run("save", async () => {
       try {
         const { url, field, bot: taker, team: room, name } = payload;
-        const earlier = await saveOnce<Monitor>({
+        setChanged(false);
+        const earlier = await saveOnce({
           lost: lost.current,
           key: JSON.stringify([url, field, taker, room, name]),
+          body: payload,
           held: state.monitors ?? [],
           read: async () => (await hearthApi.get<Snapshot>()).monitors ?? [],
-          same: item => item.url === url && item.field === field && item.bot === taker && item.team === room && item.name === name,
           send: () => mutate("monitors", payload),
           where: "Schedules",
         });
         if (earlier) await reload();
+        if (earlier === "changed") {
+          if (live.current) setChanged(true);
+          else setMessage("Your earlier try saved this watch with other settings.");
+          return;
+        }
         setMessage(earlier ? "Your first try had already saved this watch." : "Monitor saved. The Hearth will check it in the background.");
         if (live.current) navigate("/schedules");
       } catch (error) {
@@ -141,6 +151,11 @@ export function Watch() {
           </Disclosure>
           {error && <Notice>{error}</Notice>}
           {result?.error && <Notice>{result.error}</Notice>}
+          {changed && (
+            <Notice action={<ButtonLink to="/schedules">Open Schedules</ButtonLink>}>
+              Your earlier try saved this watch with other settings. Start watching again to add these too.
+            </Notice>
+          )}
         </Surface>
       </form>
     </ScenePage>

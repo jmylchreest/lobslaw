@@ -9,6 +9,7 @@ import { hearthApi, inQuietHours, type Snapshot } from "../hearth/model";
 import { emptyDraft, type Attempts, type FormDraft, type JobDraft } from "../hearth/newJobDraft";
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import { useTodayPanelVisibility } from "../hearth/TodayPanel";
+import type { Lost } from "../hearth/sent";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
 
@@ -19,8 +20,8 @@ export interface JobForm {
     draft: FormDraft; attempts: Attempts;
     /** What a button brought, until New job reads it. Never kept in history. */
     handover?: Partial<JobDraft>;
-    /** Schedules whose reply was lost, with the ones there before. */
-    lost: Map<string, string[]>;
+    /** Schedules whose reply was lost. */
+    lost: Lost;
   };
   sending: boolean;
   setSending: (sending: boolean) => void;

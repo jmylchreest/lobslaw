@@ -55,8 +55,10 @@ it("keeps a schedule's timing when nothing new arrives, written or not", () => {
 });
 
 it("names an attached file on its closed section", () => {
-  desk.memory = kept({ text: "x", bot: "", context: "prices.csv\na,b", filename: "prices.csv" });
-  expect(render()).toContain("Name, files and links (prices.csv attached)");
+  desk.memory = kept({ text: "x", bot: "", files: [{ name: "prices.csv", text: "a,b" }, { name: "b.txt", text: "B" }] });
+  const html = render();
+  expect(html).toContain("Name, files and links (prices.csv, b.txt attached)");
+  expect(html).toContain("Remove prices.csv");
 });
 
 it("names the zone and offers no empty one", () => {
@@ -71,4 +73,10 @@ it("keeps both buttons focusable while something is on its way", () => {
   desk.sending = true;
   const html = render("/jobs/new?cadence=daily&outcome=x");
   expect(html.match(/<button[^>]*aria-disabled="true"/g)).toHaveLength(2);
+});
+
+it("offers Clear only when the form holds something", () => {
+  expect(render("/jobs/new?cadence=daily")).not.toContain(">Clear</button>");
+  desk.memory = kept({ text: "", bot: "", title: "Left over" });
+  expect(render()).toContain(">Clear</button>");
 });

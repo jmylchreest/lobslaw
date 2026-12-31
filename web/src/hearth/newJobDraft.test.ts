@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import go from "../../../internal/hearth/work.go?raw";
-import { alreadyStarted, arrival, emptyDraft, JOB_TITLE_MAX_BYTES, jobCommand, jobRequest, jobTitle, openingDraft, type Attempts } from "./newJobDraft";
+import { arrival, asRepeat, emptyDraft, JOB_TITLE_MAX_BYTES, jobCommand, jobRequest, jobTitle, openingDraft, type Attempts } from "./newJobDraft";
 import type { Job } from "./model";
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
@@ -77,13 +77,15 @@ describe("what arrives", () => {
   });
 });
 
-it("says which job a changed retry had started", () => {
-  expect(alreadyStarted(new Error("the record changed; reload and try again: this request already started HOB-12"))).toBe(12);
-  expect(alreadyStarted(new Error("the record changed; reload and try again"))).toBeUndefined();
+it("restores a schedule page from its address, and no more", () => {
+  expect(asRepeat(emptyDraft, "weekly").when).toBe("weekly");
+  expect(asRepeat(emptyDraft, "hourly").when).toBe("daily");
+  expect(asRepeat({ ...emptyDraft, when: "once" }, "weekly").when).toBe("once");
+  expect(asRepeat(emptyDraft, null)).toBe(emptyDraft);
 });
 
 describe("what the form opens with", () => {
-  const kept = { text: "Scan", bot: "fern", title: "Prices", context: "a.txt", filename: "a.txt", when: "weekly" as const };
+  const kept = { text: "Scan", bot: "fern", title: "Prices", context: "links", files: [{ name: "a.txt", text: "A" }], when: "weekly" as const };
 
   it("is the kept draft, with the hob a button chose", () => {
     expect(openingDraft(kept, {})).toEqual(kept);
@@ -91,8 +93,8 @@ describe("what the form opens with", () => {
     expect(openingDraft(kept, { bot: undefined, text: undefined })).toEqual(kept);
   });
 
-  it("drops the old title and files when new words arrive", () => {
-    expect(openingDraft(kept, { text: "Count" })).toEqual({ text: "Count", bot: "fern", title: undefined, context: undefined, filename: undefined, when: "weekly" });
+  it("starts afresh when new words arrive, keeping the hob", () => {
+    expect(openingDraft(kept, { text: "Count" })).toEqual({ text: "Count", bot: "fern" });
   });
 
   it("forgets an unwritten draft only when something arrives", () => {

@@ -14,3 +14,7 @@ it("says whether a read would make the hob act", () => {
   expect(testSentence("healthy", "", "Fern")).toBe("Tried just now. It says “healthy”, so Fern would stay quiet for now.");
   expect(testSentence("down", "down", "Fern")).toContain("Fern would act at the first check.");
 });
+
+it("sends what the server will keep, without stray spaces", () => {
+  expect(watchRequest({ ...blankWatch, name: " a ", url: "u ", field: " f", investigation: " i " })).toMatchObject({ name: "a", url: "u", field: "f", investigation: "i" });
+});
