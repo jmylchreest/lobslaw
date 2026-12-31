@@ -51,6 +51,7 @@ export function Watch() {
     memory.secret = opening.secret;
     if (opening.saved) {
       delete memory.save;
+      delete memory.unsure;
       setMessage(SAVED);
     }
     // The link's hob is read once, so Back keeps a later choice.

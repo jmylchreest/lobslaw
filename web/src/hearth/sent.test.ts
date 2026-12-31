@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api";
 import type { Job, Snapshot } from "./model";
-import { replyLost, saveOnce, startedAs } from "./sent";
+import { replyLost, saveOnce, startedAs, type Saving } from "./sent";
 
 const lose = () => Promise.reject(new TypeError("Failed to fetch"));
 
 function setup() {
-  const memory: { save?: string } = {}, sent: string[] = [];
+  const memory: Saving = {}, sent: string[] = [];
   const now = (items: { request?: string }[], savesOnce = true) => async () => ({ schedules: items, savesOnce }) as Snapshot;
   const run = (send: () => Promise<unknown>, read = now([])) =>
     saveOnce(memory, { list: "schedules", press: "Save", read, send: request => { sent.push(request); return send(); } });
@@ -71,7 +71,7 @@ describe("saveOnce", () => {
     const { memory, sent, run } = setup();
     await expect(run(() => Promise.reject(new ApiError(400, "store gave no answer")))).rejects.toThrow("store gave no answer");
     await expect(run(lose)).rejects.toThrow("may have saved");
-    await expect(run(() => Promise.reject(new ApiError(400, "schedule limit reached")), () => Promise.reject(new Error("offline")))).rejects.toThrow("schedule limit reached");
+    await expect(run(() => Promise.reject(new ApiError(400, "schedule limit reached")), () => Promise.reject(new Error("offline")))).rejects.toThrow("Your earlier try may have saved, so check Schedules first. This one was refused: schedule limit reached.");
     await run(async () => {});
     expect(new Set(sent).size).toBe(1);
     expect(memory.save).toBeUndefined();
@@ -81,5 +81,17 @@ describe("saveOnce", () => {
     const { memory, sent, run, now } = setup();
     await expect(run(() => Promise.reject(new ApiError(400, "invalid or oversized request")), now([], false))).rejects.toThrow("different versions. Reload the page and try again.");
     expect(memory.save).toBe(sent[0]);
+  });
+
+  it("keeps a lost first try in doubt when an older node refuses the next", async () => {
+    const { memory, sent, run, now } = setup(), refuse = () => Promise.reject(new ApiError(400, "invalid or oversized request"));
+    await expect(run(lose, () => Promise.reject(new Error("offline")))).rejects.toThrow("may have saved");
+    for (let press = 0; press < 2; press++) {
+      const said = await run(refuse, now([], false)).catch((error: Error) => error.message);
+      expect(said).toBe("Your earlier try may have saved, so check Schedules first. This one was refused: this page and this node are on different versions, so reload the page.");
+    }
+    expect(new Set(sent).size).toBe(1);
+    await run(async () => {});
+    expect(memory).toEqual({});
   });
 });

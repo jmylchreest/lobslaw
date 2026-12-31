@@ -8,6 +8,7 @@ import { liveJobsForRoom } from "../hearth/liveJobs";
 import { hearthApi, inQuietHours, type Snapshot } from "../hearth/model";
 import { emptyDraft, type Attempts, type FormDraft, type JobDraft } from "../hearth/newJobDraft";
 import { inboxSummary, type InboxSummary } from "../hearth/presentation";
+import type { Saving } from "../hearth/sent";
 import { blankWatch, type WatchFields, type WatchMemory } from "../hearth/watchFields";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
@@ -19,12 +20,10 @@ import type { PrefPatch } from "../hearth/prefQueue";
 import { useKeptForm, type KeptForm } from "./useKeptForm";
 import { usePrefSaving } from "./usePrefSaving";
 
-interface JobMemory {
+interface JobMemory extends Saving {
   draft: FormDraft; attempts: Attempts;
   /** What a button brought, until New job reads it. Never kept in history. */
   handover?: Partial<JobDraft>;
-  /** The request ID of a schedule not yet known to have saved. */
-  save?: string;
 }
 
 export interface Desk {

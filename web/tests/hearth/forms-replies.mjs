@@ -269,6 +269,14 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       await expect(alerts(page)).toContainText("Not saved. This page and this node are on different versions. Reload the page and try again.");
     }
     await expect(text).toHaveValue("After going back");
+    // One whose reply was lost first may be there already.
+    await page.unroute("**/v1/hearth/schedules");
+    await page.route("**/v1/hearth/schedules", route => route.abort(), { times: 1 });
+    await button("Start the schedule").click();
+    await expect(alerts(page)).toContainText("it may have saved");
+    await page.route("**/v1/hearth/schedules", route => route.fulfill({ status: 400, json: { error: "invalid or oversized request" } }));
+    await button("Start the schedule").click();
+    await expect(alerts(page)).toContainText("Your earlier try may have saved, so check Schedules first.");
   });
 
   await check("C Try it once keeps the schedule", async ({ page, text, button, radio }) => {
