@@ -64,7 +64,8 @@ jobs:
     needs: web
     # Playwright 1.58.2 supports 24.04; ubuntu-latest now uses 26.04.
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # The checks take about five; Ubuntu's packages have taken five more.
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
