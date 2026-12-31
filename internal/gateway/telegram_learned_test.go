@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -219,5 +220,32 @@ func TestLearnedNamesStayOnOneQuotedLine(t *testing.T) {
 	}
 	if len(sent) < 2 {
 		t.Fatalf("sent %d messages", len(sent))
+	}
+}
+
+func TestLearnedWarningsStayBesideTheChoice(t *testing.T) {
+	for name, body := range map[string]string{"in the message": "steps", "in a file": strings.Repeat("a long step\n", 2000)} {
+		t.Run(name, func(t *testing.T) {
+			h, fake, _ := reviewTelegram(t, NewPromptRegistry())
+			fake.row.Body, fake.row.Warnings, fake.row.OutsideContent = body, []string{"Some characters are hidden."}, true
+			var choice string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				if strings.Contains(string(raw), "learned:approve:") {
+					choice = string(raw)
+				}
+				writeJSON(w, map[string]any{"ok": true})
+			}))
+			t.Cleanup(srv.Close)
+			h.base, h.client = srv.URL, srv.Client()
+			if err := h.showLearned(t.Context(), 1, &types.Claims{UserID: "tg-1"}, fake.row.ID); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"Warning: Some characters are hidden.", "This drew on outside content."} {
+				if !strings.Contains(choice, want) {
+					t.Errorf("the message with Approve lacks %q: %s", want, choice)
+				}
+			}
+		})
 	}
 }
