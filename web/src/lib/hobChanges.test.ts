@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type Bot } from "../api";
-import { changeHob, impactText, keepNote, latestOnly, noteView, readHob, removeHob, saveNote, stillHere } from "./hobChanges";
+import { changeHob, impactText, keepNote, keptNote, latestOnly, noteView, readHob, removeHob, saveNote, stillHere } from "./hobChanges";
 
 const fern = { id: "fern", display_name: "Fern", enabled: true, revision: 3, created_at: "one" } as Bot;
 const roster = () => {
@@ -144,6 +144,7 @@ describe("removeHob", () => {
 });
 
 describe("notes", () => {
+  const kept = (key: string) => keptNote(key)!;
   /** A server that checks the note a save was written over. */
   const saving = (server: string, checksNotes = true) => {
     const setMessage = vi.fn(), reload = vi.fn(async () => {}), at = { note: server };
@@ -180,6 +181,45 @@ describe("notes", () => {
     keepNote("three", { text: "second", from: "a", sent: "first" });
     await saveNote("three", "Fern", "a", run.deps);
     expect(run.at.note).toBe("second");
+  });
+
+  it("shows a note put back elsewhere after its own save", async () => {
+    keepNote("five", { text: "first", from: "original" });
+    const run = saving("original");
+    run.reload.mockImplementationOnce(async () => {
+      // Still writing, as another tab puts the first note back.
+      keepNote("five", { ...kept("five"), text: "second" });
+      run.at.note = "original";
+    });
+    await saveNote("five", "Fern", "original", run.deps);
+    expect(noteView(kept("five"), "original")).toEqual({ text: "second", newer: "original" });
+  });
+
+  it("offers the choice after a refusal, even if nothing could be read when it saved", async () => {
+    keepNote("six", { text: "first", from: "original" });
+    const run = saving("original");
+    run.deps.read.mockRejectedValueOnce(lost);
+    await saveNote("six", "Fern", "original", run.deps);
+    keepNote("six", { ...kept("six"), text: "second" });
+    run.at.note = "original";
+    await saveNote("six", "Fern", "original", run.deps);
+    expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern were not saved. The saved note changed elsewhere.");
+    expect(noteView(kept("six"), "original")).toEqual({ text: "second", newer: "original" });
+  });
+
+  it("keeps a lost first save in doubt, whatever refuses the next", async () => {
+    const refuse = (code: number, why: string) => async () => { throw new ApiError(code, why); };
+    keepNote("seven", { text: "mine", from: "a" });
+    const run = saving("a", false);
+    run.post.mockImplementationOnce(async () => { throw lost; });
+    await saveNote("seven", "Fern", "a", run.deps);
+    run.post.mockImplementation(refuse(400, "invalid or oversized request"));
+    await saveNote("seven", "Fern", "a", run.deps);
+    expect(run.setMessage).toHaveBeenLastCalledWith("Your earlier try may have saved, so check the note first. This one was refused: this page and this node are on different versions, so reload the page.");
+    run.at.note = "earlier";
+    run.post.mockImplementation(refuse(409, "the saved note changed elsewhere"));
+    await saveNote("seven", "Fern", "a", run.deps);
+    expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern were not saved. The saved note changed, perhaps by your earlier try.");
   });
 
   it("looks again before saying a save failed, and never calls a lost one unsaved", async () => {
