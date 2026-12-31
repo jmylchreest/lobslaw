@@ -45,7 +45,7 @@ export function Hob() {
   });
 
   return <ScenePage title={name} intro={hobRole(bot)} note={known(state, read).notes.join(" ") || undefined}
-    actions={<Toolbar>{phone && allHobs}<ButtonLink to={`/schedules/monitor?bot=${encodeURIComponent(bot.id)}`}>Add a monitor</ButtonLink></Toolbar>}>
+    actions={<Toolbar>{phone && allHobs}<ButtonLink to={`/schedules/monitor?bot=${encodeURIComponent(bot.id)}`}>Watch for a change</ButtonLink></Toolbar>}>
     <HobProfile key={bot.id}
       about={<AboutHob now={now} busy={busy} talk={phone} onGive={() => newJob({ bot: bot.id })}
         onRest={rest} />}
