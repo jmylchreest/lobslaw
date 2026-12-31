@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { weekAhead, zoneInstant } from "./schedule";
 
 type Input = Parameters<typeof weekAhead>[0][number];
@@ -101,4 +101,28 @@ describe("weekAhead", () => {
     const [today] = weekAhead([routine({ id: "late", time: "17:00" }), routine({ id: "early" })], "UTC", at(NOW));
     expect(today.runs.map(run => run.id)).toEqual(["early", "late"]);
   });
+});
+
+describe("weekAhead with timings the browser can't read", () => {
+  it("takes a one-digit hour", () => {
+    expect(shown(routine({ time: "9:00" }), NOW)).toHaveLength(7);
+    expect(shown(routine({ time: "9:00" }), NOW)[0]).toBe("12-30 09:00");
+  });
+
+  it.each(["posixrules", "Factory", "Local", "Mars/Olympus"])("shows only the server's next run in %s", timezone => {
+    expect(shown(routine({ timezone, next: "2027-01-01T07:00:00Z" }), NOW)).toEqual(["01-01 07:00"]);
+    expect(shown(routine({ timezone, next: "2027-01-01T07:00:00Z", paused: true }), NOW)).toEqual([]);
+    expect(zoneInstant("2027-01-01", "09:00", timezone)).toBeUndefined();
+  });
+
+  it.each(["", "soon"])("never throws on the time %j", time => {
+    expect(() => runs(routine({ time, next: "nonsense", date: "nonsense" }), NOW)).not.toThrow();
+  });
+});
+
+it("makes one formatter for each zone, however many schedules", () => {
+  const made = vi.spyOn(Intl, "DateTimeFormat");
+  weekAhead(Array.from({ length: 100 }, (_, i) => routine({ id: `${i}`, timezone: "Pacific/Auckland" })), "Pacific/Fiji", at(NOW));
+  expect(made.mock.calls.length).toBeLessThanOrEqual(2);
+  made.mockRestore();
 });

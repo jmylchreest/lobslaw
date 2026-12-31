@@ -6,8 +6,8 @@ import { ClearedEntry, ReportCompare, ReportDocument, ReportVersion, WorkRecord 
 import { SharePanel } from "../../features/share-panel";
 import { Beside } from "../../frame/beside";
 import { useDesk } from "../../frame/DeskProvider";
-import { date, reportChatPath } from "../../hearth/model";
-import { botName, clock } from "../../hearth/presentation";
+import { reportChatPath } from "../../hearth/model";
+import { botName } from "../../hearth/presentation";
 import { readReportSections } from "../../hearth/ReportReading";
 import { moveFocus } from "../../lib/focus";
 import { ReaderPage } from "../../templates/reader-page";
@@ -17,9 +17,9 @@ import { Menu } from "../../ui/menu";
 import { SelectPill } from "../../ui/select-pill";
 import { useReportDeliveries } from "./useReportDeliveries";
 import { useReportUpdates } from "./useReportUpdates";
+import { written } from "./written";
 
 const files = { to: "/artifacts", label: "All files" };
-const written = (value: string) => new Date(value).toDateString() === new Date().toDateString() ? `today at ${clock(Date.parse(value))}` : date(value);
 
 /** Keyed, so nothing typed or open carries over to another report. */
 export function Report() {

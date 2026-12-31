@@ -433,19 +433,6 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .thread-in { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
 .thread-in:has(> .collapse) { gap: 0; }
 
-.msg { display: flex; gap: 12px; }
-.msg.message-arrival { animation: message-in 240ms var(--ease-out); }
-.msg.me.message-arrival { animation-name: sent-in; }
-.msg.me { justify-content: flex-end; }
-.msg.me .bubble {
-  background: var(--s3); border: 1px solid var(--edge);
-  padding: 10px 15px; border-radius: 14px 14px 4px 14px; max-width: 76%;
-  font-size: 14px; line-height: 1.6; white-space: pre-wrap; box-shadow: var(--lift);
-}
-.msg .from { font-size: 12px; font-weight: 650; color: var(--bot-fg); margin-bottom: 4px; }
-.msg .txt { font-size: 14.5px; line-height: 1.68; white-space: pre-wrap; color: var(--hi); }
-.msg .txt.notice { color: var(--warn); }
-
 .opening {
   display: flex; flex-direction: column; align-items: center;
   text-align: center; padding: 80px 0 40px;
@@ -1064,7 +1051,6 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 
   .thread { padding: 18px 14px; }
   .thread-in { gap: 18px; }
-  .msg.me .bubble { max-width: 88%; }
   .ev { margin-left: 2px; gap: 11px; }
   .ev-detail { padding: 11px 12px; }
   .ask { margin-left: 0; }

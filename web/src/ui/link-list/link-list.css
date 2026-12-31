@@ -1,0 +1,3 @@
+.hb-link-list { margin: 0; padding: 0; list-style: none; }
+.hb .hb-link-list a { display: flex; align-items: center; min-height: 34px; color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 660px) { .hb .hb-link-list a { min-height: 44px; } }

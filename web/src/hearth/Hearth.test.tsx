@@ -31,27 +31,26 @@ function workspace(path: string) {
   return html.match(/<nav class="hb-tabs" aria-label="Sections">(.*?)<\/nav>/s)![1];
 }
 
-it("puts Chat, Board, Inbox, Schedules, Files and Team in the header tabs, in that order", () => {
-  expect([...workspace("/hobs").matchAll(/<a [^>]*href="([^"]+)"/g)].map(match => match[1])).toEqual(["/", "/board", "/inbox", "/schedules", "/artifacts", "/hobs"]);
+it("puts Home, Jobs, Schedules, Files and Team in the header tabs, in that order", () => {
+  expect([...workspace("/hobs").matchAll(/<a [^>]*href="([^"]+)"/g)].map(match => match[1])).toEqual(["/", "/jobs", "/schedules", "/artifacts", "/hobs"]);
   const link = workspace("/hobs").match(/<a [^>]*href="\/hobs"[^>]*>.*?<\/a>/s)![0];
   expect(link).toContain("<span>Team</span>");
   expect(link).toContain('aria-current="page"');
 });
 
-it.each(["/approvals", "/approvals/request"])("highlights Inbox on %s without calling it the current page", path => {
-  const inbox = workspace(path).match(/<a [^>]*href="\/inbox"[^>]*>/)![0];
-  expect(inbox).toContain('class="active"');
-  expect(inbox).not.toContain("aria-current");
+it.each(["/approvals", "/approvals/request"])("highlights Home on %s without calling it the current page", path => {
+  const home = workspace(path).match(/<a [^>]*href="\/"[^>]*>/)![0];
+  expect(home).toContain('class="active"');
+  expect(home).not.toContain("aria-current");
 });
 
-it.each(["/", "/bots/fern", "/inbox", "/inbox/delivery", "/hobs/fern", "/artifacts/report", "/schedules/monitor"])("highlights only its own section at %s", path => {
-  const links = [...workspace(path).matchAll(/<a [^>]*class="[^"]*\bactive\b[^"]*"[^>]*>/g)].map(match => match[0]);
+it.each(["/", "/bots/fern", "/inbox/delivery", "/hobs/fern", "/artifacts/report", "/schedules/monitor", "/jobs/new"])("highlights only its own section at %s", path => {
+  const section = path === "/" || path.startsWith("/bots") ? "/" : path.startsWith("/inbox") ? "/artifacts" : "/" + path.split("/")[1];
+  const links = workspace(path).match(/<a [^>]*class="active"[^>]*>/g)!;
   expect(links).toHaveLength(1);
-  expect(links[0]).toContain(`href="${path === "/" || path.startsWith("/bots") ? "/" : "/" + path.split("/")[1]}"`);
-  expect(links[0]).toContain('aria-current="page"');
+  expect(links[0]).toContain(`href="${section}"`);
 });
 
-// Settings lives in the account menu on desktop, so no section tab claims it.
 it("highlights no section on Settings", () => {
   expect(workspace("/settings/delivery")).not.toMatch(/\bactive\b|aria-current/);
 });
@@ -71,7 +70,7 @@ it("offers another try when the first load fails", () => {
 
 it("keeps the page and says so when a later load fails", () => {
   const html = render("/schedules", loaded, "Failed to fetch");
-  expect(html).toContain("Latest status unavailable. Failed to fetch");
+  expect(html).toContain("Failed to fetch");
   expect(html).toContain('<nav class="hb-tabs"');
 });
 

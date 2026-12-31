@@ -6,6 +6,7 @@ import { Icon } from "./Icon";
 import { HobPortrait as Portrait } from "./HobPortrait";
 import { searchWorkspace } from "./model";
 import { setThemePreference, useHearthTheme } from "./hearthTheme";
+import { chatPath } from "./presentation";
 import {
   askOption, commandGroups, commandKey, enabled, focusDraftAfterRelease, isAppPath, WorkspaceSearch,
   type CommandGroup, type CommandOption, type WorkspaceState,
@@ -44,7 +45,7 @@ export function CommandBar({ pages, open, onClose, bots, coordinator, demo, onNe
   }
 
   const { theme } = useHearthTheme();
-  const groups = commandGroups({ pages, text, bots, coordinator, demo, theme, workspace });
+  const groups = commandGroups({ pages, text, bots, demo, theme, workspace });
   const ask = askOption(text, coordinator);
   const options = [...groups.flatMap(g => g.options), ...(ask ? [ask] : [])];
   const current = options.find(o => o.key === active && enabled(o)) ? active : options.find(enabled)?.key;
@@ -68,8 +69,8 @@ export function CommandBar({ pages, open, onClose, bots, coordinator, demo, onNe
     close();
     switch (option.kind) {
       case "ask":
-        navigate("/", { state: { firstTask: option.text } });
-        focusDraftAfterRelease(option.text, heldKey);
+        navigate(chatPath(coordinator?.id), { state: { firstTask: option.text } });
+        focusDraftAfterRelease(option.text, heldKey, chatPath(coordinator?.id));
         break;
       case "job":
         onNewJob();

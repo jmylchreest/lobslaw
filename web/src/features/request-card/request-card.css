@@ -1,0 +1,13 @@
+.hb-request-card { display: flex; flex-direction: column; gap: 14px; box-sizing: border-box; min-width: 0; padding: 20px; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); overflow-wrap: anywhere; }
+.hb-request-card-head { display: flex; align-items: center; gap: 12px; }
+.hb-request-card-head > .hb-portrait { flex: none; }
+.hb .hb-request-card h2 { min-width: 0; margin: 0; font: 600 var(--hb-text-title)/1.2 var(--hb-sans); letter-spacing: normal; }
+.hb-request-card p { margin: 0; color: var(--hb-body); }
+.hb-request-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.hb-request-card-actions .hb-request-actions { display: contents; }
+.hb-request-card-actions .hb-inline-error { flex-basis: 100%; }
+@media (max-width: 660px) {
+  .hb-request-card { padding: 16px; }
+  .hb .hb-request-card-actions :is(.hb-btn) { flex: 1 0 auto; padding: 0 12px; }
+}
+@media (forced-colors: active) { .hb-request-card { border: 1px solid CanvasText; } }

@@ -19,7 +19,7 @@ export const cadenceOptions: readonly { value: Cadence; label: string; sampleOnl
   { value: "quick", label: "Every 30 seconds · test", sampleOnly: true },
 ];
 
-/** File formats a schedule can attach; none means a note in the Inbox. */
+/** File formats a schedule can attach; none means a note in Files. */
 export const deliveryFormats = [{ value: "pdf", label: "PDF" }, { value: "csv", label: "CSV" }, { value: "md", label: "Markdown" }] as const;
 
 const dailyBrief = hobStarters.find(starter => starter.name === "Daily Brief")!;
@@ -77,6 +77,7 @@ function longDate(date: string) {
   const [year, month, day] = date.split("-").map(Number);
   // A calendar date, read in UTC so the browser's own zone cannot move it to a neighbouring day.
   const at = new Date(Date.UTC(year, month - 1, day));
+  if (Number.isNaN(at.getTime())) return date;
   return `${weekdays.find(w => w.day === at.getUTCDay())!.name} ${day} ${at.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" })} ${year}`;
 }
 
@@ -96,12 +97,12 @@ export function cadencePhrase(form: Pick<ScheduleTimingForm, "cadence" | "time" 
   }
 }
 
-/** What lands in the Inbox: a note, or the chosen files. */
+/** What lands in Files: a note, or the chosen files. */
 export function deliveryPhrase(formats: readonly string[]) {
   const names = deliveryFormats.filter(f => formats.includes(f.value)).map(f => f.label);
-  if (!names.length) return "a note in your Inbox";
-  if (names.length > 1) return `${list(names)} files in your Inbox`;
-  return names[0] === "Markdown" ? "a Markdown file in your Inbox" : `a ${names[0]} in your Inbox`;
+  if (!names.length) return "a note in Files";
+  if (names.length > 1) return `${list(names)} files in Files`;
+  return names[0] === "Markdown" ? "a Markdown file in Files" : `a ${names[0]} in Files`;
 }
 
 export type SentencePart = { text: string; strong?: boolean };
@@ -131,10 +132,13 @@ export function nowSentence({ who, title, formats }: { who?: string; title: stri
 }
 export const sentenceText = (parts: readonly SentencePart[]) => parts.map(part => part.text).join("");
 
+// The server takes a one-digit hour, such as 9:00.
+export const clockTime = (time: string) => time && time.padStart(5, "0");
+
 /** A schedule's When line, naming its zone (UTC if unset) when it differs from the workspace's. */
 export function routineFrequency(routine: Pick<Routine, "cadence" | "time" | "date" | "days" | "timezone">, workspaceZone: string) {
   const zone = routine.timezone || FALLBACK_TIMEZONE;
-  const phrase = cadencePhrase({ cadence: routine.cadence, time: routine.time, date: routine.date ?? "", days: routine.days ?? [] });
+  const phrase = cadencePhrase({ cadence: routine.cadence, time: clockTime(routine.time), date: routine.date ?? "", days: routine.days ?? [] }) ?? routine.cadence;
   const when = phrase.charAt(0).toUpperCase() + phrase.slice(1);
   return routine.cadence === "quick" || zone === workspaceZone ? when : `${when} · ${zone}`;
 }
@@ -155,24 +159,48 @@ type WeekRoutine = Pick<Routine, "id" | "cadence" | "time" | "date" | "days" | "
 
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
+// One formatter per zone; undefined where the browser can't read it.
+const clocks = new Map<string, Intl.DateTimeFormat | undefined>();
+
+function clockIn(zone: string) {
+  if (!clocks.has(zone)) {
+    let clock: Intl.DateTimeFormat | undefined;
+    try {
+      clock = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    } catch { /* The server knows zones some browsers don't. */ }
+    clocks.set(zone, clock);
+  }
+  return clocks.get(zone);
+}
+
 /** The clock in zone at an instant, as YYYY-MM-DD and HH:MM. */
 function wallClock(at: number, zone: string) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-    .formatToParts(at).map(part => [part.type, part.value]));
+  const parts = Object.fromEntries(clockIn(zone)!.formatToParts(at).map(part => [part.type, part.value]));
   return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
 }
 
-/** The instant of a clock time in zone, chosen as the server's Go does; none if skipped. */
+const wallTime = (date: string, time: string) => Date.parse(`${date}T${clockTime(time)}:00Z`);
+
+/** The instant of a clock time in zone, as Go chooses it; else undefined. */
 export function zoneInstant(date: string, time: string, zone: string) {
-  const wall = Date.parse(`${date}T${time}:00Z`);
+  const wall = wallTime(date, time);
+  if (Number.isNaN(wall) || !clockIn(zone)) return undefined;
   const offset = (at: number) => {
     const clock = wallClock(at, zone);
-    return Date.parse(`${clock.date}T${clock.time}:00Z`) - at;
+    return wallTime(clock.date, clock.time) - at;
   };
   const at = wall - offset(wall - offset(wall));
   const found = wallClock(at, zone);
-  return found.date === date && found.time === time ? at : undefined;
+  return found.date === date && found.time === clockTime(time) ? at : undefined;
 }
+
+/** Whether only the server's next run can be shown. */
+export function nextRunOnly(routine: Pick<Routine, "cadence" | "time" | "timezone">) {
+  return routine.cadence !== "quick" && (!clockIn(routine.timezone || FALLBACK_TIMEZONE) || Number.isNaN(wallTime("2000-01-01", routine.time)));
+}
+
+// A zero time from the server means not finished.
+export const isFinished = (routine: Pick<Routine, "completed">) => !!routine.completed && !routine.completed.startsWith("0001");
 
 function runsOnDate(routine: WeekRoutine, date: string) {
   const day = new Date(`${date}T00:00:00Z`).getUTCDay();
@@ -185,10 +213,7 @@ function runsOnDate(routine: WeekRoutine, date: string) {
   }
 }
 
-/**
- * The runs on the next seven days of the workspace's calendar, still to come.
- * others are routines whose next run is all that is known.
- */
+/** Runs to come in seven workspace days; others give only their next. */
 export function weekAhead(routines: readonly WeekRoutine[], zone: string, now: number, others: readonly { id: string; next: string }[] = []): WeekDay[] {
   const today = wallClock(now, zone).date;
   const days: WeekDay[] = Array.from({ length: 7 }, (_, i) => ({ date: addDays(today, i), runs: [] }));
@@ -197,13 +222,13 @@ export function weekAhead(routines: readonly WeekRoutine[], zone: string, now: n
     days.find(day => day.date === clock.date)?.runs.push({ id, at, day: clock.date, time: clock.time, paused });
   }
   for (const routine of routines) {
-    if (routine.completed && !routine.completed.startsWith("0001")) continue;
+    if (isFinished(routine)) continue;
     // A test schedule repeats all day, so each day says so once.
     if (routine.cadence === "quick") {
       for (const day of days) day.runs.push({ id: routine.id, at: 0, day: day.date, time: "", paused: routine.paused });
       continue;
     }
-    // The server's next run is the first; a paused one's is out of date.
+    // The server's next run comes first; a paused one's is stale.
     const next = routine.paused ? NaN : Date.parse(routine.next);
     const first = next > now ? next : now + 1;
     // Two days early and late, as zones can be a day apart.
@@ -214,7 +239,8 @@ export function weekAhead(routines: readonly WeekRoutine[], zone: string, now: n
       if (at !== undefined && at >= first) add(routine.id, at, routine.paused);
     }
   }
-  for (const other of others) {
+  const unreadable = routines.filter(r => !r.paused && !isFinished(r) && nextRunOnly(r));
+  for (const other of [...others, ...unreadable]) {
     const at = Date.parse(other.next);
     if (at > now) add(other.id, at, false);
   }

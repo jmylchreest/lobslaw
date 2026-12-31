@@ -6,6 +6,7 @@ import { api, type Bot, type InboxItem, type ReportReference, type TaskApproval,
 import { InboxSummaryNotice } from "../components/InboxSummaryNotice";
 import { TaskEvidence } from "../components/TaskEvidence";
 import { Markdown } from "../components/Markdown";
+import { Bubble, Initial, Message, MessageBody } from "../ui/message";
 import { Mascot } from "../components/Mascot";
 import { MultiSelect, toolOptions } from "../components/MultiSelect";
 import { Err, Spinner, useAsyncAction, useLoad, when } from "../components/ui";
@@ -25,6 +26,7 @@ import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../hearth/liv
 import type { Progress } from "../hearth/model";
 import { jobCommand } from "../hearth/newJobDraft";
 import { clock } from "../hearth/presentation";
+import { placeAt, placedLine, type Place } from "../lib/place";
 
 /** One bot, one room.
  *
@@ -50,9 +52,12 @@ type Entry =
   | { kind: "posted"; id: string; at: number; node: ReactNode };
 
 type RoomPortrait = (id: string, size: number, state?: "working" | "waiting") => ReactNode;
-/** Where a reader had scrolled to in each conversation, as a line and its distance from the top. */
-const places = new Map<string, { line: number; offset: number }>();
-const lines = (pane: Element) => [...pane.querySelectorAll(".thread-in :is(.msg, p, li, pre, tr, h1, h2, h3, h4)")];
+/** Where a reader had scrolled to in each conversation. */
+const places = new Map<string, Place>();
+const lines = (pane: Element) => [...pane.querySelectorAll(".thread-in :is(.msg, p, li, pre, tr, h1, h2, h3, h4)")].map(el => {
+  const { messageId, workId, jobId, request } = el.closest<HTMLElement>("[data-message-id], [data-work-id], [data-job-id], [data-request]")?.dataset ?? {};
+  return { el, entry: messageId ?? workId ?? jobId ?? request, text: el.textContent };
+});
 
 export interface ConversationPresentation {
   /** Names the conversation, so the panel and the full page share a scroll position. */
@@ -221,7 +226,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
       return;
     }
     if (!ask && kept.current && !selectedWork) {
-      const line = lines(pane)[kept.current.line];
+      const line = placedLine(lines(pane), kept.current)?.el;
       if (line) pane.scrollTop += line.getBoundingClientRect().top - pane.getBoundingClientRect().top - kept.current.offset;
       lastScrollTop.current = pane.scrollTop;
       return;
@@ -247,10 +252,10 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
     return () => {
       observer.disconnect();
       if (!place || kept.current || !pane.isConnected) return;
-      const top = pane.getBoundingClientRect().top, tops = lines(pane).map(line => line.getBoundingClientRect().top - top);
+      const top = pane.getBoundingClientRect().top, all = lines(pane), tops = all.map(({ el }) => el.getBoundingClientRect().top - top);
       const line = tops.findIndex(offset => offset >= 0);
       if (follow.current || line < 0) places.delete(place);
-      else places.set(place, { line, offset: tops[line] });
+      else places.set(place, placeAt(all, line, tops[line]));
     };
   }, [threadMounted]);
   useEffect(() => {
@@ -416,7 +421,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 const entry = e.kind === "said" ? <Said key={e.id} e={e} bot={bot} portrait={portrait} debug={!presentation || !!presentation.debug} you={presentation ? presentation.you || "You" : undefined} />
                 : e.kind === "live-job" ? <LiveJobCard key={`job-${e.job.id}`} job={e.job} title={e.title} names={names} portrait={portrait} demo={presentation?.demo}
                     reports={live?.reports.filter(report => report.turn === e.job.id) ?? []} progress={live?.progress} now={live?.now} onChanged={() => { reloadWork(); reloadFeed(); }} />
-                : e.kind === "posted" ? <div className="hb-publication" key={e.id}>{e.node}</div>
+                : e.kind === "posted" ? <div className="hb-publication" key={e.id} data-message-id={e.id}>{e.node}</div>
                 : e.kind === "sent" ? <Handoff key={`s-${e.item.id}`} item={e.item} names={names} />
                 : e.kind === "exchange" ? <AgentExchangeCard key={`x-${e.item.id}`} item={e.item} reply={e.reply} viewer={bot.id} names={names} portrait={portrait} task={tasks.get(e.item.task_id || e.reply?.task_id || "")} />
                 : <Work key={e.item.id} item={e.item} botId={bot.id} onChanged={reloadWork} arrived={arrivals.has(e.item.id)} presentation={presentation} />;
@@ -625,17 +630,16 @@ function Said({ e, bot, portrait, debug = true, you }: { e: Extract<Entry, { kin
   // The Hearth shows each message flat, with who said it and, when known, when.
   const time = you !== undefined && e.at > 1 ? <time dateTime={new Date(e.at).toISOString()}>{clock(e.at)}</time> : null;
   if (e.from === "me") {
-    if (you !== undefined) return <div className={`msg me${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}>
-      <span className="hb-you" aria-hidden="true">{you.slice(0, 1)}</span>
-      <div className="grow"><div className="from">{you}{time}</div><div className="txt"><MessageFiles files={e.files} />{e.text}</div></div>
-    </div>;
-    return <div className={`msg me${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}><div className="bubble"><MessageFiles files={e.files} />{e.text}</div></div>;
+    if (you !== undefined) return <Message mine arriving={e.animate} data-message-id={e.id}>
+      <Initial name={you} />
+      <MessageBody name={you} time={time}><div className="txt"><MessageFiles files={e.files} />{e.text}</div></MessageBody>
+    </Message>;
+    return <Message mine arriving={e.animate} data-message-id={e.id}><Bubble><MessageFiles files={e.files} />{e.text}</Bubble></Message>;
   }
   return (
-    <div className={`msg${e.animate ? " message-arrival" : ""}`} data-message-id={e.id}>
+    <Message arriving={e.animate} data-message-id={e.id}>
       {portrait?.(bot.id, 32, e.pending ? "working" : undefined) ?? <Mascot id={bot.id} size={30} working={e.pending} />}
-      <div className="grow">
-        <div className="from">{bot.display_name || bot.id}{time}</div>
+      <MessageBody name={bot.display_name || bot.id} time={time}>
         {/* A notice is our own generated sentence, not model output —
             rendering it as markdown would be pretending otherwise. */}
         <Collapse open={!!e.pending && !e.text} className="reply-thinking"><Working active={!!e.pending && !e.text} /></Collapse>
@@ -649,8 +653,8 @@ function Said({ e, bot, portrait, debug = true, you }: { e: Extract<Entry, { kin
           <TaskEvidence transcript={e.transcript} receipts={e.receipts} />
           {e.sessionId && !e.transcript?.length && <Transcript sessionId={e.sessionId} />}
         </>}
-      </div>
-    </div>
+      </MessageBody>
+    </Message>
   );
 }
 

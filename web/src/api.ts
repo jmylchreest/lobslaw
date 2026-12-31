@@ -254,7 +254,7 @@ export const api = {
     request<{ message: string }>(`/v1/learned-reviews/${encodeURIComponent(review.id)}/decide`, {
       method: "POST", body: JSON.stringify({ revision: review.revision, digest: review.digest, approve }),
     }),
-  taskApprovals: (after = "", signal?: AbortSignal) => request<{ records?: TaskApproval[]; nextAfterId?: string }>(`/v1/task-approvals?after=${encodeURIComponent(after)}`, { signal }),
+  taskApprovals: (after = "", signal?: AbortSignal, limit?: number) => request<{ records?: TaskApproval[]; nextAfterId?: string }>(`/v1/task-approvals?after=${encodeURIComponent(after)}${limit ? `&limit=${limit}` : ""}`, { signal }),
   taskApproval: (id: string) => request<{ record: TaskApproval }>(`/v1/task-approvals/${encodeURIComponent(id)}`),
   decideTask: (task: TaskApproval, choice: TaskChoice, extra_budget?: ExtraTaskBudget) =>
     request<{ record: TaskApproval }>(`/v1/task-approvals/${encodeURIComponent(task.id)}/decide`, {
@@ -405,16 +405,17 @@ export const api = {
 
   config: () => request<NodeConfig>("/v1/config"),
 
-  settings: () => request<SettingsView>("/v1/settings"),
+  settings: (signal?: AbortSignal) => request<SettingsView>("/v1/settings", { signal }),
 
-  setSetting: (key: string, value: number, revision: number) =>
+  setSetting: (key: string, value: number, revision: number, signal?: AbortSignal) =>
     request<SettingChange>(`/v1/settings/${encodeURIComponent(key)}`, {
       method: "PUT",
       body: JSON.stringify({ value, revision }),
+      signal,
     }),
 
-  clearSetting: (key: string, revision: number) =>
-    request<SettingChange>(`/v1/settings/${encodeURIComponent(key)}?revision=${revision}`, { method: "DELETE" }),
+  clearSetting: (key: string, revision: number, signal?: AbortSignal) =>
+    request<SettingChange>(`/v1/settings/${encodeURIComponent(key)}?revision=${revision}`, { method: "DELETE", signal }),
 
   botSessions: (botId: string) =>
     request<{ sessions: Session[] }>(

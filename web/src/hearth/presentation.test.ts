@@ -1,14 +1,14 @@
 import { expect, it } from "vitest";
 import type { Bot, InboxItem, TaskApproval } from "../api";
 import type { Job, Snapshot } from "./model";
-import { approveVersion, clock, deliveryKind, deliveryTag, fileGroups, fileKilobytes, fileTime, hobRole, hobStatus, inboxSummary, listTime, needsYouLabel, nextRunParts, plainText, teamActivity, teamSummary, type FileQuery } from "./presentation";
+import { clock, deliveryKind, deliveryTag, fileGroups, fileKilobytes, fileTime, hobRole, hobStatus, inboxSummary, listTime, nextRunParts, plainText, reportVersion, teamActivity, teamSummary, type FileQuery } from "./presentation";
 import type { Delivery } from "./model";
 import { readFindings } from "./ReportReading";
 
 const bot = { id: "bracken", enabled: true, is_coordinator: true, description: "Briefs & triage" } as Bot;
 const approval = (id: string, actor = "bot:bracken", state = "TASK_APPROVAL_STATE_WAITING"): TaskApproval => ({ id, actor, state, revision: "1" } as TaskApproval);
 
-it("separates unread deliveries from decisions, scopes them and deduplicates linked approvals", () => {
+it("scopes deliveries and decisions, and deduplicates linked approvals", () => {
   const state = { jobs: [
     { id: "job", bot: bot.id, team: "ours", state: "waiting", task: "linked" },
     { id: "elsewhere", team: "theirs", state: "waiting" },
@@ -18,7 +18,6 @@ it("separates unread deliveries from decisions, scopes them and deduplicates lin
     { id: "foreign", team: "theirs", read: false },
   ].map(d => ({ title: `Update ${d.id}`, kind: "update", text: "", bot: bot.id, date: "", read: false, archived: false, ...d })) } as Snapshot;
   const result = inboxSummary(state, "ours", [bot], [approval("linked"), approval("separate"), approval("foreign", "bot:other"), approval("done", "bot:bracken", "TASK_APPROVAL_STATE_APPROVED")], { bracken: { ask: {} }, other: { ask: {} } });
-  expect(result.unread).toBe(2);
   expect(result.needsYou).toBe(3);
   expect(result.otherApprovals.map(a => a.id)).toEqual(["separate"]);
   expect(result.prompts.map(b => b.id)).toEqual([bot.id]);
@@ -43,12 +42,6 @@ it("uses live conversations, jobs, approvals and claimed work for status with ex
   expect(hobStatus({ ...bot, enabled: false }, state, [approval("approval")], {}, [])).toBe("Off duty");
 });
 
-it("counts repeated unread deliveries once, as the Inbox shows them", () => {
-  const delivery = (id: string, read: boolean) => ({ id, title: "Workshop brief", kind: "result", artifact: "report", text: "", bot: bot.id, team: "ours", date: `2026-12-06T0${id}:00:00Z`, read, archived: false });
-  const state = { jobs: [], deliveries: [delivery("1", false), delivery("2", false), delivery("3", true)] } as unknown as Snapshot;
-  expect(inboxSummary(state, "ours", [bot], [], {}).unread).toBe(1);
-});
-
 it("sums up the team in one line, as the Team board does", () => {
   expect(teamSummary([{ name: "Fern", status: "Needs you" }, { name: "Pip", status: "Working" }, { name: "Bracken", status: "Available" }]))
     .toBe("One hob needs you. Pip is working; Bracken is free for new work.");
@@ -56,7 +49,6 @@ it("sums up the team in one line, as the Team board does", () => {
   expect(teamSummary([{ name: "Fern", status: "Available" }, { name: "Pip", status: "Available" }, { name: "Bracken", status: "Available" }]))
     .toBe("Fern, Pip and Bracken are free for new work.");
   expect(teamSummary([])).toBe("See what’s in progress and what’s ready to read.");
-  expect(needsYouLabel("Fern")).toBe("Fern needs you");
 });
 
 it("counts the hobs whose cards say they need you, an uncertain outcome included, so the summary agrees with the cards", () => {
@@ -124,16 +116,6 @@ it("gives a next run's clock time and says today, tomorrow or the date", () => {
   expect(nextRunParts(new Date(2026, 11, 9, 23, 30).toISOString(), now)).toEqual({ time: clock(new Date(2026, 11, 9, 23, 30).getTime()), day: "today" });
   expect(nextRunParts(at(10), now)).toEqual({ time: clock(at(10)), day: "tomorrow" });
   expect(nextRunParts(at(12), now)).toEqual({ time: clock(at(12)), day: new Date(2026, 11, 12).toLocaleDateString([], { day: "numeric", month: "short" }) });
-});
-
-it("approves a version, says so, then moves focus off the button it removed; a refusal is said and focus stays", async () => {
-  const steps: string[] = [];
-  const hooks = (approve: () => Promise<unknown>) => ({ approve, announce: (text: string) => steps.push(text), moveFocus: () => steps.push("focus") });
-  await approveVersion(hooks(async () => steps.push("approve")), 2);
-  expect(steps).toEqual(["approve", "Version 2 approved.", "focus"]);
-  steps.length = 0;
-  await approveVersion(hooks(async () => { throw new Error("This artifact changed. Reload and try again."); }), 2);
-  expect(steps).toEqual(["This artifact changed. Reload and try again."]);
 });
 
 it("rounds a file size up to whole kilobytes and never shows less than one", () => {
@@ -236,6 +218,16 @@ it("lists a delivery as a note when its file is not there", () => {
 it("gives each saved file only its own deliveries", () => {
   expect(files().groups.flatMap(g => g.files).map(f => [f.title, f.unread.map(d => d.id)])).toEqual(
     [["Support report", ["r1"]], ["Morning brief", ["note/1"]], ["Old list", []]]);
+});
+
+it("finds a report to ask about only for its own hob, team and version", () => {
+  const state = { artifacts: [{ id: "plan", bot: "fern", team: "ours", versions: [{ number: 1 }, { number: 2 }] }] } as Snapshot;
+  expect(reportVersion(state, "ours", "fern", { id: "plan", version: 2 })?.id).toBe("plan");
+  expect(reportVersion(state, undefined, "fern", { id: "plan", version: 1 })?.id).toBe("plan");
+  expect(reportVersion(state, "ours", "fern", { id: "plan", version: 99 })).toBeUndefined();
+  expect(reportVersion(state, "ours", "pip", { id: "plan", version: 2 })).toBeUndefined();
+  expect(reportVersion(state, "theirs", "fern", { id: "plan", version: 2 })).toBeUndefined();
+  expect(reportVersion({ artifacts: null }, "ours", "fern", { id: "plan", version: 2 })).toBeUndefined();
 });
 
 it("keeps each note apart, even with the same title", () => {

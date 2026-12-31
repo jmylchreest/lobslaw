@@ -5,7 +5,7 @@ import type { FileItem } from "../../hearth/presentation";
 import { FileCard } from "./FileCard";
 
 const file: FileItem = { key: "a", to: "/artifacts/a", title: "Brief", bot: "pip", date: "2026-12-30T10:00:00Z", format: "PDF", version: 2, approved: true, archived: false, unread: [] };
-const card = (item: FileItem) => renderToStaticMarkup(<MemoryRouter><FileCard file={item} hob="Pip" onOpen={() => {}} /></MemoryRouter>);
+const card = (item: FileItem) => renderToStaticMarkup(<MemoryRouter><FileCard file={item} hob="Pip" /></MemoryRouter>);
 
 it("links the file and says its version, approval and hob", () => {
   const html = card(file);

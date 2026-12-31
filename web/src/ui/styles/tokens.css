@@ -31,6 +31,13 @@
   --hb-ember-light: #fff0d2;
   --hb-amber: #fff0d2;
   --hb-amber-line: #f2d99f;
+  /* The dark card on a light page. */
+  --hb-callout: #152230;
+  --hb-callout-ink: #ffffff;
+  --hb-callout-button: #e8edf1;
+  --hb-callout-button-hover: #d8e0e6;
+  --hb-callout-button-ink: #152230;
+  --hb-callout-focus: #7cc4e4;
   --hb-idle-ring: #7b8995;
   --hb-step-done: var(--hb-moss);
   --hb-step-wait: var(--hb-ember-fill);
@@ -95,8 +102,6 @@
   --hb-margin: 28px;
   --hb-header-height: 54px;
   --hb-rail: 232px;
-  --hb-today: 330px;
-  --hb-dock: 400px;
   --hb-inline-card: 440px;
   --hb-thread: 840px;
   /* Window height that a full-height page does not get. */
@@ -153,6 +158,11 @@
   --hb-ember-light: #3b3018;
   --hb-amber: #3b3018;
   --hb-amber-line: #5d4a22;
+  --hb-callout: #1a2630;
+  --hb-callout-ink: #e8eef3;
+  --hb-callout-button: #2a3a48;
+  --hb-callout-button-hover: #364959;
+  --hb-callout-button-ink: #e8eef3;
   --hb-idle-ring: #7d8e9d;
   --hb-step-done: var(--hb-moss-ring);
   --hb-step-wait: var(--hb-ember-ring);

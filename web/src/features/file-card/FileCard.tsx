@@ -8,12 +8,10 @@ import "./file-card.css";
 const TINTS = ["green", "peach", "blue"];
 
 /** A card on wide screens, a row on phones. */
-export function FileCard({ file, hob, onOpen }: { file: FileItem; hob: string; onOpen: () => void }) {
+export function FileCard({ file, hob }: { file: FileItem; hob: string }) {
   const tint = TINTS[(use(PortraitSlots).get(file.bot) ?? 0) % TINTS.length];
   const unread = file.unread.length > 0;
-  return <Link className="hb-file-card" data-tint={tint} to={file.to} onClick={onOpen}
-    // A middle click opens a new tab.
-    onAuxClick={event => { if (event.button === 1) onOpen(); }}>
+  return <Link className="hb-file-card" data-tint={tint} to={file.to}>
     <span className="hb-file-card-body">
       <strong>{file.title}</strong>
       <span className="hb-file-card-meta">

@@ -1,4 +1,4 @@
-.hb-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); align-items: start; gap: 28px 40px; }
+.hb-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(min(340px, 100%), calc((100% - 40px) / 2)), 1fr)); align-items: start; gap: 28px 40px; }
 .hb-columns > * { min-width: 0; }
 .hb-columns.lead { display: flex; flex-wrap: wrap; gap: 28px; }
 .hb-columns.lead > :first-child { flex: 3 1 360px; }

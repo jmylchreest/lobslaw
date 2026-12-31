@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 const css = readFileSync(new URL("./workshop.css", import.meta.url), "utf8");
 const tokensCss = readFileSync(new URL("../ui/styles/tokens.css", import.meta.url), "utf8");
 const sharedCss = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-const todayCss = readFileSync(new URL("./styles/today.css", import.meta.url), "utf8");
+const chatCss = readFileSync(new URL("./styles/conversation.css", import.meta.url), "utf8");
+const messageCss = readFileSync(new URL("../ui/message/message.css", import.meta.url), "utf8");
 const drawerCss = readFileSync(new URL("./styles/drawer.css", import.meta.url), "utf8");
-const inboxCss = readFileSync(new URL("./styles/inbox.css", import.meta.url), "utf8");
 const teamCss = readFileSync(new URL("./styles/team.css", import.meta.url), "utf8");
 const commandCss = readFileSync(new URL("./styles/command-bar.css", import.meta.url), "utf8");
 const progressCss = readFileSync(new URL("./styles/progress.css", import.meta.url), "utf8");
@@ -122,17 +122,18 @@ describe("Hob contrast", () => {
       });
       it("checks the chat's status chips, avatar initial and time chip", () => {
         for (const selector of [".hb-live-job-status", ".hb-live-job-status.working", ".hb-live-job-status.done",
-          ".hb-live-job-status:is(.waiting, .uncertain)", ".hb-live-job-status.failed", ".hb-you", ".hb-today-time"]) {
-          expect(contrast(declaration(selector, "color", todayCss), declaration(selector, "background", todayCss), values), selector).toBeGreaterThanOrEqual(4.5);
+          ".hb-live-job-status:is(.waiting, .uncertain)", ".hb-live-job-status.failed"]) {
+          expect(contrast(declaration(selector, "color", chatCss), declaration(selector, "background", chatCss), values), selector).toBeGreaterThanOrEqual(4.5);
         }
-        for (const [selector, surface] of [[".hb-request-strip > p", "amber"], [".hb-request-context", "card"], [".hb-drawer-head p", "card"], [".hb-drawer-notice", "amber"]]) {
-          expect(contrast(declaration(selector, "color", drawerCss), hb(surface), values), selector).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(declaration(".hb-you", "color", messageCss), declaration(".hb-you", "background", messageCss), values), ".hb-you").toBeGreaterThanOrEqual(4.5);
+        for (const [selector, surface, sheet = drawerCss] of [[".hb-request-strip > p", "amber"], [".hb-msg-note", "card", messageCss], [".hb-drawer-head p", "card"], [".hb-drawer-notice", "amber"]]) {
+          expect(contrast(declaration(selector, "color", sheet), hb(surface), values), selector).toBeGreaterThanOrEqual(4.5);
         }
-        for (const selector of [".hb-file-tag", ".hb-command", ".hb-today-connect"]) {
-          expect(contrast(declaration(selector, "color", todayCss), hb("card"), values), selector).toBeGreaterThanOrEqual(4.5);
+        for (const selector of [".hb-file-tag", ".hb-command"]) {
+          expect(contrast(declaration(selector, "color", chatCss), hb("card"), values), selector).toBeGreaterThanOrEqual(4.5);
         }
         // The running step's stripes show the card between them, so the ring colour must hold 3:1 on the card.
-        expect(declaration(".hb-live-job-segments i[data-status=working]", "background", todayCss)).toMatch(/^repeating-linear-gradient\(90deg, var\(--hb-moss-ring\) 0 6px, transparent 6px 9px\)$/);
+        expect(declaration(".hb-live-job-segments i[data-status=working]", "background", chatCss)).toMatch(/^repeating-linear-gradient\(90deg, var\(--hb-moss-ring\) 0 6px, transparent 6px 9px\)$/);
         expect(contrast(hb("moss-ring"), hb("card"), values), "running stripe on the card").toBeGreaterThanOrEqual(3);
       });
       it("keeps file cards readable on every tint", () => {
@@ -169,26 +170,7 @@ describe("Hob contrast", () => {
         const pills = readFileSync(new URL("../ui/pills/pills.css", import.meta.url), "utf8");
         expect(pills).toMatch(/\.hb-pill-choice label:has\(:checked\) \{[^}]*box-shadow: inset 0 0 0 1px var\(--hb-control\)/);
       });
-      it("keeps the Inbox tags, selected row and Team chips readable", () => {
-        for (const selector of [".hb-file-type", ".hb-file-type.pdf", ".hb-file-type.csv", ".hb-row-tile", ".hb-version-chip"]) {
-          const background = selector === ".hb-version-chip" ? hb("card") : declaration(selector, "background", inboxCss);
-          expect(contrast(declaration(selector, "color", inboxCss), background, values), selector).toBeGreaterThanOrEqual(4.5);
-        }
-        // A selected row keeps its fill under the pointer, with heavier text.
-        expect(declaration(".hb-inbox-row.on:hover, .hb-inbox-row.on:active", "background-image", inboxCss)).toBe("none");
-        expect(declaration(".hb-inbox-row.on", "background-color", inboxCss)).toBe(hb("moss-light"));
-        expect(declaration(".hb-inbox-row.on .hb-row-top strong", "font-weight", inboxCss)).toBe("700");
-        expect(inboxCss).toContain("@media (forced-colors: active) { .hb-inbox-row.on { outline: 2px solid Highlight;");
-        expect(contrast(hb("focus"), hb("moss-light"), values)).toBeGreaterThanOrEqual(3);
-        // The pressed Archived icon takes the selected segment's card fill and control ring, 3:1 on the list ground.
-        const narrow = inboxCss.slice(inboxCss.indexOf("@media (max-width: 875px)"));
-        for (const property of ["background-color", "box-shadow"]) {
-          expect(declaration(".hb-archived[aria-pressed=true]", property, narrow), property).toBe(declaration(".hb-segments button[aria-pressed=true]", property, inboxCss));
-        }
-        expect(contrast(hb("control"), declaration(".hb-inbox-list", "background", inboxCss), values)).toBeGreaterThanOrEqual(3);
-        for (const selector of [".hb-row-top time", ".hb-row-summary"]) {
-          expect(contrast(declaration(selector, "color", inboxCss), hb("moss-light"), values), selector).toBeGreaterThanOrEqual(4.5);
-        }
+      it("keeps Team chips readable", () => {
         for (const selector of [".hb-team-chip", ".hb-team-chip.asks", ".hb-team-chip.working", ".hb-team-tag", ".hb-team-tag.delivered", ".hb-team-tag.asks", ".hb-team-time"]) {
           expect(contrast(declaration(selector, "color", teamCss), declaration(selector, "background", teamCss), values), selector).toBeGreaterThanOrEqual(4.5);
         }
@@ -198,9 +180,9 @@ describe("Hob contrast", () => {
       it("keeps hob progress readable wherever it shows", () => {
         // The fill shows the percent against its track, in the bar and in a job card's step segment.
         expect(contrast(declaration(".hb-progress-bar > i", "background", progressCss), declaration(".hb-progress-bar", "background", progressCss), values)).toBeGreaterThanOrEqual(3);
-        expect(declaration(".hb-live-job-segments i[data-fill]", "background", todayCss)).toBe("var(--hb-fill-paint) 0 0 / var(--hb-fill) 100% no-repeat, var(--hb-soft-rule)");
-        expect(declaration(".hb-live-job-segments i[data-fill]", "--hb-fill-paint", todayCss)).toBe("repeating-linear-gradient(90deg, var(--hb-moss-ring) 0 6px, transparent 6px 9px)");
-        expect(declaration(".hb-live-job-segments i[data-fill][data-status=done]", "--hb-fill-paint", todayCss)).toBe("linear-gradient(var(--hb-step-done), var(--hb-step-done))");
+        expect(declaration(".hb-live-job-segments i[data-fill]", "background", chatCss)).toBe("var(--hb-fill-paint) 0 0 / var(--hb-fill) 100% no-repeat, var(--hb-soft-rule)");
+        expect(declaration(".hb-live-job-segments i[data-fill]", "--hb-fill-paint", chatCss)).toBe("repeating-linear-gradient(90deg, var(--hb-moss-ring) 0 6px, transparent 6px 9px)");
+        expect(declaration(".hb-live-job-segments i[data-fill][data-status=done]", "--hb-fill-paint", chatCss)).toBe("linear-gradient(var(--hb-step-done), var(--hb-step-done))");
         expect(contrast(hb("step-done"), hb("soft-rule"), values), "done fill on the track").toBeGreaterThanOrEqual(3);
         for (const surface of ["card", "raised", "deep"]) {
           for (const selector of [".hb-progress-note", ".hb-work-progress-meta"]) {
@@ -248,7 +230,7 @@ describe("Hob contrast", () => {
     expect(css).not.toMatch(/\.hb-eyebrow \{[^}]*uppercase/);
     expect(declaration(".hb-eyebrow", "font")).toContain("var(--hb-text-body)");
     expect(css).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
-    expect(todayCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
+    expect(chatCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(drawerCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(tokensCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);
     expect(commandCss).not.toMatch(/font(?:-size)?:[^;{}]*\b(?:9|10|11)px/);

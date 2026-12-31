@@ -2,6 +2,7 @@ import { useId } from "react";
 import { Markdown } from "../components/Markdown";
 import { Icon } from "./Icon";
 import { plainText } from "./presentation";
+import "./styles/reading.css";
 
 interface ReportSections {
   request: string;
