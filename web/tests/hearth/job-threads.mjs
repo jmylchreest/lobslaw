@@ -31,9 +31,9 @@ await workshop(async ({ browser, origin }) => {
   await page.waitForURL(origin + "/learned");
   await page.goto(origin + "/jobs/support-report");
   await link("Save as a routine").click();
-  const routineDraft = await page.getByLabel("The job", { exact: true }).inputValue();
+  const routineDraft = await page.getByLabel("What needs doing?", { exact: true }).inputValue();
   assert.equal(routineDraft, longBrief);
-  assert.ok(await page.getByRole("radio", { name: /^Pip/ }).isChecked());
+  assert.ok(await page.getByRole("radio", { name: "Pip", exact: true }).isChecked());
 
   // A job opens from the channel list, and replying decides nothing.
   {

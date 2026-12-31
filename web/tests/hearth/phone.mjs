@@ -31,7 +31,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
 
   // Answered first, so only the requests asked for below are waiting.
   await post("/v1/hearth/jobs/pricing-scan", { action: "approve" });
-  // On a touch phone, Send, the /job chip, a Home card's Review, the drawer's Close and the builder's options each take a 44px tap; /schedule steps aside there.
+  // Touch controls take a 44px tap; phones have no /schedule chip.
   {
     const touchContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block", timezoneId: "UTC" });
     const touchTask = { id: "touch-task", actor: "bot:pip", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
@@ -74,15 +74,16 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     assert.ok(!sameRow || approveArea.right <= denyArea.left, `Approve once's touch area overlaps Deny's: ${JSON.stringify([approveArea, denyArea])}`);
     await denyTouch.tap();
     await sampleStrip.waitFor({ state: "detached" });
-    await touchPage.goto(origin + "/schedules/new");
-    await touchPage.getByRole("heading", { name: "What should be ready when you return?", exact: true }).waitFor();
-    await assertTapArea("The Once option", touchPage.locator("label.hb-sb-option").filter({ hasText: "Once" }));
+    await touchPage.goto(origin + "/jobs/new?cadence=daily");
+    await touchPage.getByRole("heading", { name: "New job", level: 1, exact: true }).waitFor();
+    await assertTapArea("The Once option", touchPage.locator(".hb-pill-choice label").filter({ hasText: "Once" }));
     await assertTapArea("The CSV format", touchPage.getByRole("button", { name: "CSV", exact: true }));
-    await assertTapArea("The first Try chip", touchPage.locator(".hb-sb-suggestions .hb-chip").first());
-    await assertTapArea("The breadcrumb's Schedules link", touchPage.getByRole("navigation", { name: "Breadcrumb", exact: true }).getByRole("link", { name: "Schedules", exact: true }));
-    await assertTapArea("Change time zone", touchPage.getByRole("button", { name: "Change time zone", exact: true }));
-    await assertTapArea("The time", touchPage.getByLabel("Time", { exact: true }));
-    await assertTapArea("Create schedule", touchPage.getByRole("button", { name: "Create schedule", exact: true }));
+    await assertTapArea("The first suggestion", touchPage.getByRole("group", { name: "Try", exact: true }).getByRole("button").first());
+    await assertTapArea("Watch for a change", touchPage.getByRole("link", { name: "Watch for a change", exact: true }));
+    await assertTapArea("The time zone", touchPage.getByRole("combobox", { name: "Time zone", exact: true }));
+    await assertTapArea("The time", touchPage.getByLabel("At", { exact: true }));
+    await touchPage.getByRole("textbox", { name: "What needs doing?", exact: true }).fill("Count the stock");
+    await assertTapArea("Start the schedule", touchPage.getByRole("button", { name: "Start the schedule", exact: true }));
     // A report's and a note's controls, and the way back.
     const touchReader = touchPage.getByRole("main");
     for (const [title, buttons] of [["What people keep asking us", ["Download", "Share", "More actions"]], ["Your morning brief", ["Mark unread", "Archive"]]]) {

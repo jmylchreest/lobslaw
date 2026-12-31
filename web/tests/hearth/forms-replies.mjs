@@ -251,6 +251,27 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(alerts(page)).toContainText("it may have started. Pressing Start now again is safe");
   });
 
+  await check("a job refused in between leaves the first its own request", async ({ page, text, button }) => {
+    const sent = [];
+    await page.route("**/v1/hearth/jobs", route => {
+      sent.push(route.request().postDataJSON().request);
+      if (sent.length === 1) return route.abort();
+      return sent.length === 2 ? route.fulfill({ status: 500, json: { error: "The workshop is busy" } }) : route.continue();
+    });
+    await page.goto(origin + "/jobs/new");
+    await text.fill("Sweep the path");
+    await button("Start now").click();
+    await expect(alerts(page)).toContainText("it may have started");
+    await text.fill("Sweep the step");
+    await button("Start now").click();
+    await expect(alerts(page)).toContainText("The workshop is busy");
+    await text.fill("Sweep the path");
+    await button("Start now").click();
+    await page.waitForURL(started);
+    assert.equal(sent[2], sent[0], "a retry was sent as a different job");
+    assert.notEqual(sent[1], sent[0], "a different job reused the first one's request");
+  });
+
   await check("K Drawn from stays in its workshop", async ({ page }) => {
     await page.route("**/v1/groups", async route => {
       const response = await route.fetch();
@@ -272,7 +293,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await text.fill("Focus on the button");
     await button("Start now").click();
     await nav("Jobs").click();
-    await button("New job").click();
+    await page.getByRole("main").getByRole("button", { name: "New job", exact: true }).click();
     await button("Starting…").or(button("Start now")).focus();
     release();
     await expect(text).toHaveValue("");
@@ -321,7 +342,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     const title = page.getByLabel("Job title (optional)");
     await title.fill("Left over");
     await nav("Jobs").click();
-    await button("New job").click();
+    await page.getByRole("main").getByRole("button", { name: "New job", exact: true }).click();
     await button("Clear").click();
     await expect(text).toHaveValue("");
     await expect(text).toBeFocused();

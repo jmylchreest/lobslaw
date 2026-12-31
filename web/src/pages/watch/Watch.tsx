@@ -83,7 +83,7 @@ export function Watch() {
           else setMessage("Your earlier try saved this watch with other settings.");
           return;
         }
-        setMessage(earlier ? "Your first try had already saved this watch." : "Monitor saved. The Hearth will check it in the background.");
+        setMessage(earlier ? "Your first try had already saved this watch." : "Watch saved. It is checked in the background.");
         if (live.current) navigate("/schedules");
       } catch (error) {
         if (live.current) setError((error as Error).message);
