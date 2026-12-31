@@ -231,6 +231,33 @@ func TestSharedReportCarriesOnlyWhatItsPageShows(t *testing.T) {
 	}
 }
 
+func TestFollowUpIsKnownAfterAnOlderNodeSavesIt(t *testing.T) {
+	for _, body := range []string{handoffBody, reviseBody} {
+		s, err := Open(t.TempDir(), Options{Sample: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		addReport(t, s)
+		_, got := postHearth(t, s, "artifacts/report", `{`+body+`,"request":"request-1"}`)
+		first := startedJob(t, got)
+		if err := s.edit(testOwner, func(w *workspace) error {
+			j := w.Jobs[first.ID]
+			// Everything a job held before follow-ups took requests.
+			w.Jobs[first.ID] = &Job{
+				JobInput: j.JobInput, ID: j.ID, Created: j.Created, Request: j.Request, Ended: j.Ended, State: j.State, Task: j.Task,
+				Error: j.Error, Artifact: j.Artifact, Base: j.Base, Origin: j.Origin, OwnerWritten: j.OwnerWritten, Delivery: j.Delivery,
+				Replies: j.Replies, Number: j.Number, WorkerLocalOnly: j.WorkerLocalOnly,
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if code, got := postHearth(t, s, "artifacts/report", `{`+body+`,"request":"request-1"}`); code != http.StatusOK || startedJob(t, got).ID != first.ID {
+			t.Fatalf("repeat = %d: %s, want the first job", code, got)
+		}
+	}
+}
+
 func TestFollowUpRequestIsForOnePieceOfWork(t *testing.T) {
 	for _, tc := range []struct{ name, first, path, second string }{
 		{"another report", handoffBody, "artifacts/twin", handoffBody},

@@ -733,7 +733,8 @@ func (s *Service) followUp(ctx context.Context, w *workspace, owner, id string, 
 	}
 	producer := w.Jobs[v.Job]
 	localOnly := v.LocalOnly || (producer != nil && producer.IsLocalOnly())
-	j := Job{ID: newID(), Created: time.Now().UTC(), State: "queued", Origin: in.Action + ":" + id, Title: a.Title, Outcome: in.Text, Bot: b, Team: a.Team, Context: trimBytes(v.Text, 20000), LocalOnly: localOnly, Request: in.Request, Source: in.Version}
+	origin := in.Action + ":" + id
+	j := Job{ID: followUpID(origin, in.Version, b, in.Text), Created: time.Now().UTC(), State: "queued", Origin: origin, Title: a.Title, Outcome: in.Text, Bot: b, Team: a.Team, Context: trimBytes(v.Text, 20000), LocalOnly: localOnly, Request: in.Request}
 	for _, f := range v.Files {
 		if f.Format == "pdf" || f.Format == "csv" || f.Format == "md" {
 			j.Formats = append(j.Formats, f.Format)

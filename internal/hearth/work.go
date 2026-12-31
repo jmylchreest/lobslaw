@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -212,6 +214,16 @@ func pruned(w *workspace, request string, now time.Time) error {
 // asked is false for a request that Start again only copied.
 func (j *Job) asked() bool { return j.Request != "" && !strings.HasPrefix(j.Origin, "retry:") }
 
+// askedAt is where a follow-up's job ID stops being random and says what was asked.
+const askedAt = 16
+
+// followUpID ends in a digest of what was asked, which older nodes keep.
+func followUpID(origin string, version int, bot, text string) string {
+	asked, _ := json.Marshal([]any{origin, version, bot, text})
+	sum := sha256.Sum256(asked)
+	return newID()[:askedAt] + hex.EncodeToString(sum[:8])
+}
+
 // followedUp is the job a repeated follow-up already started.
 func followedUp(w *workspace, j Job) (*Job, error) {
 	if j.Request == "" {
@@ -227,7 +239,7 @@ func followedUp(w *workspace, j Job) (*Job, error) {
 		if !prior.asked() || prior.Request != j.Request {
 			continue
 		}
-		if prior.Origin != j.Origin || prior.Source != j.Source || prior.Bot != j.Bot || prior.Outcome != j.Outcome || prior.Context != j.Context {
+		if !strings.HasSuffix(prior.ID, j.ID[askedAt:]) {
 			return nil, fmt.Errorf("%w: this request already started HOB-%d", errConflict, prior.Number)
 		}
 		return prior, nil
