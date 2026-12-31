@@ -1,3 +1,4 @@
+import { ACCOUNT_CHANGED, accountHeader } from "./api";
 export interface UploadPolicy { enabled: boolean; max_bytes: number; max_files: number; media_types: string[] }
 export interface UploadedFile { upload_id: string; filename: string; mime_type: string; size: number; expires_at: string }
 export interface SelectedFile {
@@ -45,12 +46,14 @@ export function uploadFile(file: File, mime: string, signal: AbortSignal, progre
     const finish = () => signal.removeEventListener("abort", abort);
     xhr.open("POST", "/v1/uploads"); xhr.withCredentials = true; xhr.timeout = 120000;
     xhr.setRequestHeader("Content-Type", mime); xhr.setRequestHeader("X-Upload-Name", encodeURIComponent(file.name));
+    for (const [name, value] of Object.entries(accountHeader())) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (event) => { if (event.lengthComputable) progress(Math.min(99, Math.round(event.loaded / event.total * 100))); };
     xhr.onload = () => {
       finish();
       let body: UploadedFile & { error?: string };
       try { body = JSON.parse(xhr.responseText); } catch { reject(new Error("The node returned an invalid upload response.")); return; }
       if (xhr.status === 401) window.dispatchEvent(new Event("lobslaw:unauthorized"));
+      if (xhr.status === ACCOUNT_CHANGED) window.dispatchEvent(new Event("lobslaw:account-changed"));
       if (xhr.status < 200 || xhr.status >= 300) { reject(new Error(body.error || `Upload failed (${xhr.status})`)); return; }
       if (!body.upload_id || !body.expires_at) { reject(new Error("Upload response did not include a usable file reference.")); return; }
       progress(100); resolve(body);
