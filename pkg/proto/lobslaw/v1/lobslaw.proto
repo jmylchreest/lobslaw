@@ -2908,6 +2908,8 @@ message TaskOperation {
   map<string, string> parameters = 9;
   // Private binding is omitted from owner-facing metadata.
   string prepared_fingerprint = 10;
+  // True when any part of the parameters, resource or summary was hidden.
+  bool has_hidden_parts = 11;
 }
 
 // Zero means no extension in a decision; in limits it retains the existing
