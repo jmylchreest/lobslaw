@@ -193,6 +193,18 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     assert.equal(await saved(), "mine");
     await page.close();
   });
+  await step("E3 a note saved elsewhere while this one is on its way is not lost", async () => {
+    await note("first");
+    const { page } = await open({});
+    await page.route("**/v1/hearth/notes", async route => { await note("theirs"); await route.continue(); }, { times: 1 });
+    await notes(page).fill("mine");
+    await page.getByRole("button", { name: "Save notes" }).click();
+    await see(page, "The saved note changed elsewhere.");
+    assert.equal(await saved(), "theirs");
+    await expect(page.getByRole("group", { name: "The saved note changed" })).toContainText("theirs");
+    await expect(notes(page)).toHaveValue("mine");
+    await page.close();
+  });
   await step("E2 the newer note can be taken instead", async () => {
     await note("first");
     const { page } = await open({});

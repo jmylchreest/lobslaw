@@ -110,8 +110,10 @@ Ordinary display counters may be converted for presentation; conditional-write
 revisions must never be passed through `Number()`.
 
 Schedules and monitors accept a request ID, so a repeated save returns the first
-record. The workspace says so in `savesOnce`. A page left open while its node
-goes back to a version without it is told to reload; it never saves without the ID.
+record. A hob's note is sent with the text it replaces, and is refused if the
+saved note is no longer that. The workspace says so in `savesOnce` and
+`checksNotes`. A page left open while its node goes back to a version without them
+is told to reload; it never saves without the check.
 
 Regression coverage includes omitted versus empty/false patches, generated enum
 values, binary/JSON round trips at uint64 limits, and local/remote REST reads and
