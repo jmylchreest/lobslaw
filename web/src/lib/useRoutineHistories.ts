@@ -10,6 +10,7 @@ const POLL_MS = 30_000;
 export function useRoutineHistories() {
   const [histories, setHistories] = useState<RoutineHistory[]>([]);
   const [history, setHistory] = useState<"loading" | "read" | "failed">("loading");
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     const stop = pollSerially(async () => {
@@ -27,6 +28,6 @@ export function useRoutineHistories() {
       stop();
       controller.abort();
     };
-  }, []);
-  return { histories, history };
+  }, [revision]);
+  return { histories, history, refresh: () => setRevision(value => value + 1) };
 }

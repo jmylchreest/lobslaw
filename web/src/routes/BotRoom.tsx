@@ -29,7 +29,7 @@ import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../lib/liveJo
 import type { Progress } from "../lib/model";
 import { jobCommand } from "../lib/newJobDraft";
 import { RoutineEditor } from "../components/RoutineEditor";
-import { cronDescription } from "../lib/schedule";
+import { cadenceText } from "../lib/scheduleReceiptTime";
 import { clock } from "../lib/presentation";
 import { placeAt, placedLine, type Place } from "../lib/place";
 import { everyTool } from "../lib/hobTools";
@@ -981,7 +981,7 @@ function Routines({ botId, active, controls }: { botId: string; active: boolean;
             <div key={rt.id} className={`routine${rt.enabled ? "" : " off"}`}>
               <div className="routine-top">
                 {controls && rt.handler_ref === "agent:turn" ? <button type="button" className="btn ghost sm" onClick={() => setEditing(rt.id)}>{rt.name || rt.id}</button> : <b>{rt.name || rt.id}</b>}
-                <span>{cronDescription(rt.schedule)}</span>
+                <span>{cadenceText(rt.schedule)}</span>
                 {!rt.enabled && <span className="tag warn">paused</span>}
                 <span className="grow" />
                 {rt.enabled && (

@@ -44,7 +44,7 @@ it("opens the saved job and timing, then saves changes through the routine API",
   const saved = vi.fn();
   const edit = vi.spyOn(api, "editRoutine").mockResolvedValue();
   const html = renderToStaticMarkup(<RoutineEditor botId="fern" id="routine" onClose={vi.fn()} onSaved={saved} />);
-  expect(html).toContain("Every Monday at 09:00 · Europe/London");
+  expect(html).toContain("Mondays at 09:00 · Europe/London");
   expect(html).toContain("Edit schedule");
   expect(html).toContain("Delete schedule");
   await fixture.form.onSubmit({ preventDefault: vi.fn() });

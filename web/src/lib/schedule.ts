@@ -267,36 +267,3 @@ export function asPressed<T extends { id: string; paused: boolean }>(section: st
     return action === "pause" || action === "resume" ? { ...row, paused: action === "pause" } : row;
   });
 }
-
-const monthNames = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const dayName = (value: string) => weekdays.find(day => String(day.day) === value || day.day === 0 && value === "7" || day.name.slice(0, 3).toUpperCase() === value.toUpperCase())?.name ?? value;
-const monthName = (value: string) => monthNames[Number(value)] || monthNames.find(name => name.slice(0, 3).toUpperCase() === value.toUpperCase()) || value;
-const fieldWords = (field: string, name: (value: string) => string = value => value): string => list(field.split(",").map(part => {
-  const [range, step] = part.split("/");
-  const words = range === "*" ? "every" : range.split("-").map(name).join(" to ");
-  return step ? range === "*" ? `every ${step}` : `${words}, every ${step}` : words;
-}));
-
-/** Render calendar fields and intervals in words, including less common repeating patterns. */
-export function cronDescription(schedule: string) {
-  const [prefix, ...rest] = schedule.trim().split(/\s+/);
-  const zone = /^(CRON_TZ|TZ)=/.test(prefix) ? prefix.split("=")[1] : "";
-  const expression = zone ? rest.join(" ") : schedule.trim();
-  const [minute, hour, day, month, week] = expression.split(/\s+/);
-  const descriptors: Record<string, string> = { "@yearly": "Every year on 1 January at 00:00", "@annually": "Every year on 1 January at 00:00", "@monthly": "Every month on day 1 at 00:00", "@weekly": "Every Sunday at 00:00", "@daily": "Every day at 00:00", "@midnight": "Every day at 00:00", "@hourly": "Every hour" };
-  let words = descriptors[expression] ?? (expression.startsWith("@every ") ? `Every ${expression.slice(7).replace(/(\d+)(h|m|s)/g, (_, number: string, unit: string) => `${number} ${{ h: "hours", m: "minutes", s: "seconds" }[unit]} `).trim()}` : "Timing unavailable");
-  if (/^\d+$/.test(minute) && /^\d+$/.test(hour) && day === "*" && month === "*") {
-    const at = `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
-    words = week === "*" ? `Every day at ${at}` : week === "1-5" ? `Every weekday at ${at}` : `Every ${fieldWords(week, dayName)} at ${at}`;
-  } else if (/^\*\/\d+$/.test(minute) && hour === "*" && day === "*" && month === "*" && week === "*") {
-    words = `Every ${minute.slice(2)} minutes`;
-  } else if (expression.split(/\s+/).length === 5) {
-    const parts = [minute === "*" ? "Every minute" : `At minute ${fieldWords(minute)}`];
-    if (hour !== "*") parts.push(`during hour ${fieldWords(hour)}`);
-    if (day !== "*") parts.push(`on day ${fieldWords(day)} of the month`);
-    if (month !== "*") parts.push(`in ${fieldWords(month, monthName)}`);
-    if (week !== "*") parts.push(`${day === "*" ? "on" : "or on"} ${fieldWords(week, dayName)}`);
-    words = parts.join(", ");
-  }
-  return `${words}${zone ? ` · ${zone}` : ""}`;
-}

@@ -42,3 +42,9 @@ export function receiptTime(value: string, timezone: string, now = new Date()) {
   const time = clock(date.valueOf(), timezone);
   return localDate.format(now) === localDate.format(date) ? time : `${localDate.format(date)} · ${time}`;
 }
+
+/** A cron schedule in words, with its time zone when it names one. */
+export function cadenceText(schedule = "") {
+  const { label, timezone } = receiptCadence(schedule);
+  return timezone ? `${label} · ${timezone}` : label;
+}

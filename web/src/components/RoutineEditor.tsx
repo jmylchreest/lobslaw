@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Bot, type Routine } from "../api";
 import { Err, useLoad } from "./ui";
-import { cronDescription, weekdays } from "../lib/schedule";
+import { weekdays } from "../lib/schedule";
+import { cadenceText } from "../lib/scheduleReceiptTime";
 
 export function RoutineEditor({ botId, id, onClose, onSaved }: { botId: string; id: string; onClose: () => void; onSaved: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -66,7 +67,7 @@ function EditRoutine({ routine, bots, botId, onClose, onSaved }: { routine: Rout
     <label>Name<input value={name} onChange={event => setName(event.target.value)} required maxLength={200} /></label>
     <label>What should the hob do?<textarea value={prompt} onChange={event => setPrompt(event.target.value)} required maxLength={8000} /></label>
     <label>Hob<select value={bot} onChange={event => setBot(event.target.value)}>{bots.map(row => <option key={row.id} value={row.id}>{row.display_name || row.id}</option>)}</select></label>
-    <p>{cronDescription(routine.schedule)}</p>
+    <p>{cadenceText(routine.schedule)}</p>
     {!simple && <label><input type="checkbox" checked={changeTiming} onChange={event => setChangeTiming(event.target.checked)} />Change timing</label>}
     {(simple || changeTiming) && <>
       <label>Repeat<select value={days} onChange={event => { setDays(event.target.value); setChangeTiming(true); }}>
