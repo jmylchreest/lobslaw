@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -23,8 +23,13 @@ beforeEach(() => {
   part("stubborn", `${modern} ${start(hold, { stdio: "inherit" })}; ${start(browser + hold, { stdio: "ignore", detached: true })}; ${hold}`);
   // Leaves cleanly, but forgets its server and a browser that has gone.
   part("untidy", `${modern} ${start(hold, { stdio: "inherit" })}; ${start(`${browser} setTimeout(() => process.exit(), 1000);`, { stdio: "ignore", detached: true })}; setTimeout(() => process.exit(), 1500);`);
+  // Gone before the runner first looks, leaving a browser behind.
+  part("hasty", `${modern} const child = ${start(hold, { stdio: "ignore", detached: true })}; require("node:fs").writeFileSync(${JSON.stringify(join(folder, "pids"))}, child.pid + "\\n"); process.exit();`);
 });
-afterEach(() => rmSync(folder, { recursive: true, force: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(folder, { recursive: true, force: true });
+});
 
 it("ends a part that will not stop, names it, and still runs the rest", async () => {
   const said = [];
@@ -50,6 +55,16 @@ it("stops in time when interrupted, starting nothing more", async () => {
 it("does not wait on something a part left running", async () => {
   const { finished } = runParts({ folder, names: ["untidy"], every: 100, log: () => {} });
   await vi.waitFor(() => expect(pids()).toHaveLength(2));
+  expect(await finished).toEqual([]);
+  await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]));
+});
+
+it("ends a browser left by a part it never looked at", async () => {
+  // ps escapes a tab, so what marks a part can't be a path.
+  const odd = join(folder, "a\tb");
+  mkdirSync(odd);
+  vi.stubEnv("TMPDIR", odd);
+  const { finished } = runParts({ folder, names: ["hasty"], every: 60_000, log: () => {} });
   expect(await finished).toEqual([]);
   await vi.waitFor(() => expect(pids().filter(alive)).toEqual([]));
 });

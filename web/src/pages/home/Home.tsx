@@ -16,6 +16,7 @@ import { standing } from "../../lib/standing";
 import { hourIn, laterRows, newForYou } from "../../lib/today";
 import { ScenePage } from "../../templates/scene-page";
 import { AskBox } from "../../ui/ask-box";
+import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";
 import { Card } from "../../ui/card";
 import { KeepFocus } from "../../ui/keep-focus";
@@ -51,7 +52,8 @@ export function HomeDay() {
   const { requests, questions, running, needsKnown, hobsKnown, runningKnown, checking, notes } =
     standing({ state, team: team?.id, bots, lead, approvals: taskRecords, activity: work, sessions, read });
   const at = Math.max(0, requests.findIndex(request => request.key === shownKey));
-  const cards = phone ? requests.slice(at, at + 1) : requests.slice(0, ROW);
+  const [whole, setWhole] = useState(false);
+  const cards = phone ? requests.slice(at, at + 1) : whole ? requests : requests.slice(0, ROW);
   const later = laterRows(state, team?.id, today.calendar.agenda, today.now, today.zone);
   const fresh = newForYou(state, team?.id, today.now);
   const { agenda, failed } = today.calendar;
@@ -73,7 +75,7 @@ export function HomeDay() {
   }
 
   // The approvals list holds only real task requests.
-  const listed = requests.slice(cards.length).every(request => request.approval && !isSampleRequest(request.job, state.demo));
+  const listed = requests.every(request => request.approval && !isSampleRequest(request.job, state.demo));
   const requestCards = cards.map(request => <RequestCard key={request.key} bot={request.bot} name={botName(bots, request.bot)}
     job={request.job} approval={request.approval} question={request.question} demo={state.demo}
     focusLater={phone && request.key === shownKey}
@@ -90,7 +92,8 @@ export function HomeDay() {
 
   return <ScenePage title={words.title} intro={words.intro} note={notes.join(" ") || undefined}
     actions={<CatchUp said={catchUp.said} onCheck={catchUp.check} />}
-    more={requests.length > cards.length && !phone && <Link to={listed ? "/approvals" : "/jobs"}>See all {requests.length} requests</Link>}>
+    more={requests.length > ROW && !phone && (listed ? <Link to="/approvals">See all {requests.length} requests</Link>
+      : <Button onClick={() => setWhole(!whole)}>{whole ? "Show fewer requests" : `See all ${requests.length} requests`}</Button>)}>
     <KeepFocus>
       {requestCards}
       {phone && lead && <AskBox label={`Message ${botName(bots, lead)}`} placeholder="Ask for anything" send="Open in chat" onSend={ask} />}
