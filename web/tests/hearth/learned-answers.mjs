@@ -139,6 +139,45 @@ await workshop(async ({ browser, origin }) => {
     await expect(refuse(page)).toBeDisabled();
   });
 
+  await step("a slow list is waited for, not asked for again", async () => {
+    const { page, world } = await open([proposal("first")]);
+    world.reply = "lost-unmade";
+    world.rows = [proposal("first", { revision: "9007199254740994", digest: "digest-new", body: "Newer steps." })];
+    let lists = 0, release, answered = false;
+    const shown = new Promise(resolve => { release = resolve; });
+    await page.route(url => isList({ url: () => url.href }), async route => {
+      // Any other read before the first is answered fails.
+      if (++lists > 1 && !answered) return route.fulfill({ status: 503, json: { error: "reviews offline" } });
+      await shown;
+      await route.fallback();
+    });
+    await approve(page);
+    await card(page).getByText("Newer steps.").waitFor();
+    // Time for a second read to go out, if one would.
+    await page.waitForTimeout(300);
+    assert.equal(lists, 1);
+    answered = true;
+    release();
+    await alert(page, "“first” has changed since you answered. We cannot tell whether that answer counted. Read it again before choosing.").waitFor();
+    await card(page).getByText("Newer steps.").waitFor();
+    await expect(refuse(page)).toBeDisabled();
+  });
+
+  await step("a list that stays behind is asked for only once more", async () => {
+    const { page, world } = await open([proposal("first")]);
+    world.reply = "lost-unmade";
+    world.listed = [proposal("first")];
+    world.rows = [proposal("first", { revision: "9007199254740994", digest: "digest-new", body: "Newer steps." })];
+    let lists = 0;
+    page.on("request", request => { if (isList(request)) lists++; });
+    await approve(page);
+    await card(page).getByText("Newer steps.").waitFor();
+    await expect.poll(() => lists).toBe(2);
+    await page.waitForTimeout(500);
+    assert.equal(lists, 2, "the list was asked for over and over");
+    await expect(refuse(page)).toBeDisabled();
+  });
+
   await step("a result that comes while away is told there", async () => {
     const { page, world } = await open([proposal("first")]);
     const go = held(world);

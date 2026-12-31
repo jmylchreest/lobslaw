@@ -12,6 +12,7 @@ export function useLearnedQueue(kept: Kept<LearnedState>, say: (text: string) =>
   const [seen, setSeen] = useState<Record<string, number>>({});
   const [opened, setOpened] = useState<{ reading: string; review: LearnedReview }>();
   const looked = useRef(look);
+  const followed = useRef<LearnedReview>(undefined);
   const all = list.data?.rows ?? [];
   const rows = list.data ? waiting(answers, list.data) : [];
   const place = all.findIndex(row => row.id === at);
@@ -30,8 +31,13 @@ export function useLearnedQueue(kept: Kept<LearnedState>, say: (text: string) =>
   }, [kept]);
   useEffect(() => { if (list.data) see(kept, list.data, say); }, [list.data, kept, say]);
   // The idea is read apart from the list, so it can show a change first.
-  const ahead = !!current && answers[versionOf(current)]?.phase === "lost" && opened?.reading === reading && versionOf(opened.review) !== versionOf(current);
-  useEffect(() => { if (ahead) void list.reload(); }, [ahead]);
+  const ahead = !list.loading && !!current && answers[versionOf(current)]?.phase === "lost" && opened?.reading === reading && versionOf(opened.review) !== versionOf(current);
+  useEffect(() => {
+    if (!ahead || followed.current === opened!.review) return;
+    // Once for each reading, or a list that stays behind would loop.
+    followed.current = opened!.review;
+    void list.reload();
+  }, [ahead]);
   useEffect(() => {
     if (look === looked.current) return;
     looked.current = look;
