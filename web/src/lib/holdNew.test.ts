@@ -11,7 +11,7 @@ vi.mock("react", () => {
   };
 });
 
-let page: EventTarget, top: number, changed: () => void, sent: number;
+let page: EventTarget, top: number, scrolled: number, changed: () => void, sent: number;
 let press: () => void, held: () => boolean, leave: () => void;
 const fire = (type: string, fields = {}) => page.dispatchEvent(Object.assign(new Event(type), fields));
 const key = (type: "keydown" | "keyup", name: string, repeat = false) => fire(type, { key: name, repeat });
@@ -21,6 +21,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   page = new EventTarget();
   top = 300;
+  scrolled = 0;
   sent = 0;
   class Watcher { constructor(look: () => void) { changed = look; } observe() {} disconnect() {} }
   vi.stubGlobal("window", page);
@@ -31,7 +32,7 @@ beforeEach(async () => {
   vi.resetModules();
   const { useHeldWhileNew } = await import("./holdNew");
   const draw = () => { kept.next = 0; return useHeldWhileNew("one"); };
-  const box = { querySelectorAll: () => [{ getBoundingClientRect: () => ({ x: 0, y: top, width: 90, height: 44 }) }], parentElement: null };
+  const box = { querySelectorAll: () => [{ getBoundingClientRect: () => ({ x: 0, y: top - scrolled, width: 90, height: 44 }) }], scrollLeft: 0, get scrollTop() { return scrolled; }, parentElement: null };
   Object.assign(draw().box ?? {}, { current: box });
   leave = kept.effects[0]();
   changed ??= () => {};
@@ -85,10 +86,57 @@ it("notices choices that slid with nothing to say so", () => {
   expect(sent).toBe(1);
 });
 
+it("measures once more at the press, for a slide nothing reports", () => {
+  vi.advanceTimersByTime(5000);
+  top += 54;
+  press();
+  expect([sent, held()]).toEqual([0, true]);
+});
+
+it("notices a move even while the page is being scrolled", () => {
+  vi.advanceTimersByTime(5000);
+  top += 54;
+  scrolled += 200;
+  changed();
+  press();
+  expect(sent).toBe(0);
+});
+
+it("takes a click after Command and Enter, though Enter is never let go", () => {
+  vi.advanceTimersByTime(500);
+  fire("keydown", { key: "Enter", metaKey: true, repeat: false });
+  key("keyup", "Meta");
+  vi.advanceTimersByTime(5000);
+  press();
+  expect(sent).toBe(1);
+});
+
+it("keeps a Space pressed on its own when Command is tapped", () => {
+  key("keydown", " ");
+  key("keyup", "Meta");
+  vi.advanceTimersByTime(1300);
+  key("keyup", " ");
+  press();
+  expect(sent).toBe(0);
+});
+
+it("lets the page scroll behind choices that stay put, then still notices a move", () => {
+  vi.advanceTimersByTime(1000);
+  [top, scrolled] = [top + 400, 400];
+  press();
+  expect(sent).toBe(1);
+  // Their own list scrolls next.
+  scrolled += 60;
+  press();
+  expect(sent).toBe(2);
+  move(54);
+  press();
+  expect(sent).toBe(2);
+});
+
 it("lets the reader scroll, and ignores a slight lift", () => {
   vi.advanceTimersByTime(1000);
-  top -= 400;
-  fire("scroll");
+  scrolled += 400;
   move(-2);
   press();
   expect(sent).toBe(1);
