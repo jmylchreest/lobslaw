@@ -1,10 +1,10 @@
 import type { TaskApproval } from "../api";
 import type { ChatMessage } from "../components/ChatSessions";
 import { chatWorkEntries, chatRequests, hearthJobEntries, safeTitle, type JobThread, type ThreadEntry } from "../hearth/jobThreads";
-import { jobStepTitle, type LiveJobStatus } from "../hearth/liveJobs";
+import { jobStepTitle, type LiveJob, type LiveJobStatus } from "../hearth/liveJobs";
 import { date, type Artifact, type Delivery, type Job, type Progress } from "../hearth/model";
-import { deliveryKind, deliveryTag, fileKilobytes, listTime, plainText } from "../hearth/presentation";
-import { progressForWork } from "../hearth/progress";
+import { deliveryKind, deliveryTag, fileKilobytes, isSampleRequest, listTime, plainText } from "../hearth/presentation";
+import { progressAge, progressForWork, progressView } from "../hearth/progress";
 
 export interface JobSources {
   deliveries: readonly Delivery[];
@@ -12,6 +12,8 @@ export interface JobSources {
   progress?: readonly Progress[] | null;
   approvals: readonly TaskApproval[];
   demo?: boolean;
+  /** The server's clock, to tell when a step is old. */
+  now?: number;
 }
 
 export function threadEntries(thread: JobThread, { deliveries, progress, approvals, demo }: JobSources, messages: readonly ChatMessage[]): ThreadEntry[] {
@@ -20,21 +22,31 @@ export function threadEntries(thread: JobThread, { deliveries, progress, approva
     : chatWorkEntries({ live: thread.live!, deliveries, progress, request: chatRequests(messages).get(thread.id) });
 }
 
+function stepsSoFar({ steps }: LiveJob, state: string) {
+  const count = (status: LiveJobStatus) => steps.filter(step => step.status === status).length;
+  const failed = count("failed"), stopped = count("stopped");
+  return [
+    `${count("done")} of ${steps.length} ${steps.length === 1 ? "step" : "steps"} done.`,
+    state === "needs you" && "Waiting for you.",
+    failed > 0 && `${failed === 1 ? "One" : failed} could not finish.`,
+    stopped > 0 && (state === "stopped" ? "Stopped." : `${stopped === 1 ? "One" : stopped} stopped.`),
+    state === "queued" && "Queued.",
+  ].filter(Boolean).join(" ");
+}
+
 /** The line under the title: where the job stands. */
-export function jobIntro(thread: JobThread, name: string, progress?: readonly Progress[] | null) {
-  if (thread.live) {
-    const steps = thread.live.steps, done = steps.filter(step => step.status === "done").length;
-    const count = `${done} of ${steps.length} ${steps.length === 1 ? "step" : "steps"} done.`;
-    const state = { "needs you": " Waiting for you.", failed: " One could not finish.", stopped: " Stopped.", queued: " Queued." }[thread.state] ?? "";
-    return count + state;
-  }
+export function jobIntro(thread: JobThread, name: string, progress?: readonly Progress[] | null, { now = Date.now(), stopping }: { now?: number; stopping?: boolean } = {}) {
+  if (thread.live) return stepsSoFar(thread.live, thread.state);
   const job = thread.job!;
+  if (stopping) return "Asked to stop.";
   switch (job.state) {
     case "queued": case "admitted": return `Queued. ${name} hasn’t started yet.`;
     case "working": {
       const latest = progressForWork(progress, { job: job.id, tasks: job.task ? [job.task] : [] });
       if (!latest) return `${name} is working on it.`;
-      return latest.percent === undefined ? latest.step : `${latest.step} · ${latest.percent}%`;
+      const view = progressView(latest, now);
+      if (view.stale) return `${view.step} · ${progressAge(view)}`;
+      return view.percent === undefined ? view.step : `${view.step} · ${view.percent}%`;
     }
     case "waiting": return "Waiting for you.";
     case "uncertain": return `${name} needs you to check a step.`;
@@ -47,15 +59,15 @@ export function jobIntro(thread: JobThread, name: string, progress?: readonly Pr
 }
 
 /** Where a job came from, and what to link to. */
-export function jobSource(job: Pick<Job, "origin"> | undefined, { jobs, artifacts, lead }: { jobs: readonly Job[]; artifacts: readonly Artifact[]; lead?: string }): { words: string; to?: string; asked: boolean } {
+export function jobSource(job: Pick<Job, "origin"> | undefined, { jobs, artifacts, lead }: { jobs: readonly Job[]; artifacts: readonly Artifact[]; lead?: string }): { words: string; to?: string; asked: boolean; by?: string } {
   if (!job) return { words: "From the main chat", to: lead && `/bots/${encodeURIComponent(lead)}`, asked: true };
   const [kind, ...rest] = (job.origin ?? "").split(":");
   const id = rest.join(":");
   const report = () => artifacts.find(a => a.id === id);
   const reportPath = () => report() && `/artifacts/${encodeURIComponent(id)}`;
   switch (kind) {
-    case "schedule": return { words: "From a schedule", to: "/schedules", asked: false };
-    case "monitor": return { words: "From a watch", to: "/schedules", asked: false };
+    case "schedule": return { words: "From a schedule", to: "/schedules", asked: false, by: "Schedule" };
+    case "monitor": return { words: "From a watch", to: "/schedules", asked: false, by: "Watch" };
     case "retry": {
       const first = jobs.find(j => j.id === id);
       return { words: first?.number ? `Started again from HOB-${first.number}` : "Started again", to: first && `/jobs/${encodeURIComponent(id)}`, asked: true };
@@ -75,6 +87,8 @@ export interface RecordRow {
   detail?: string;
   end?: string;
   link?: { to: string; label: string; name: string };
+  /** A sample request, answered on its card in the messages. */
+  answer?: boolean;
 }
 
 const stepWords: Record<LiveJobStatus, [Mark, string]> = {
@@ -90,21 +104,26 @@ const when = (at: number) => at > 1 ? listTime(at) : undefined;
 const joined = (...parts: (string | undefined | false)[]) => parts.filter(Boolean).join(" · ") || undefined;
 
 /** What has happened so far, one row each. Steps appear only for work the lead shared out. */
-export function recordRows(thread: JobThread, entries: readonly ThreadEntry[], { artifacts, demo, hob }: Pick<JobSources, "artifacts" | "demo"> & { hob: (id: string) => string }): RecordRow[] {
+export function recordRows(thread: JobThread, entries: readonly ThreadEntry[], { artifacts, demo, now = Date.now(), hob }: Pick<JobSources, "artifacts" | "demo" | "now"> & { hob: (id: string) => string }): RecordRow[] {
+  const review = (task: string, name: string) => ({ to: `/approvals/${encodeURIComponent(task)}`, label: "Review", name: `Review ${name}` });
   const rows: RecordRow[] = (thread.live?.steps ?? []).map(step => {
     const [mark, end] = stepWords[step.status];
     const ended = Date.parse(step.item.completed_at ?? "");
-    return { key: step.item.id, mark, title: safeTitle(jobStepTitle(step)), detail: joined(hob(step.item.recipient), when(ended)), end };
+    const title = safeTitle(jobStepTitle(step));
+    const asks = mark === "waiting" && step.approval;
+    return { key: step.item.id, mark, title, detail: joined(hob(step.item.recipient), when(ended)), end, link: asks ? review(asks.id, title) : undefined };
   });
   for (const entry of entries) {
     if (entry.kind === "step" && thread.job) {
       const [mark, words] = events[entry.event];
-      rows.push({ key: entry.key, mark, title: `${hob(entry.bot)} ${words}`, detail: entry.at > 1 ? date(new Date(entry.at).toISOString()) : undefined });
+      rows.push({ key: entry.key, mark, title: `${hob(entry.bot)} ${words}`, detail: entry.at > 1 && !entry.untimed ? date(new Date(entry.at).toISOString()) : undefined });
     } else if (entry.kind === "progress") {
-      const { step, percent, bot } = entry.entry;
-      rows.push({ key: entry.key, mark: "running", title: step, detail: joined(hob(bot), when(entry.at)), end: percent === undefined ? undefined : `${percent}%` });
+      const view = progressView(entry.entry, now);
+      rows.push({ key: entry.key, mark: "running", title: view.step, detail: joined(hob(view.bot), view.stale ? progressAge(view) : when(entry.at)), end: view.percent === undefined ? undefined : `${view.percent}%` });
     } else if (entry.kind === "permission" && thread.job) {
-      rows.push({ key: entry.key, mark: "waiting", title: "Needs your answer", detail: "In the messages about this job", end: "Waiting" });
+      const sample = isSampleRequest(entry.job, demo);
+      rows.push({ key: entry.key, mark: "waiting", title: "Needs your answer", detail: joined(hob(entry.bot), when(entry.at)),
+        ...sample ? { answer: true } : { link: review(thread.job.task!, "request") } });
     } else if (entry.kind === "delivery") {
       const d = entry.delivery;
       const files = artifacts?.find(a => a.id === d.artifact)?.versions.find(v => v.number === d.version)?.files;

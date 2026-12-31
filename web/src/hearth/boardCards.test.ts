@@ -123,3 +123,8 @@ describe("a listed job", () => {
     expect([0, 12_000, 3 * 60_000, 2 * 3_600_000, 4 * 86_400_000].map(ago => boardAge(now - ago, now))).toEqual(["now", "12s ago", "3m ago", "2h ago", "4d ago"]);
   });
 });
+
+it("files an ended job with no end time by when it started", () => {
+  const old = { open: false, at: Date.parse("2026-01-01T12:00:00Z") };
+  expect(inBoardTime(old, "today", Date.parse("2026-12-09T12:00:00Z"), "UTC")).toBe(false);
+});

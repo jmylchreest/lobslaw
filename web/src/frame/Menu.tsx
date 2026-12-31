@@ -4,7 +4,7 @@ import { Icon } from "../hearth/Icon";
 import { MoreTab } from "../hearth/MoreSheet";
 import { fileGroups } from "../hearth/presentation";
 import { useFrameDesk } from "./DeskProvider";
-import { currentPath, headerTabs, litPath, morePages, phoneTabs, type Page } from "./page";
+import { currentMark, headerTabs, litPath, morePages, phoneTabs, type Page } from "./page";
 
 /** Tabs in the header, or the bar at the bottom on phones. */
 export function Menu({ pages, page, phone, onSearch }: { pages: readonly Page[]; page?: Page; phone: boolean; onSearch: () => void }) {
@@ -28,7 +28,7 @@ export function Menu({ pages, page, phone, onSearch }: { pages: readonly Page[];
           {unread > 0 && <span className="hb-tab-count" id={`${id}-unread`}>{unread}<span className="sr-only"> unread</span></span>}
         </>;
         const naming = { "aria-labelledby": meta ? `${id}-name` : undefined, "aria-describedby": meta || undefined };
-        return <Link key={to} to={to} className={litPath(page) === to ? "active" : ""} aria-current={currentPath(page) === to ? "page" : undefined} {...naming}>{content}</Link>;
+        return <Link key={to} to={to} className={litPath(page) === to ? "active" : ""} aria-current={currentMark(page, to)} {...naming}>{content}</Link>;
       })}
       {phone && <MoreTab name={userName} demo={!!state?.demo} places={morePages(pages)} page={page} onSearch={onSearch} groups={groups} team={team} onGroupChange={setGroup} />}
     </nav>

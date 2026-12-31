@@ -1,0 +1,19 @@
+.hb-hob-profile { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: end; gap: 16px; }
+.hb-hob-profile > * { min-width: 0; }
+.hb-hob-profile-tools { display: grid; }
+.hb-hob-profile-rest { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; gap: 16px; }
+.hb-hob-profile-rest > * { min-width: 0; }
+.hb-hob-profile-rest > .hb-hob-notes { grid-column: 1 / -1; }
+.hb-hob-about { display: flex; flex-direction: column; overflow: hidden; border-radius: var(--hb-radius-lg); background: var(--hb-card); box-shadow: var(--hb-shadow-card); }
+.hb-hob-about-body { display: grid; gap: 12px; padding: 20px 22px 22px; }
+.hb-hob-about-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.hb .hb-hob-about-note { margin: 0; color: var(--hb-muted); font-size: var(--hb-text-small); }
+@media (forced-colors: active) { .hb-hob-about { border: 1px solid CanvasText; } }
+/* The chat panel takes room, so measure the cards' own width. */
+.hb-scene-cards:has(> .hb-hob-profile) { container-type: inline-size; }
+@container (max-width: 700px) { .hb-hob-profile { grid-template-columns: minmax(0, 1fr); } }
+/* Long names wrap inside the card, buttons and all. */
+.hb-hob-about { min-width: 0; overflow-wrap: anywhere; }
+.hb-hob-about-body { grid-template-columns: minmax(0, 1fr); }
+.hb-hob-about-actions > .hb-btn { min-width: 0; max-width: 100%; height: auto; white-space: normal; }
+.hb-hob-about-actions .hb-btn-text { min-width: 0; overflow-wrap: anywhere; }

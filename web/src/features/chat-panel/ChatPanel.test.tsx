@@ -48,8 +48,8 @@ describe("the chat panel", () => {
     setPanelOpen(true);
   });
 
-  it("is on Home, Jobs, Files, Schedules, Settings, requests, a report, a delivery and the job forms", () => {
-    expect(pages.filter(page => page.chat).map(page => page.path)).toEqual(["/", "/jobs", "/artifacts", "/schedules", "/settings/delivery", "/inbox/:deliveryId", "/artifacts/:artifactId", "/jobs/new", "/schedules/monitor", "/settings/system", "/approvals", "/approvals/:taskId"]);
+  it("is on every page of the workshop but a hob's own chat and a job", () => {
+    expect(pages.filter(page => page.chat).map(page => page.path)).toEqual(["/", "/jobs", "/hobs", "/artifacts", "/schedules", "/settings/delivery", "/inbox/:deliveryId", "/hobs/:botId", "/artifacts/:artifactId", "/jobs/new", "/schedules/monitor", "/settings/system", "/approvals", "/approvals/:taskId"]);
   });
 
   it("keeps a reply's top heading below the page's", () => {

@@ -11,17 +11,13 @@ import { inboxSummary, type InboxSummary } from "../hearth/presentation";
 import type { Lost } from "../hearth/sent";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
+import { keepChanging, stillHere } from "../lib/hobChanges";
 import { approvalReader } from "../lib/approvalReader";
-import { inTime } from "../lib/inTime";
-import type { Reads } from "../lib/standing";
+import { inTime, whyNot } from "../lib/inTime";
+import { ACTIVITY_LIMIT, reachesBack, type Reads } from "../lib/standing";
 import { takingTurns } from "../lib/takingTurns";
+import type { PrefPatch } from "../hearth/prefQueue";
 import { usePrefSaving } from "./usePrefSaving";
-
-const ACTIVITY_LIMIT = 200;
-// No task outlives a day, so older work can't be running.
-const TASK_LIFE = 24 * 60 * 60_000;
-const reachesBack = (items: readonly InboxItem[]) =>
-  items.length < ACTIVITY_LIMIT || items.some(item => Date.parse(item.created_at ?? "") < Date.now() - TASK_LIFE);
 
 /** What outlives the New job page. */
 export interface JobForm {
@@ -46,8 +42,14 @@ export interface Desk {
   user: string;
   team?: Group;
   bots: Bot[];
-  /** Every team's hobs. */
+  /** Every hob, in any workshop. */
   roster: Bot[];
+  jobStops: Set<string>;
+  /** Jobs whose Start again is still on its way. */
+  restarting: ReadonlySet<string>;
+  setRestarting: (id: string, on: boolean) => void;
+  groups: Group[];
+  setGroup: (id: string) => void;
   coordinator?: Bot;
   inbox: InboxSummary;
   approvals: TaskApproval[];
@@ -110,6 +112,8 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   // A failed hob list is asked for again with each poll.
   const hobsFailed = useRef(false);
   const seen = useRef<Set<string> | null>(null);
+  // Jobs asked to stop, which the server still shows as working.
+  const jobStops = useRef(new Set<string>()).current;
   // Attempts stop a job starting twice if its reply is lost.
   const [memory] = useState<JobForm["memory"]>(() => ({ draft: emptyDraft, attempts: new Map(), lost: new Map() }));
   const [sending, setSending] = useState(false);
@@ -127,6 +131,14 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       setRound(r => r + 1);
     },
   };
+  const [restarting, setRestartingJobs] = useState<ReadonlySet<string>>(new Set<string>());
+  const setRestarting = useCallback((id: string, on: boolean) => setRestartingJobs(ids => {
+    const next = new Set(ids);
+    if (on) next.add(id); else next.delete(id);
+    return next;
+  }), []);
+  // A job seen not working has nothing left to stop.
+  useEffect(() => { for (const job of state?.jobs ?? []) if (job.state !== "working") jobStops.delete(job.id); }, [state, jobStops]);
 
   function setDebug(value: boolean) {
     localStorage.setItem("hob-chat-debug", String(value));
@@ -143,6 +155,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       const data = await hearthApi.get<Snapshot>("", inTime());
       if (turn < shown.current) return;
       shown.current = turn;
+      lastRead.current = Date.now();
       setState(data);
       setLoadError("");
       mark("workspace", true);
@@ -152,22 +165,30 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       seen.current = ids;
     } catch (e) {
       if (turn < shown.current) return;
-      setLoadError((e as Error).message);
+      setLoadError(whyNot(e));
       mark("workspace", false);
     }
   }, [mark]);
 
-  const acceptPrefs = useCallback((prefs: Snapshot["prefs"]) => {
+  const acceptPrefs = useCallback((patch: PrefPatch) => {
     shown.current = ++asked.current;
-    setState(now => now && { ...now, prefs });
+    setState(now => now && { ...now, prefs: { ...now.prefs, ...patch } });
   }, []);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
+  const listAsked = useRef(0);
+  const listShown = useRef(0);
+  // When the workshop was last read, to tell an old answer apart.
+  const lastRead = useRef(0);
   const loadContext = useCallback(async () => {
+    const turn = ++listAsked.current;
     const epoch = rosterEpoch.current;
     try {
-      const [bots, teams, session] = await Promise.all([api.listBots(), api.listGroups(), api.session()]);
-      if (epoch === rosterEpoch.current) setRoster(bots);
+      const [bots, teams, session] = await Promise.all([api.listBots(inTime()), api.listGroups(inTime()), api.session(inTime())]);
+      if (epoch === rosterEpoch.current && turn > listShown.current) {
+        listShown.current = turn;
+        setRoster(old => keepChanging(bots, old));
+      }
       setGroups(teams);
       setUser(session.user_id);
       setUserName(sessionName(session));
@@ -175,7 +196,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       setContextError("");
       mark("hobs", true);
     } catch (e) {
-      setContextError((e as Error).message);
+      setContextError(whyNot(e));
       hobsFailed.current = true;
       mark("hobs", false);
     }
@@ -221,7 +242,13 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     void refresh();
     const poll = () => { if (!document.hidden) void refresh(); };
     const interval = setInterval(poll, 7000);
-    const back = () => { if (!document.hidden) { void load(); void refresh(); } };
+    const back = () => {
+      if (document.hidden) return;
+      // After a minute away, nothing read before says who is free.
+      if (lastRead.current && Date.now() - lastRead.current > 60_000) setRead(now => ({ hobs: now.hobs }));
+      void load();
+      void refresh();
+    };
     const completed = () => {
       void refresh(true);
       void loadContext();
@@ -264,17 +291,17 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const error = loadError || contextError;
   const team = groups.find(g => g.id === group) || groups.find(g => g.is_default) || groups[0];
-  const bots = roster.filter(b => !team || b.group_id === team.id);
+  const bots = roster.filter(b => stillHere(b) && (!team || b.group_id === team.id));
   const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
   const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
   // Work started in chat belongs to the lead.
-  const leadWork = coordinator ? liveJobsForRoom(coordinator.id, bots.map(b => b.id), [], work, approvals).jobs : [];
+  const leadWork = coordinator ? liveJobsForRoom(coordinator.id, bots.map(b => b.id), [], work, approvals, new Set(roster.map(b => b.id))).jobs : [];
   const threads = jobThreads({ jobs: state?.jobs || [], live: leadWork, lead: coordinator?.id, deliveries: state?.deliveries || [] })
     .filter(thread => thread.kind === "chat" || !team || thread.job?.team === team.id);
   const [topActions, setTopActions] = useState<HTMLDivElement | null>(null);
 
   const desk = {
-    state, user, team, bots, roster, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
+    state, user, team, bots, roster, jobStops, restarting, setRestarting, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob, jobForm,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,

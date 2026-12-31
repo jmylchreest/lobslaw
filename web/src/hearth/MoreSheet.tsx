@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { currentPath, litPath, type MenuPage, type Page } from "../frame/page";
+import { currentMark, litPath, type MenuPage, type Page } from "../frame/page";
 import { Icon } from "./Icon";
 import { HEARTH_GUIDE } from "./presentation";
 import type { Group } from "../api";
@@ -24,7 +24,6 @@ export function MoreTab({ page, places, ...rest }: Props) {
 }
 
 export function MoreSheet({ name, demo, places, page, onClose, onSearch, groups = [], team, onGroupChange }: Props & { onClose: () => void }) {
-  const current = currentPath(page);
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   useEffect(() => {
@@ -47,7 +46,7 @@ export function MoreSheet({ name, demo, places, page, onClose, onSearch, groups 
     </div>
     <ul>
       {places.map(({ path, menu: { icon, label } }) => <li key={path}>
-        <Link to={path} className={path === current ? "active" : ""} aria-current={path === current ? "page" : undefined} onClick={close}>
+        <Link to={path} className={litPath(page) === path ? "active" : ""} aria-current={currentMark(page, path)} onClick={close}>
           <Icon name={icon} size={20} />
           <span>{label}</span>
         </Link>

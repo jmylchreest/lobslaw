@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { DecisionNotices } from "../features/decision-notices";
 import { Link, Route, Routes, useLocation, useMatch } from "react-router-dom";
+import { safeTitle } from "../hearth/jobThreads";
 import { MascotPortrait } from "../components/Mascot";
 import { RequestActionsProvider } from "../hearth/requestActions";
 import { CommandBar } from "../hearth/CommandBar";
@@ -49,7 +50,8 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
   const wide = !page?.layout;
   const mobileDetail = !!page?.detail;
   const job = jobId ?? threadId;
-  const place = job ? threads.find(t => t.id === job)?.title : botId && botName(bots, botId);
+  // Alerts can open another workshop's job, which threads leave out.
+  const place = job ? threads.find(t => t.id === job)?.title ?? safeTitle(state?.jobs?.find(j => j.id === job)?.title ?? "") : botId && botName(bots, botId);
   const title = pageTitle(page?.title, summary.needsYou, place);
   const phone = usePhoneLayout();
   const aside = useChatBeside(page, match?.params ?? {});

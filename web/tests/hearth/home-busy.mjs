@@ -119,10 +119,10 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.context().close();
   }
 
-  // Schedules that have stopped running are mentioned here too.
+  // Schedules that may have stopped are mentioned here too.
   {
     const page = await open("/", { snap: { last: at(-20) } });
-    await expect(note(page)).toHaveText("Schedules and watches have stopped running.");
+    await expect(note(page)).toHaveText(/^Schedules and watches may have stopped\. They were last checked .+\.$/);
     await page.context().close();
   }
 

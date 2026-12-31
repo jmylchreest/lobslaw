@@ -28,13 +28,13 @@ On **Home**, **Jobs**, **Files**, **Schedules**, **Settings**, **New job**, **Wa
 
 **Close chat** leaves a **Chat** button in the header, and this browser remembers the choice. **⌘J** (Ctrl+J) shows or hides the panel. **Widen chat** opens the hob’s full chat page; **Put chat back beside the page** returns to where you were. On a report, **Ask** puts that report in the panel’s message box. It stays with that hob’s draft, here and in the full chat, until you remove it. Chat **Settings** stay on the full chat page. In a narrower window, **Chat** opens the full page instead. Phones have no panel.
 
-**Team** shows each hob’s status and current work: a request waiting on you, its progress, or its last delivery. An Activity timeline lists recent steps, pauses and deliveries. Hobs show their configured role description on Team; idle hobs are **Available**, including after a delivery.
+**Team** has a card for each hob: what they are doing now, anything waiting on you, and what they last delivered, with the team’s recent activity below. A hob with nothing to do is **Ready for a job**. Open a hob to see everything they may use, the **Standing notes** they should always know, and their past work. **Rest for now** stops them taking new work until **Wake up**. **Change** opens the tools editor, and changes apply from their next turn. You can delete a hob from the same page.
 
 **Schedules** starts with the week ahead: seven days on your workspace’s clock, with paused schedules marked. Phones show one day at a time. Below it, **On repeat** lists your schedules; the switch pauses or resumes one, and opening it gives **Run now**, **Last job** and **Run history**. **Keeping watch** lists your monitors, with **Check now**, **Remove**, the saved procedure and check history, the last heartbeat, quiet hours and **Pause all watches**. Pausing watches stops automatic source checks; schedules still run.
 
 Your bot routines are listed under **Bot routines**. The week shows only their next run. Expand **Run history** for recent dispatches, skips, execution and pending approvals. **Stored in Inbox** is workspace evidence; **Delivery: unknown** means there is no delivery evidence for that occurrence.
 
-**Settings** saves each change as you make it and says **Saved.** once the server has accepted it. A refused change goes back, with the reason, and leaving the page does not stop a save. Preferences have no revision, so if two people change the same one, the later save wins. Under **How hard they work** are the cluster-wide limits on each turn. These wait for **Save**, show who last changed them, and only an operator can change them. **System settings** lists what still needs `config.toml` and a restart.
+**Settings** saves each change as you make it and says **Saved.** once the server has accepted it. A refused change goes back, with the reason, and leaving the page does not stop a save. Only what you change is sent, so changes made in two places at once are both kept; if they are to the same preference, the later save wins. Under **How hard they work** are the cluster-wide limits on each turn. These wait for **Save**, show who last changed them, and only an operator can change them. **System settings** lists what still needs `config.toml` and a restart.
 
 **Appearance** in Settings switches between **System**, **Light** and **Dark**. System follows the device; the choice is saved in this browser. The lane behind each page follows your clock, with a rough sunrise and sunset for your time zone. Turn off **Follow my time of day** to keep it daytime, or **Let the house move** to keep it still.
 
@@ -52,7 +52,7 @@ HOB_PREVIEW_BIN=/absolute/path/to/hob-preview npm --prefix web run test:hearth
 
 Set `CHROME_BIN` to use an already installed Chromium or Chrome. CI builds the binary and runs this target with Playwright's Chromium.
 
-The checks are in `web/tests/hearth`, one script per page or feature, each with its own workshop and sample data. They run three at a time. Name some to run only those, such as `npm --prefix web run test:hearth -- board today`, or run one on its own with `node web/tests/hearth/board.mjs`.
+The checks are in `web/tests/hearth`, one script per page or feature, each with its own workshop and sample data. They need Linux or macOS. They run three at a time, and one that runs past four minutes is stopped with everything it started, and reported. Name some to run only those, such as `npm --prefix web run test:hearth -- jobs home`, or run one on its own with `node web/tests/hearth/jobs.mjs`.
 
 ## Enable on a node
 

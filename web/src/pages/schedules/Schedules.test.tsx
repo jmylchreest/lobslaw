@@ -4,10 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RoutineHistory, Snapshot } from "../../hearth/model";
 import { Schedules } from "./Schedules";
 
-const fixture = vi.hoisted(() => ({ histories: [] as RoutineHistory[], state: {} as object, phone: false }));
+const fixture = vi.hoisted(() => ({ histories: [] as RoutineHistory[], history: "loading", state: {} as object, phone: false, sending: undefined as Map<string, string> | undefined }));
 vi.mock("react", async original => {
   const react = await original<typeof import("react")>();
-  return { ...react, useState: (initial: unknown) => [Array.isArray(initial) ? fixture.histories : initial, vi.fn()] };
+  return { ...react, useState: (initial: unknown) => [Array.isArray(initial) ? fixture.histories : initial === "loading" ? fixture.history : initial instanceof Map ? fixture.sending ?? initial : initial, vi.fn()] };
 });
 vi.mock("../../hearth/WorkspaceHeader", () => ({ usePhoneLayout: () => fixture.phone }));
 vi.mock("../../frame/DeskProvider", () => ({
@@ -44,7 +44,9 @@ it("lists owner-authorised bot routines, their next run and their history", () =
 });
 
 it("offers examples and says nothing is coming when there are no schedules", () => {
+  fixture.history = "read";
   const html = render();
+  fixture.history = "loading";
   expect(html).toContain("Start with an example");
   expect(html).toContain('aria-label="Use Morning brief"');
   expect(html).toContain("No upcoming runs");
@@ -113,6 +115,21 @@ it("gives every time in the workspace zone, and names it when the browser's diff
   expect(html).toMatch(/Next run [^<]*(22:00|10:00)/);
 });
 
+it("calls the next seven days empty only once everything has been read", () => {
+  const later = { schedules: [{ ...schedule, cadence: "once", date: "2027-01-09", next: "2027-01-09T09:00:00Z" }] };
+  for (const phone of [false, true]) {
+    fixture.phone = phone;
+    for (const history of ["loading", "failed"]) {
+      fixture.history = history;
+      const html = render(later);
+      expect(html).not.toMatch(/Nothing in the next seven days|[^n] run · /);
+      expect(html).toContain("Next known run · ");
+    }
+    fixture.history = "read";
+    expect(render(later)).toContain("Nothing in the next seven days. Next run · ");
+  }
+});
+
 it("says a run past its time is due", () => {
   const html = render({ schedules: [{ ...schedule, cadence: "once", date: "2026-12-26", next: "2026-12-26T09:00:00Z" }] });
   expect(html).toContain("A run is due now.");
@@ -124,4 +141,33 @@ it("counts one minute as one, and calls a watch a watch", () => {
   const html = render({ demo: true, monitors: [{ ...monitor, interval: 1 }] });
   expect(html).toContain("Every minute");
   expect(html).not.toMatch(/1 minutes|every 1 min|saved monitor/);
+});
+
+it("calls the week empty only once everything has been read", () => {
+  for (const phone of [false, true]) {
+    fixture.phone = phone;
+    fixture.history = "loading";
+    expect(render()).toContain("Checking for upcoming runs…");
+    fixture.history = "failed";
+    const failed = render();
+    expect(failed).toContain("No upcoming runs could be read");
+    expect(failed).toContain("Bot routines could not be read, so some runs may be missing.");
+    expect(failed).not.toContain("<p>No upcoming runs</p>");
+    fixture.history = "read";
+    expect(render()).toContain("<p>No upcoming runs</p>");
+    expect(render()).not.toContain("some runs may be missing");
+  }
+  fixture.history = "loading";
+});
+
+it("shows a pause at once, on the switch and in the week", () => {
+  fixture.sending = new Map([["schedules/s", "pause"], ["monitors/m", "pause"]]);
+  const html = render({ schedules: [schedule], monitors: [monitor] });
+  expect(html).not.toContain('aria-checked="true"');
+  expect(html).toMatch(/data-paused|Paused/);
+  fixture.sending = new Map([["schedules/s", "resume"], ["monitors/m", "run"]]);
+  const back = render({ schedules: [{ ...schedule, paused: true }], monitors: [monitor] });
+  expect(back).not.toContain('aria-checked="false"');
+  expect(back).not.toContain("Paused");
+  fixture.sending = undefined;
 });

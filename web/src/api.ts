@@ -238,7 +238,7 @@ export const api = {
   githubStatus: (signal?: AbortSignal) => request<GitHubStatus>("/v1/github", { signal }),
   connectGitHub: (signal?: AbortSignal) => request<GitHubConnectInfo>("/v1/github", { method: "POST", signal }),
   disconnectGitHub: (signal?: AbortSignal) => request<void>("/v1/github", { method: "DELETE", signal }),
-  createChatTurn: (id: string, bot: string, message: string, session_id?: string, upload_ids: string[] = [], report?: ReportReference, job?: string) => request<ChatTurn>("/v1/chat-turns", { method: "POST", body: JSON.stringify({ id, bot, message, session_id, upload_ids, report, job }) }),
+  createChatTurn: (id: string, bot: string, message: string, session_id?: string, upload_ids: string[] = [], report?: ReportReference, job?: string, signal?: AbortSignal) => request<ChatTurn>("/v1/chat-turns", { method: "POST", signal, body: JSON.stringify({ id, bot, message, session_id, upload_ids, report, job }) }),
   chatTurn: (id: string, signal?: AbortSignal) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`, { signal }),
   latestChatTurn: (bot: string, session_id = bot ? "" : "console", signal?: AbortSignal) => request<{ turn: ChatTurn | null; reply_context_usage?: ContextUsage; reply_turn_id?: string; reply_durable_turn_id?: string }>(`/v1/chat-turns?bot=${encodeURIComponent(bot)}&session_id=${encodeURIComponent(session_id)}`, { signal }),
   stopChatTurn: (id: string) => request<ChatTurn>(`/v1/chat-turns/${encodeURIComponent(id)}`, { method: "DELETE" }),
@@ -272,7 +272,7 @@ export const api = {
     request<{ record: TaskApproval }>(`/v1/task-approvals/${encodeURIComponent(task.id)}/restart`, {
       method: "POST", body: JSON.stringify({ revision: task.revision, acknowledge_duplicate_risk: acknowledgeDuplicateRisk }),
     }),
-  session: () => request<SessionInfo>("/v1/session"),
+  session: (signal?: AbortSignal) => request<SessionInfo>("/v1/session", { signal }),
 
   login: async (token: string) => {
     await clearLocalPush();
@@ -300,7 +300,7 @@ export const api = {
 
   tools: () => request<{ tools: ToolInfo[] }>("/v1/tools").then((r) => r.tools ?? []),
 
-  listBots: () => request<{ bots: Bot[] }>("/v1/bots").then((r) => r.bots ?? []),
+  listBots: (signal?: AbortSignal) => request<{ bots: Bot[] }>("/v1/bots", { signal }).then((r) => r.bots ?? []),
 
   getBot: (id: string) => request<Bot>(`/v1/bots/${encodeURIComponent(id)}`),
 
@@ -343,9 +343,9 @@ export const api = {
       { method: "PATCH", body: JSON.stringify({ action }) },
     ),
 
-  listGroups: async (): Promise<Group[]> => {
+  listGroups: async (signal?: AbortSignal): Promise<Group[]> => {
     try {
-      const r = await request<{ groups: Group[] }>("/v1/groups");
+      const r = await request<{ groups: Group[] }>("/v1/groups", { signal });
       return r.groups ?? [];
     } catch (err) {
       if (err instanceof ApiError && err.status === httpNotFound) return [];

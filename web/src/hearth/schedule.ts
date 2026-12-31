@@ -259,3 +259,11 @@ export function cadenceShort(routine: Pick<Routine, "cadence" | "days">) {
     default: return "Every day";
   }
 }
+
+/** Rows as they were just pressed, until the server answers. */
+export function asPressed<T extends { id: string; paused: boolean }>(section: string, rows: readonly T[], sending: ReadonlyMap<string, string>): T[] {
+  return rows.map(row => {
+    const action = sending.get(`${section}/${row.id}`);
+    return action === "pause" || action === "resume" ? { ...row, paused: action === "pause" } : row;
+  });
+}

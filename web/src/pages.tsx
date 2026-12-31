@@ -1,12 +1,13 @@
 import { Navigate, useLocation, useParams } from "react-router-dom";
 import { useDesk } from "./frame/DeskProvider";
 import type { Page } from "./frame/page";
-import { Conversation, HobProfile, NotFound } from "./hearth/Hearth";
-import { Team } from "./hearth/Team";
+import { Conversation, NotFound } from "./hearth/Hearth";
 import { chatPath } from "./hearth/presentation";
 import { LearnedReviews } from "./routes/LearnedReviews";
 import { inboxAddress, isOldChatLink, jobsAddress } from "./lib/oldAddresses";
 import { Files } from "./pages/files/Files";
+import { Hob } from "./pages/hob/Hob";
+import { Hobs } from "./pages/hobs/Hobs";
 import { Home } from "./pages/home/Home";
 import { Job } from "./pages/job/Job";
 import { Jobs } from "./pages/jobs/Jobs";
@@ -32,9 +33,8 @@ function InboxAddress() {
   return <Navigate to={inboxAddress(useLocation().search)} replace />;
 }
 
-function OldJobsAddress() {
-  const { pathname, search } = useLocation();
-  return <Navigate to={jobsAddress(pathname, search)} replace />;
+function OldJobsAddress({ from }: { from: "board" | "all" }) {
+  return <Navigate to={jobsAddress(from, useLocation().search)} replace />;
 }
 
 /** The old address of the lead's chat. */
@@ -82,13 +82,13 @@ function AddHobPage() {
 export const pages: readonly Page[] = [
   { path: "/", title: "Home", element: <HomeAddress />, detail: true, chat: () => undefined, menu: { icon: "home", label: "Home", tab: 1 } },
   { path: "/jobs", title: "Jobs", element: <Jobs />, chat: () => undefined, menu: { icon: "jobs", label: "Jobs", tab: 2 } },
-  { path: "/hobs", title: "Team", element: <Team />, menu: { icon: "hobs", label: "Team", tab: 5 } },
+  { path: "/hobs", title: "Hobs", element: <Hobs />, chat: () => undefined, menu: { icon: "hobs", label: "Hobs", tab: 5 } },
   { path: "/artifacts", title: "Files", element: <Files />, chat: () => undefined, menu: { icon: "files", label: "Files", tab: 4 } },
   { path: "/schedules", title: "Schedules", element: <Schedules />, chat: () => undefined, menu: { icon: "clock", label: "Schedules", tab: 3 } },
   { path: "/settings/delivery", title: "Settings", element: <Settings />, chat: () => undefined, menu: { icon: "settings", label: "Settings" } },
 
   { path: "/inbox/:deliveryId", title: "Files", element: <DeliveryAddress />, parent: "/artifacts", detail: true, chat: ({ deliveryId }, desk) => desk.state.deliveries?.find(d => d.id === deliveryId)?.bot },
-  { path: "/hobs/:botId", title: "Team", element: <HobProfile />, parent: "/hobs", detail: true },
+  { path: "/hobs/:botId", title: "Hobs", element: <Hob />, parent: "/hobs", detail: true, chat: ({ botId }) => botId },
   { path: "/jobs/:jobId", title: "Jobs", element: <Job />, parent: "/jobs", detail: true },
   { path: "/threads/:threadId", title: "Jobs", element: <Job />, parent: "/jobs", detail: true },
   { path: "/artifacts/:artifactId", title: "Files", element: <Report />, parent: "/artifacts", detail: true, chat: ({ artifactId }, desk) => desk.state.artifacts?.find(artifact => artifact.id === artifactId)?.bot },
@@ -106,8 +106,8 @@ export const pages: readonly Page[] = [
   { path: "/inbox", element: <InboxAddress /> },
   { path: "/coordinator", element: <CoordinatorAddress /> },
   { path: "/schedules/new", element: <OldSchedulePage /> },
-  { path: "/board", element: <OldJobsAddress /> },
-  { path: "/threads", element: <OldJobsAddress /> },
+  { path: "/board", element: <OldJobsAddress from="board" /> },
+  { path: "/threads", element: <OldJobsAddress from="all" /> },
   { path: "/settings", element: <Navigate to="/settings/delivery" replace /> },
 
   { path: "*", element: <NotFound />, bare: true },

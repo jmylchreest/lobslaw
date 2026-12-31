@@ -71,12 +71,12 @@ describe("job threads in the channel list", () => {
     expect(channelThreads(threads, now).map(t => t.id)).toEqual(["scan"]);
   });
 
-  it("dates a job that ended without a result by the server's end time, then its last delivery, then its start", () => {
+  it("dates a job that ended without a result by the server's end time, then its last delivery, else not at all", () => {
     const ended = (fields: Partial<Job>, deliveries: Delivery[] = []) => jobThreads({ jobs: [job({ state: "failed", ...fields })], live: [], deliveries })[0].ended;
     const own = [delivery({ id: "scan", job: "scan", date: at(20) }), delivery({ id: "other", job: "other", date: at(50) })];
     expect(ended({ ended: at(30) }, own)).toBe(Date.parse(at(30)));
     expect(ended({}, own)).toBe(Date.parse(at(20)));
-    expect(ended({})).toBe(Date.parse(at(0)));
+    expect(ended({})).toBeUndefined();
     expect(ended({ state: "working" }, own)).toBeUndefined();
   });
 
@@ -97,8 +97,8 @@ describe("replying from a thread", () => {
     await sendReply(send, { kind: "job", id: "scan", bot: "fern" }, "Include March too", "Fern");
     await sendReply(send, { kind: "chat", id: "turn-1", bot: "bracken" }, "Include March too", "Bracken", ["upload-1"]);
     expect(send.mock.calls).toEqual([
-      ["fern", "Include March too", "Fern", [], [], undefined, "scan"],
-      ["bracken", "Include March too", "Bracken", ["upload-1"], [], undefined, undefined],
+      ["fern", "Include March too", "Fern", [], [], undefined, "scan", "job:scan"],
+      ["bracken", "Include March too", "Bracken", ["upload-1"], [], undefined, undefined, "job:turn-1"],
     ]);
   });
 });
@@ -183,5 +183,28 @@ describe("work started in chat", () => {
   it("titles chat work by the reader's request in that turn", () => {
     const requests = chatRequests([said({ id: "stored-1", text: "/task  Run the\npricing scan", durableTurnId: "turn-1" }), said({ id: "stored-2", from: "bot", text: "On it.", durableTurnId: "turn-1" })]);
     expect([...requests]).toEqual([["turn-1", "Run the pricing scan"]]);
+  });
+});
+
+describe("copies and leftovers", () => {
+  it("leaves a restarted job's copied messages behind", () => {
+    const replies = [{ id: "old", turn: "turn-old", at: at(1) }, { id: "new", turn: "turn-new", at: at(12) }];
+    const entries = hearthJobEntries({ job: job({ created: at(10), replies }), deliveries: [], approvals: [], messages: [] });
+    expect(entries.filter(e => e.kind === "said").map(e => e.key)).toEqual(["asked-new"]);
+  });
+
+  it("gives an undated ending no time, and keeps it after who took the job", () => {
+    const entries = hearthJobEntries({ job: job({ state: "failed" }), deliveries: [], approvals: [], messages: [] });
+    expect(kinds(entries)).toEqual(["request", "step:assigned", "step:failed"]);
+    expect(entries.at(-1)).toMatchObject({ untimed: true });
+  });
+
+  it("drops a finished step's progress", () => {
+    const steps = [
+      { status: "done" as const, item: item({ id: "one", task_id: "task-one" }) },
+      { status: "working" as const, item: item({ id: "two", task_id: "task-two" }) },
+    ];
+    const progress: Progress[] = [{ task: "task-one", turn: "turn-1", bot: "fern", team: "hollow", step: "Old words", updated: at(3) }];
+    expect(kinds(chatWorkEntries({ live: live(steps), deliveries: [], progress }))).not.toContain("progress");
   });
 });

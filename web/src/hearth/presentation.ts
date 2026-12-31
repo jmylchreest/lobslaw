@@ -146,7 +146,7 @@ export const deliveryTag = (files: readonly { format: string }[] = []) => files[
 const listNames = (names: string[]) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 const NUMBER_WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 
-/** The line under "Your team", read with the cards below it: who needs you, who is working and who is free. */
+/** The line under the Hobs heading: who needs you, who is working and who is free. */
 export function teamSummary(people: readonly { name: string; status: HobStatus }[]) {
   const named = (status: HobStatus) => people.filter(p => p.status === status).map(p => p.name);
   const needs = named("Needs you").length, working = named("Working"), free = named("Available");

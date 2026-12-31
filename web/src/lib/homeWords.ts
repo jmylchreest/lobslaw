@@ -29,7 +29,7 @@ export function homeWords({ needs, questions = 0, running, due, hour, needsKnown
   const evening = hour >= 17 || hour < 5;
   const work = running ? `${counted(running, "job", "jobs")} still running` : "";
   if (needs) {
-    const title = evening && needs <= 2 && needsKnown ? "Nearly done for today." : `${sentence(counted(needs, "thing needs", "things need"))} you.`;
+    const title = evening && needs <= 2 && needsKnown && dayKnown ? "Nearly done for today." : `${sentence(counted(needs, "thing needs", "things need"))} you.`;
     const waiting = [
       needs > questions && counted(needs - questions, "request", "requests"),
       questions && counted(questions, "question", "questions"),
@@ -41,7 +41,8 @@ export function homeWords({ needs, questions = 0, running, due, hour, needsKnown
   if (!needsKnown) return { title: "Not everything loaded.", intro: `${hobsKnown ? "Nothing needs you in what did load." : "Couldn’t check what needs you."}${work && ` ${sentence(work)}.`}` };
   if (!runningKnown) return { title: "Nobody needs you.", intro: work ? `${sentence(work)}.` : "Couldn’t check what is running." };
   const intro = `Nobody needs you. ${work ? sentence(work) : "Nothing is running"}.`;
-  if (running) return { title: evening ? "Nothing needs you tonight." : "Work is under way.", intro };
+  if (running) return { title: evening && dayKnown ? "Nothing needs you tonight." : "Work is under way.", intro };
+  if (!dayKnown) return { title: "Nobody needs you.", intro: "Nothing is running. The calendar hasn’t been read." };
   if (due) return { title: "All quiet for now.", intro };
-  return { title: evening && dayKnown ? "All done for today." : "All clear.", intro };
+  return { title: evening ? "All done for today." : "All clear.", intro };
 }

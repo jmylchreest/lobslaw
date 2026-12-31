@@ -31,17 +31,17 @@ function workspace(path: string) {
   return html.match(/<nav class="hb-tabs" aria-label="Sections">(.*?)<\/nav>/s)![1];
 }
 
-it("puts Home, Jobs, Schedules, Files and Team in the header tabs, in that order", () => {
+it("puts Home, Jobs, Schedules, Files and Hobs in the header tabs, in that order", () => {
   expect([...workspace("/hobs").matchAll(/<a [^>]*href="([^"]+)"/g)].map(match => match[1])).toEqual(["/", "/jobs", "/schedules", "/artifacts", "/hobs"]);
   const link = workspace("/hobs").match(/<a [^>]*href="\/hobs"[^>]*>.*?<\/a>/s)![0];
-  expect(link).toContain("<span>Team</span>");
+  expect(link).toContain("<span>Hobs</span>");
   expect(link).toContain('aria-current="page"');
 });
 
-it.each(["/approvals", "/approvals/request"])("highlights Home on %s without calling it the current page", path => {
-  const home = workspace(path).match(/<a [^>]*href="\/"[^>]*>/)![0];
-  expect(home).toContain('class="active"');
-  expect(home).not.toContain("aria-current");
+it.each([["/approvals", "/"], ["/approvals/request", "/"], ["/jobs/scan", "/jobs"], ["/threads/scan", "/jobs"], ["/inbox/delivery", "/artifacts"]])("marks the section %s sits in, not as the page itself", (path, section) => {
+  const tab = workspace(path).match(new RegExp(`<a [^>]*href="${section}"[^>]*>`))![0];
+  expect(tab).toContain('class="active"');
+  expect(tab).toContain('aria-current="true"');
 });
 
 it.each(["/", "/bots/fern", "/inbox/delivery", "/hobs/fern", "/artifacts/report", "/schedules/monitor", "/jobs/new"])("highlights only its own section at %s", path => {

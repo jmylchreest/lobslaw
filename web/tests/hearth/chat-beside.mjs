@@ -54,7 +54,7 @@ await workshop(async ({ browser, origin }) => {
     // Widen and back.
     await box.fill("still here");
     await panel.getByRole("button", { name: "Widen chat", exact: true }).click();
-    await chatPage.waitForURL(origin + "/");
+    await chatPage.waitForURL(origin + "/bots/bracken");
     const fullBox = chatPage.getByRole("textbox", { name: "Message" });
     await expect(fullBox).toHaveValue("still here");
     await expect(fullBox).toBeFocused();

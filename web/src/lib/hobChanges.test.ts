@@ -1,0 +1,196 @@
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, type Bot } from "../api";
+import { changeHob, impactText, keepNote, latestOnly, noteView, readHob, removeHob, saveNote, stillHere } from "./hobChanges";
+
+const fern = { id: "fern", display_name: "Fern", enabled: true, revision: 3, created_at: "one" } as Bot;
+const roster = () => {
+  let bots = [fern];
+  return { get: () => bots, set: vi.fn((update: (now: Bot[]) => Bot[]) => { bots = update(bots); }) };
+};
+const words = { done: "Fern is resting", refused: "Fern is still at work." };
+
+describe("latestOnly", () => {
+  it("ignores every read but the newest, and cancels drop the pending one", () => {
+    const reads = latestOnly();
+    const first = reads.start();
+    reads.cancel();
+    const second = reads.start();
+    expect(first.current()).toBe(false);
+    expect(second.current()).toBe(true);
+    reads.start();
+    expect(second.current()).toBe(false);
+  });
+});
+
+const changing = (server: () => Bot, updateBot: (id: string, patch: Partial<Bot>) => Promise<Bot>) => {
+  const bots = roster(), setMessage = vi.fn(), reload = vi.fn(async () => {}), getBot = vi.fn(async () => server());
+  return { bots, setMessage, reload, getBot, deps: { updateBot, getBot, setRoster: bots.set, setMessage, reload } };
+};
+const fails = (error: Error) => vi.fn(async (): Promise<never> => { throw error; });
+const conflict = new ApiError(409, "revision conflict: bot changed; reload before saving");
+const lost = new TypeError("Failed to fetch");
+
+describe("changeHob", () => {
+  it("shows the change at once, sends the revision, then takes the saved hob", async () => {
+    let answer!: (bot: Bot) => void;
+    const updateBot = vi.fn(() => new Promise<Bot>(resolve => { answer = resolve; }));
+    const { bots, setMessage, deps } = changing(() => fern, updateBot);
+    const sent = changeHob(fern, false, deps, words);
+    expect(bots.get()[0].enabled).toBe(false);
+    expect(setMessage).not.toHaveBeenCalledWith(words.done);
+    // A second press waits for this one's revision.
+    await changeHob(fern, true, deps, words);
+    expect(updateBot).toHaveBeenCalledTimes(1);
+    expect(updateBot).toHaveBeenCalledWith("fern", { revision: 3, enabled: false });
+    answer({ ...fern, enabled: false, revision: 4 });
+    await sent;
+    expect(bots.get()[0].revision).toBe(4);
+    expect(setMessage).toHaveBeenLastCalledWith(words.done);
+  });
+
+  it("shows what the server holds after a conflict, newer revision and all", async () => {
+    const { bots, setMessage, deps } = changing(() => ({ ...fern, revision: 5, description: "Theirs" }), fails(conflict));
+    await changeHob(fern, false, deps, words);
+    expect(bots.get()[0]).toMatchObject({ enabled: true, revision: 5, description: "Theirs" });
+    expect(setMessage).toHaveBeenLastCalledWith("Fern is still at work. They had changed meanwhile, so try again.");
+  });
+
+  it("looks before saying a lost write failed", async () => {
+    const landed = changing(() => ({ ...fern, enabled: false, revision: 4 }), fails(lost));
+    await changeHob(fern, false, landed.deps, words);
+    expect(landed.bots.get()[0]).toMatchObject({ enabled: false, revision: 4 });
+    expect(landed.setMessage).toHaveBeenLastCalledWith(words.done);
+    const not = changing(() => fern, fails(lost));
+    await changeHob(fern, false, not.deps, words);
+    expect(not.bots.get()[0].enabled).toBe(true);
+    expect(not.setMessage).toHaveBeenLastCalledWith("Fern is still at work. No answer from the server.");
+  });
+
+  it("says it could not tell, and takes back only its own change", async () => {
+    const { bots, setMessage, reload, deps } = changing(() => { throw lost; }, fails(lost));
+    await changeHob(fern, false, deps, words);
+    expect(bots.get()[0]).toMatchObject({ enabled: true, revision: 3 });
+    expect(setMessage).toHaveBeenLastCalledWith("Could not tell whether the change to Fern was saved.");
+    expect(reload).toHaveBeenCalled();
+    // A newer copy that arrived meanwhile is left alone.
+    const newer = changing(() => { throw lost; }, vi.fn(async (): Promise<Bot> => {
+      newer.bots.set(all => all.map(bot => ({ ...bot, enabled: false, revision: 7 })));
+      throw conflict;
+    }));
+    await changeHob(fern, false, newer.deps, words);
+    expect(newer.bots.get()[0]).toMatchObject({ enabled: false, revision: 7 });
+  });
+});
+
+describe("readHob", () => {
+  it("takes the fresh hob, unless a change was made meanwhile", async () => {
+    const bots = roster();
+    await readHob(fern, { getBot: async () => ({ ...fern, revision: 4 }), setRoster: bots.set }, () => true);
+    expect(bots.get()[0].revision).toBe(4);
+    let answer!: (bot: Bot) => void;
+    const slow = readHob(bots.get()[0], { getBot: () => new Promise(resolve => { answer = resolve; }), setRoster: bots.set }, () => true);
+    await changeHob(bots.get()[0], false, { updateBot: async () => ({ ...fern, enabled: false, revision: 5 }), getBot: async () => fern, setRoster: bots.set, setMessage: vi.fn(), reload: async () => {} }, words);
+    answer({ ...fern, revision: 4 });
+    await slow;
+    expect(bots.get()[0]).toMatchObject({ enabled: false, revision: 5 });
+  });
+});
+
+const removing = (hob: Bot, deleteBot: () => Promise<unknown>, list: () => Bot[] = () => [hob]) => {
+  let bots = [hob];
+  const setMessage = vi.fn(), reload = vi.fn(async () => {});
+  return { get: () => bots, setMessage, reload, deps: { wait: async () => {}, deleteBot, listBots: async () => list(), setRoster: (update: (now: Bot[]) => Bot[]) => { bots = update(bots); }, reload, leave: vi.fn(), setMessage } };
+};
+
+describe("removeHob", () => {
+  it("keeps the hob hidden from every list read, during and after", async () => {
+    const hob = { ...fern, created_at: "hidden" } as Bot;
+    let answer!: () => void;
+    const run = removing(hob, () => new Promise<void>(resolve => { answer = resolve; }));
+    const sent = removeHob(hob, run.deps);
+    expect(run.get()).toEqual([]);
+    expect(stillHere(hob)).toBe(false);
+    answer();
+    await sent;
+    expect(stillHere(hob)).toBe(false);
+    expect(run.setMessage).toHaveBeenLastCalledWith("Fern deleted");
+    expect(run.reload).toHaveBeenCalled();
+  });
+
+  it("words a failure from what the list then says", async () => {
+    const cases: [string, Error, boolean, string][] = [
+      ["kept", new ApiError(409, "still leads"), true, "Fern was not deleted. still leads"],
+      ["partial", new ApiError(400, "not fully cancelled"), false, "Fern deleted, but some of their work may not be cancelled. not fully cancelled"],
+      ["elsewhere", new ApiError(403, "that bot is not owned by this account"), false, "Fern had already been deleted."],
+      ["silent", lost, false, "Fern deleted"],
+    ];
+    for (const [made, error, there, message] of cases) {
+      const hob = { ...fern, created_at: made } as Bot;
+      const run = removing(hob, fails(error), () => there ? [hob] : []);
+      await removeHob(hob, run.deps);
+      expect(run.setMessage).toHaveBeenLastCalledWith(message);
+      expect(run.get()).toEqual(there ? [hob] : []);
+      expect(stillHere(hob)).toBe(there);
+    }
+  });
+
+  it("says it could not tell when the list cannot be read", async () => {
+    const hob = { ...fern, created_at: "unread" } as Bot;
+    const run = removing(hob, fails(lost), () => { throw lost; });
+    await removeHob(hob, run.deps);
+    expect(run.setMessage).toHaveBeenLastCalledWith("Could not tell whether Fern was deleted.");
+    expect(run.get()).toEqual([hob]);
+  });
+});
+
+describe("notes", () => {
+  const saving = (server: string, post = vi.fn(async (_: string) => {})) => {
+    const setMessage = vi.fn(), reload = vi.fn(async () => {});
+    return { setMessage, reload, post, deps: { read: vi.fn(async () => server), post, reload, setMessage } };
+  };
+
+  it("shows the draft, and the newer saved note beside it", () => {
+    expect(noteView(undefined, "a")).toEqual({ text: "a" });
+    expect(noteView({ text: "mine", from: "a" }, "a")).toEqual({ text: "mine", newer: undefined });
+    expect(noteView({ text: "mine", from: "a" }, "theirs")).toEqual({ text: "mine", newer: "theirs" });
+    expect(noteView({ text: "mine more", from: "a", sent: "mine" }, "mine")).toEqual({ text: "mine more", newer: undefined });
+  });
+
+  it("reads again first, and never saves over a newer note", async () => {
+    keepNote("one", { text: "mine", from: "a" });
+    const run = saving("theirs");
+    await saveNote("one", "Fern", "a", run.deps);
+    expect(run.post).not.toHaveBeenCalled();
+    expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern were not saved. The saved note changed elsewhere.");
+    await saveNote("one", "Fern", "theirs", run.deps);
+    expect(run.setMessage).toHaveBeenLastCalledWith("Choose which note to keep first.");
+    expect(run.post).not.toHaveBeenCalled();
+  });
+
+  it("looks again before saying a save failed", async () => {
+    let server = "a";
+    keepNote("two", { text: "mine", from: "a" });
+    const run = saving("a", vi.fn(async text => { server = text; throw lost; }));
+    run.deps.read.mockImplementation(async () => server);
+    await saveNote("two", "Fern", "a", run.deps);
+    expect(run.setMessage).toHaveBeenLastCalledWith("Notes for Fern saved");
+    expect(run.reload).toHaveBeenCalled();
+  });
+});
+
+describe("impactText", () => {
+  it("names only what the delete cancels when nothing is held", () => {
+    expect(impactText("Fern", { queued_jobs: 2, schedules: 1, held_jobs: 0 }))
+      .toEqual(["Delete Fern? 2 queued jobs and 1 schedule will be cancelled."]);
+  });
+
+  it("names the held jobs separately when the delete leaves them to finish", () => {
+    expect(impactText("Fern", { queued_jobs: 2, schedules: 1, held_jobs: 1 }))
+      .toEqual(["Delete Fern? 2 queued jobs and 1 schedule will be cancelled.", "1 job already under way is left to finish."]);
+  });
+
+  it("counts singular and plural", () => {
+    expect(impactText("Fern", { queued_jobs: 1, schedules: 1, held_jobs: 2 }))
+      .toEqual(["Delete Fern? 1 queued job and 1 schedule will be cancelled.", "2 jobs already under way are left to finish."]);
+  });
+});
