@@ -9,6 +9,7 @@ import { AccountMenu, sessionName } from "./WorkspaceIdentity";
 import type { Routine, Snapshot } from "./model";
 
 const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[] }));
+vi.mock("../frame/useSettled", () => ({ useSettled: () => true }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
   useState: (initial: unknown) => {

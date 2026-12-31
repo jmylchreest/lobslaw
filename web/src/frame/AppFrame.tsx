@@ -24,14 +24,16 @@ import { matchPage, type Page } from "./page";
 import { Stage } from "./Stage";
 import { useChatBeside } from "./useChatBeside";
 import { useLanding } from "./useLanding";
+import { useSettled } from "./useSettled";
 
 const applePlatform = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function AppFrame({ pages }: { pages: readonly Page[] }) {
-  const { state, error, retry, message, setMessage, groups, team, setGroup, userName, bots, coordinator, inbox: summary, approvals: teamApprovals, work, threads, mutate, newJob, setTopActions, prefSaving } = useFrameDesk();
+  const { state, error, retry, message, setMessage, groups, team, setGroup, userName, bots, coordinator, inbox: summary, approvals: teamApprovals, work, threads, mutate, newJob, setTopActions, prefSaving, read } = useFrameDesk();
   // Schedules has its own pause note.
   const onSchedules = !!useMatch({ path: "/schedules", end: true });
   const [commandOpen, setCommandOpen] = useState(false);
+  const settled = useSettled(!!state, read.hobs !== undefined && read.approvals !== undefined);
   const location = useLocation();
   useLanding(location);
   const match = matchPage(pages, location);
@@ -61,7 +63,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
   const sectionNav = <Menu pages={pages} phone={phone} page={page} onSearch={() => setCommandOpen(true)} />;
 
   const routes = <Routes>{pages.map(page => <Route key={page.path} path={page.path} element={page.element} />)}</Routes>;
-  if (!state) return <Stage><title>{title}</title>{error ? <Unreachable detail={error} onRetry={retry} /> : <Opening />}</Stage>;
+  if (!state || !settled) return <Stage><title>{title}</title>{!state && error ? <Unreachable detail={error} onRetry={retry} /> : <Opening />}</Stage>;
   if (page?.bare) return <Stage><title>{title}</title>{routes}</Stage>;
 
   return (
