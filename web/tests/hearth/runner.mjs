@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,25 +8,32 @@ const seconds = ms => `${(ms / 1000).toFixed(1)}s`;
 
 const kill = pid => { try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ } };
 
-/** Every process with its parent and group. Linux images may lack ps. */
+const linux = process.platform === "linux";
+const ps = (...args) => execFileSync("ps", ["-A", ...args], { encoding: "utf8", maxBuffer: 2 ** 28 }).trim().split("\n").map(line => line.trim());
+/** Linux images may lack ps, so each process is read from /proc. */
+const proc = read => readdirSync("/proc").filter(name => /^\d+$/.test(name)).flatMap(name => {
+  try { return [read(name)]; } catch { return []; }
+});
+
+/** Every process with its parent and group. */
 function processes() {
-  const row = (id, parent, group) => ({ id: Number(id), parent: Number(parent), group: Number(group) });
-  if (process.platform !== "linux") return execFileSync("ps", ["-A", "-o", "pid=,ppid=,pgid="], { encoding: "utf8" }).trim().split("\n").map(line => row(...line.trim().split(/\s+/)));
-  return readdirSync("/proc").filter(name => /^\d+$/.test(name)).flatMap(name => {
-    try {
-      const stat = readFileSync(`/proc/${name}/stat`, "utf8");
-      return [row(name, ...stat.slice(stat.lastIndexOf(")") + 2).split(" ").slice(1, 3))];
-    } catch { return []; }
-  });
+  const rows = linux ? proc(id => {
+    const stat = readFileSync(`/proc/${id}/stat`, "utf8");
+    return [id, ...stat.slice(stat.lastIndexOf(")") + 2).split(" ").slice(1, 3)];
+  }) : ps("-o", "pid=,ppid=,pgid=").map(line => line.split(/\s+/));
+  return rows.map(row => row.map(Number)).map(([id, parent, group]) => ({ id, parent, group }));
 }
 
-/** Whether a process was given this folder when it started. Linux only. */
-function given(id, data) {
-  try { return readFileSync(`/proc/${id}/environ`, "utf8").split("\0").includes(`HOB_FLOW_DATA=${data}`); } catch { return false; }
+/** Processes started by this part, whoever their parent is now. */
+function given(part) {
+  const mark = `HOB_PART=${part}`;
+  const rows = linux ? proc(id => [id, readFileSync(`/proc/${id}/environ`, "utf8").split("\0").includes(mark)])
+    : ps("-E", "-ww", "-o", "pid=,command=").map(line => [line.split(" ", 1)[0], `${line} `.includes(` ${mark} `)]);
+  return new Set(rows.filter(([, marked]) => marked).map(([id]) => Number(id)));
 }
 
 /** Follows all that a part starts. Its browser leads a group of its own, and helpers outlive their parents. */
-function follow(child, data) {
+function follow(child, part) {
   const groups = new Set([child.pid]);
   const look = () => {
     const all = processes(), own = all.find(({ id }) => id === process.pid)?.group, family = new Set();
@@ -42,7 +50,8 @@ function follow(child, data) {
     return family;
   };
   const end = () => {
-    for (const { id, group } of processes()) if (given(id, data)) groups.add(group);
+    const marked = given(part);
+    for (const { id, group } of processes()) if (marked.has(id)) groups.add(group);
     look().forEach(kill);
   };
   return { look, end };
@@ -50,14 +59,15 @@ function follow(child, data) {
 
 /** Runs each part as its own process, a few at a time. None can hold up the rest. */
 export function runParts({ folder, names, atOnce = 3, timeout = 4 * 60_000, grace = 10_000, every = 1_000, log = console.log }) {
+  if (!linux && process.platform !== "darwin") throw new Error("The browser walkthrough runs on Linux and macOS only.");
   const queue = [...names], failed = [], stops = new Set(), began = Date.now();
   const data = mkdtempSync(join(tmpdir(), "hob-run-"));
 
   const run = name => new Promise(done => {
-    const start = Date.now(), output = [], mine = mkdtempSync(join(data, `${name}-`));
+    const start = Date.now(), output = [], part = randomUUID();
     let late = false, force;
-    const child = spawn(process.execPath, [join(folder, `${name}.mjs`)], { detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOB_FLOW_DATA: mine } });
-    const { look, end } = follow(child, mine), looking = setInterval(look, every);
+    const child = spawn(process.execPath, [join(folder, `${name}.mjs`)], { detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HOB_FLOW_DATA: data, HOB_PART: part } });
+    const { look, end } = follow(child, part), looking = setInterval(look, every);
     // Time to tidy up first, then no choice.
     const stop = () => { child.kill("SIGTERM"); force ??= setTimeout(end, grace); };
     const limit = setTimeout(() => { late = true; stop(); }, timeout);
