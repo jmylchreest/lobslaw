@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
-import type { TaskApproval } from "../api";
+import type { InboxItem, TaskApproval } from "../api";
 import type { Job, Snapshot } from "../hearth/model";
 import { inboxSummary } from "../hearth/presentation";
-import { standing, type StandingFacts } from "./standing";
+import { ACTIVITY_LIMIT, standing, unreadUntil, type StandingFacts } from "./standing";
 
 const job = (id: string, fields: Partial<Job> = {}): Job => ({ id, title: id, outcome: "", bot: "fern", team: "ours", context: "", formats: [], created: "2026-12-09T11:50:00Z", state: "waiting", ...fields });
 const task = (id: string, state: TaskApproval["state"]): TaskApproval => ({ id, actor: "bot:fern", revision: "1", state });
@@ -49,4 +49,11 @@ it("says when nothing is running the schedules", () => {
   expect(of({ state: { ...state(), last: "2026-12-09T11:50:00Z", prefs: { timezone: "Asia/Kolkata" } } as Snapshot }).notes[0]).toMatch(/\b(5|17):20/);
   // A new workshop has not checked anything yet.
   expect(at("0001-01-01T00:00:00Z")).toEqual([]);
+});
+
+it("knows how late work missing from a full list could have ended", () => {
+  const items = (count: number, created_at?: string) => Array.from({ length: count }, () => ({ created_at }) as InboxItem);
+  expect(unreadUntil(items(ACTIVITY_LIMIT - 1, "2026-09-01T10:00:00Z"))).toBe(0);
+  expect(unreadUntil([...items(ACTIVITY_LIMIT - 1, "2026-09-03T10:00:00Z"), ...items(1, "2026-09-01T10:00:00Z")])).toBe(Date.parse("2026-09-02T10:00:00Z"));
+  expect(unreadUntil(items(ACTIVITY_LIMIT))).toBeGreaterThan(Date.now());
 });

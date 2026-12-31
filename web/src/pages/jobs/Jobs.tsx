@@ -2,7 +2,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useChatAsks } from "../../components/ChatSessions";
 import { JobSection } from "../../features/job-row";
 import { useDesk } from "../../frame/DeskProvider";
-import { BOARD_COLUMNS, BOARD_TIMES, DEFAULT_BOARD_TIME, type BoardColumn } from "../../hearth/boardCards";
+import { BOARD_COLUMNS, BOARD_TIMES, DEFAULT_BOARD_TIME, inBoardTime, type BoardColumn } from "../../hearth/boardCards";
 import { botName } from "../../hearth/presentation";
 import { serverNow } from "../../hearth/progress";
 import { scheduleZone } from "../../hearth/schedule";
@@ -10,7 +10,7 @@ import { useRoutineHistories } from "../../hearth/useRoutineHistories";
 import { usePhoneLayout } from "../../hearth/WorkspaceHeader";
 import { homeRequests } from "../../lib/homeRequests";
 import { jobList, runList } from "../../lib/jobRows";
-import { known } from "../../lib/standing";
+import { known, unreadUntil } from "../../lib/standing";
 import { PanelPage } from "../../templates/panel-page";
 import { Button } from "../../ui/button";
 import { Columns } from "../../ui/columns";
@@ -23,7 +23,7 @@ const SHORT = { needs: "Waiting", progress: "Running", done: "Finished" };
 const NONE_FINISHED = { today: "today", week: "this week" };
 
 export function Jobs() {
-  const { state, team, bots, threads, taskRecords, inbox, read, newJob } = useDesk();
+  const { state, team, bots, threads, taskRecords, work, inbox, read, newJob } = useDesk();
   const sessions = useChatAsks();
   const routines = useRoutineHistories();
   const [params, setParams] = useSearchParams();
@@ -61,18 +61,22 @@ export function Jobs() {
     : routines.history === "loading" ? "Checking bot routines." : name ? `Nothing is scheduled for ${name}.` : "Nothing is scheduled.";
 
   const { needsKnown, runningKnown, checking, notes } = known(state, read);
+  const unread = unreadUntil(work);
+  const finishedKnown = needsKnown && !!read.activity && (!unread || !inBoardTime({ ended: unread }, time, now, zone));
   // An empty list is only "0" once it has been read.
   const counted = (read: boolean, rows: readonly unknown[]) => read || rows.length ? rows.length : undefined;
   const unsure = (what: string) => checking ? `Checking ${what}.` : `Couldn’t check ${what}.`;
+  const more = (read: boolean, rows: readonly unknown[]) => !read && !checking && rows.length > 0 && <p>There may be more.</p>;
 
   const section = (column: BoardColumn) => {
     if (show !== "all" && show !== column) return;
     if (column === "needs") return <JobSection title="Waiting for you" count={counted(needsKnown, lists.waiting)} rows={lists.waiting}
-      empty={!needsKnown ? unsure("what is waiting on you") : name ? `Nothing from ${name} is waiting on you.` : "Nothing is waiting on you."} foot={others(lists.hidden.waiting, "waiting")} />;
+      empty={!needsKnown ? unsure("what is waiting on you") : name ? `Nothing from ${name} is waiting on you.` : "Nothing is waiting on you."} foot={<>{more(needsKnown, lists.waiting)}{others(lists.hidden.waiting, "waiting")}</>} />;
     if (column === "progress") return <JobSection title="Running" count={counted(runningKnown, lists.running)} rows={lists.running}
-      empty={!runningKnown ? unsure("everything that is running") : name ? `${name} has no jobs running.` : "No jobs running. Start one with New job."} foot={others(lists.hidden.running, "running")} />;
-    return <JobSection title="Finished" count={lists.finished.length} rows={lists.finished} empty={noneFinished}
-      foot={older > 0 && <p>{older} older finished {older === 1 ? "job is" : "jobs are"} hidden. {widen("time", "all", DEFAULT_BOARD_TIME, "Show all time")}</p>} />;
+      empty={!runningKnown ? unsure("everything that is running") : name ? `${name} has no jobs running.` : "No jobs running. Start one with New job."} foot={<>{more(runningKnown, lists.running)}{others(lists.hidden.running, "running")}</>} />;
+    return <JobSection title="Finished" count={counted(finishedKnown, lists.finished)} rows={lists.finished}
+      empty={finishedKnown ? noneFinished : unsure("everything that has finished")}
+      foot={<>{more(finishedKnown, lists.finished)}{older > 0 && <p>{older} older finished {older === 1 ? "job is" : "jobs are"} hidden. {widen("time", "all", DEFAULT_BOARD_TIME, "Show all time")}</p>}</>} />;
   };
 
   const filters = <>

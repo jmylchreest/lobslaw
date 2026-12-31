@@ -11,16 +11,10 @@ import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
 import { approvalReader } from "../lib/approvalReader";
 import { inTime, whyNot } from "../lib/inTime";
-import type { Reads } from "../lib/standing";
+import { ACTIVITY_LIMIT, unreadUntil, type Reads } from "../lib/standing";
 import { takingTurns } from "../lib/takingTurns";
 import type { PrefPatch } from "../hearth/prefQueue";
 import { usePrefSaving } from "./usePrefSaving";
-
-const ACTIVITY_LIMIT = 200;
-// No task outlives a day, so older work can't be running.
-const TASK_LIFE = 24 * 60 * 60_000;
-const reachesBack = (items: readonly InboxItem[]) =>
-  items.length < ACTIVITY_LIMIT || items.some(item => Date.parse(item.created_at ?? "") < Date.now() - TASK_LIFE);
 
 export interface Desk {
   state: Snapshot;
@@ -181,7 +175,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     try {
       const items = await api.activity(ACTIVITY_LIMIT, inTime());
       setWork(items);
-      mark("activity", reachesBack(items) || "part");
+      mark("activity", unreadUntil(items) < Date.now() || "part");
     } catch {
       mark("activity", false);
     }

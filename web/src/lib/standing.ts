@@ -8,6 +8,16 @@ import { underway } from "./today";
 /** True when current, false when failed, "part" when more was there, unset until answered. */
 export interface Reads { workspace?: boolean; hobs?: boolean; approvals?: boolean; activity?: boolean | "part" }
 
+export const ACTIVITY_LIMIT = 200;
+// No task outlives a day.
+const TASK_LIFE = 24 * 60 * 60_000;
+
+/** The latest that hob work missing from a full list could have ended, 0 when none is. */
+export function unreadUntil(items: readonly InboxItem[]) {
+  if (items.length < ACTIVITY_LIMIT) return 0;
+  return Math.min(Date.now(), ...items.map(item => Date.parse(item.created_at ?? "")).filter(Number.isFinite)) + TASK_LIFE;
+}
+
 const SOURCES: Record<keyof Reads, string> = { workspace: "jobs and deliveries", hobs: "your hobs", approvals: "task approvals", activity: "recent hob activity" };
 const keys = Object.keys(SOURCES) as (keyof Reads)[];
 
