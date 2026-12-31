@@ -170,7 +170,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await sends(panel, "long-brief", 1, "asking another hob changed the first one's report");
     await besidePage.setViewportSize({ width: 1024, height: 700 });
     await besidePage.getByRole("link", { name: "Chat with Bracken", exact: true }).click();
-    await besidePage.waitForURL(url => url.pathname === "/" && url.searchParams.get("report") === "long-brief" && url.searchParams.get("version") === "1");
+    await besidePage.waitForURL(url => url.pathname === "/bots/bracken" && url.searchParams.get("report") === "long-brief" && url.searchParams.get("version") === "1");
     await about(main, "Long brief").waitFor();
     await sends(main, "long-brief", 1, "the Chat link lost the report");
     await besidePage.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: /Pip/ }).click();
@@ -235,9 +235,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect.poll(async () => (await snapshot()).jobs.find(job => job.id === "pricing-scan").state, { timeout: 30_000 }).toBe("delivered");
   await page.goto(origin+"/jobs/pricing-scan");
   await link("Read delivery →").click();
-  const delivery = page.getByRole("region", { name: "Delivery" });
-  await delivery.getByRole("heading", { name: "Findings" }).waitFor();
-  await delivery.getByRole("link", { name: "Report details" }).click();
+  await page.waitForURL(origin + "/artifacts/pricing-scan?version=1");
   await page.getByRole("heading", { name: "Findings" }).waitFor();
   // Beside the report first, then widened to the full chat.
   await button("Ask Fern").click();

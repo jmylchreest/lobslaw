@@ -72,7 +72,8 @@ export function formatElapsed(ms: number) {
   return `${Math.floor(ms / hour)}h ${Math.floor((ms % hour) / minute)}m`;
 }
 
-export function liveJobsForRoom(bot: string, workshopBots: readonly string[], inbox: readonly InboxItem[], activity: readonly InboxItem[], approvals: readonly TaskApproval[]) {
+/** With `known`, a step survives its hob being deleted. */
+export function liveJobsForRoom(bot: string, workshopBots: readonly string[], inbox: readonly InboxItem[], activity: readonly InboxItem[], approvals: readonly TaskApproval[], known?: ReadonlySet<string>) {
   const scope = new Set(workshopBots);
   const key = (item: InboxItem) => `${item.recipient}:${item.id}`;
   const rows = new Map(activity.map(item => [key(item), item]));
@@ -90,7 +91,7 @@ export function liveJobsForRoom(bot: string, workshopBots: readonly string[], in
   const jobs = new Map<string, LiveJob>();
   const covered = new Set<string>();
   for (const item of rows.values()) {
-    if (!item.origin_turn_id || !scope.has(item.recipient) || (item.kind !== "task" && item.kind !== "question")) continue;
+    if (!item.origin_turn_id || !scope.has(item.recipient) && (!known || known.has(item.recipient)) || (item.kind !== "task" && item.kind !== "question")) continue;
     if (item.sender !== `bot:${bot}` && !(item.recipient === bot && item.sender === "operator")) continue;
     const candidate = item.task_id ? taskByID.get(item.task_id) : undefined;
     const approval = candidate?.actor === `bot:${item.recipient}` ? candidate : undefined;

@@ -5,8 +5,8 @@ import { assertHobAccessibility, pipsWork, workshop } from "./workshop.mjs";
 
 await workshop(async ({ browser, origin, post, snapshot }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
-  await page.goto(origin);
-  await page.getByRole("heading", { name: "Bracken", exact: true }).waitFor();
+  await page.goto(origin + "/bots/bracken");
+  await page.getByRole("heading", { name: "Bracken", level: 1, exact: true }).waitFor();
   // The header's line under the name opens with the lead hob's role.
   const homeRole = await page.locator(".hb-room .room-head .meta").textContent();
   const railRows = await page.getByRole("navigation", { name: "Conversations", exact: true }).getByRole("group", { name: "Hobs", exact: true }).getByRole("link")
@@ -142,8 +142,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   {
     const teamContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
     const teamPage = await teamContext.newPage();
-    const { request, deliveries } = await pipsPart;
-    const latest = deliveries[1].id;
+    const { report, request, deliveries } = await pipsPart;
     await teamPage.goto(origin);
     // Team: Pip's card carries the same request, answered in one click as the sample allows.
     await teamPage.getByRole("navigation", { name: "Sections", exact: true }).getByRole("link", { name: "Team", exact: true }).click();
@@ -181,7 +180,9 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     const approved = (await snapshot()).jobs.find(j => j.id === request.id);
     assert.ok(approved.state === "working" ? approved.task === "sample-approved" : approved.state === "delivered", `the approved job is ${approved.state} with task ${approved.task}`);
     await delivered.first().getByRole("link").click();
-    await teamPage.waitForURL(origin + "/inbox/" + encodeURIComponent(latest));
+    // The newest delivery opens the report at its newest version.
+    await teamPage.waitForURL(`${origin}/artifacts/${encodeURIComponent(report.id)}?version=2`);
+    await teamPage.getByRole("heading", { name: "Inbox reading check", level: 1, exact: true }).waitFor();
     await teamContext.close();
   }
 

@@ -9,11 +9,7 @@ export type BoardColumn = "needs" | "progress" | "done";
 /** How far back finished jobs are listed. */
 export type BoardTime = "today" | "week" | "all";
 
-export const BOARD_COLUMNS: readonly { id: BoardColumn; title: string; empty: string }[] = [
-  { id: "needs", title: "Waiting for you", empty: "Nothing is waiting on you." },
-  { id: "progress", title: "Running", empty: "No jobs running. Start one with New job." },
-  { id: "done", title: "Finished", empty: "Finished jobs land here." },
-];
+export const BOARD_COLUMNS: readonly BoardColumn[] = ["needs", "progress", "done"];
 export const BOARD_TIMES: readonly { id: BoardTime; label: string }[] = [
   { id: "today", label: "Today" },
   { id: "week", label: "This week" },
@@ -45,9 +41,11 @@ export function boardColumn(thread: Pick<JobThread, "tone" | "open">): BoardColu
 }
 
 /** Open jobs always show; finished ones only if they ended in the window. */
-export function inBoardTime(thread: Pick<JobThread, "ended">, time: BoardTime, now: number, zone: string) {
-  if (time === "all" || thread.ended === undefined) return true;
-  return time === "today" ? dayIn(thread.ended, zone) >= dayIn(now, zone) : thread.ended >= now - WEEK_MS;
+export function inBoardTime(thread: Pick<JobThread, "ended"> & Partial<Pick<JobThread, "open" | "at">>, time: BoardTime, now: number, zone: string) {
+  if (time === "all" || thread.open) return true;
+  const ended = thread.ended ?? thread.at;
+  if (ended === undefined) return true;
+  return time === "today" ? dayIn(ended, zone) >= dayIn(now, zone) : ended >= now - WEEK_MS;
 }
 
 /** The hob doing the work now: a Hearth job's own hob, or the step in hand for work handed out from chat. */

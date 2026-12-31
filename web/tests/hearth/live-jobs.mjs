@@ -6,10 +6,11 @@ import { assertHobAccessibility, workshop } from "./workshop.mjs";
 await workshop(async ({ browser, origin }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
   const button = (name) => page.getByRole("button", { name, exact: true });
-  const link = (name) => page.getByRole("link", { name, exact: true });
+  // The hob list goes back to the lead without reloading.
+  const lead = page.getByRole("navigation", { name: "Conversations", exact: true }).getByRole("link", { name: /^Bracken, / });
   const message = page.getByRole("textbox", {name:"Message"});
-  await page.goto(origin);
-  await page.getByRole("heading", { name: "Bracken", exact: true }).waitFor();
+  await page.goto(origin + "/bots/bracken");
+  await page.getByRole("heading", { name: "Bracken", level: 1, exact: true }).waitFor();
   const longResultTail = "The original notebook entry includes an unconfirmed date.";
   let fullResultReads = 0;
   await page.route(url => url.pathname === "/v1/activity", async route => {
@@ -102,7 +103,7 @@ await workshop(async ({ browser, origin }) => {
   await page.getByRole("textbox",{name:"Message"}).fill("Please confirm the date from the latest notes.");
   await button("Send").click();
   await page.getByText(/In the workshop example, the notes don’t confirm a date yet/).waitFor();
-  await link("Hob home").click();
+  await lead.click();
   await page.getByText(/Fern checked the notebook and Pip pulled the findings together/).waitFor();
   await job.getByText("Job details", { exact: true }).click();
   await job.getByRole("link", { name: "Read report: Workshop brief", exact: true }).waitFor();
@@ -116,9 +117,10 @@ await workshop(async ({ browser, origin }) => {
   assert.ok(summary.y >= thread.y && summary.y + summary.height <= thread.y + thread.height, `Job details scrolled out of view: summary ${summary.y}, thread ${thread.y}-${thread.y + thread.height}`);
   assert.equal(await job.getByText("This is only the activity summary.", { exact: true }).count(), 0);
   await page.getByRole("link",{name:/workshop-brief\.md/}).waitFor();
-  // A link to one of the job's steps opens its closed Job details and shows the step.
+  // An old link to one of the job's steps reaches the lead's chat, opens its closed Job details and shows the step.
   const stepID = await job.locator(".hb-live-job-steps > li").first().getAttribute("data-work-id");
   await page.goto(`${origin}/?work=${encodeURIComponent(stepID)}`);
+  await page.waitForURL(`${origin}/bots/bracken?work=${encodeURIComponent(stepID)}`);
   await expect.poll(() => job.locator("details.hb-live-job-details").evaluate(details => details.open)).toBe(true);
   await expect(job.locator(`[data-work-id="${stepID}"]`)).toBeInViewport();
   // Bracken's messages land after a ?work= link has opened Job details, so the card stops being the day's first entry; it must stay the same, open element.
@@ -126,7 +128,7 @@ await workshop(async ({ browser, origin }) => {
   let releaseMessages;
   const messagesHeld = new Promise(resolve => { releaseMessages = resolve; });
   await page.route(brackenMessages, async route => { await messagesHeld; await route.fallback(); });
-  await page.goto(`${origin}/?work=${encodeURIComponent(stepID)}`);
+  await page.goto(`${origin}/bots/bracken?work=${encodeURIComponent(stepID)}`);
   const openedDetails = job.locator("details.hb-live-job-details");
   await expect.poll(() => openedDetails.evaluate(details => details.open)).toBe(true);
   await openedDetails.evaluate(details => { details.dataset.opened = "true"; });
@@ -143,7 +145,7 @@ await workshop(async ({ browser, origin }) => {
   await page.getByText(/In the workshop example, the notes don’t confirm a date yet/).waitFor();
   assert.equal(await page.getByText("Please confirm the date from the latest notes.",{exact:true}).count(),1);
   assert.equal(await page.getByText(/In the workshop example, the notes don’t confirm a date yet/).count(),1);
-  await link("Hob home").click();
+  await lead.click();
   // The live runner prepends recalled episodes to user entries in saved history.
   // The preview doesn't use live recall, so reproduce that shape at the API boundary.
   const brackenHistory = /\/v1\/sessions\/bot(?:%3A|:)bracken\?chat=1$/i;
@@ -168,8 +170,8 @@ await workshop(async ({ browser, origin }) => {
   await page.unroute(brackenHistory);
   // On a phone the card stays inside the screen.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(origin);
-  await page.getByRole("heading", { name: "Bracken", exact: true }).waitFor();
+  await page.goto(origin + "/bots/bracken");
+  await page.getByRole("heading", { name: "Bracken", level: 1, exact: true }).waitFor();
   await job.getByRole("status").getByText("Ready to read", { exact: true }).waitFor();
   const jobBox = await job.boundingBox();
   assert.ok(jobBox && jobBox.x >= 0 && jobBox.x + jobBox.width <= 390, "live job card overflowed the phone viewport");

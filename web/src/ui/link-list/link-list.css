@@ -1,3 +1,6 @@
 .hb-link-list { margin: 0; padding: 0; list-style: none; }
-.hb .hb-link-list a { display: flex; align-items: center; min-height: 34px; color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }
+.hb .hb-link-list a { display: flex; align-items: center; min-height: 34px; color: var(--hb-ink); text-decoration: underline; text-underline-offset: 3px; }.hb .hb-link-list a { justify-content: space-between; gap: 12px; }
+.hb .hb-link-list a:has(small) { text-decoration: none; }
+.hb-link-list span { min-width: 0; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 3px; }
+.hb-link-list small { flex: none; color: var(--hb-muted); font-size: var(--hb-text-small); }
 @media (max-width: 660px) { .hb .hb-link-list a { min-height: 44px; } }

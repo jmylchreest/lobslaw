@@ -47,8 +47,8 @@ const finished = new Set(["done", "failed", "stopped", "denied"]);
 const tone = (state: string): ThreadTone => state === "needs you" ? "attention" : finished.has(state) ? "done" : "working";
 const time = (value?: string) => Date.parse(value ?? "") || 0;
 
-/** When a job ended; jobs older than the server's end time use their last delivery, then their start. */
-const jobEnded = (job: Job, own: readonly Delivery[]) => time(job.ended) || Math.max(time(job.created), ...own.map(d => time(d.date)));
+/** The server's end time, else the last delivery, else unknown. */
+const jobEnded = (job: Job, own: readonly Delivery[]) => time(job.ended) || Math.max(0, ...own.map(d => time(d.date))) || undefined;
 const jobDeliveries = (job: Job, deliveries: readonly Delivery[]) => deliveries.filter(d => d.id === job.delivery || d.job === job.id || !!job.task && d.task === job.task);
 
 /** A Hearth job's number with the prefix messages use, or nothing for work started in chat. */
@@ -103,12 +103,15 @@ export function channelThreads(threads: readonly JobThread[], now: number, limit
 export const replyRoute = (thread: Pick<JobThread, "kind" | "id" | "bot">): { bot: string; job?: string } =>
   thread.kind === "job" ? { bot: thread.bot, job: thread.id } : { bot: thread.bot };
 
-type SendTurn = (bot: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: undefined, job?: string) => Promise<void>;
+type SendTurn = (bot: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: undefined, job?: string, from?: string) => Promise<void>;
+
+/** What one thread's unsent words and files are kept under. */
+export const threadDraftKey = (thread: Pick<JobThread, "id">) => `job:${thread.id}`;
 
 /** Sends the reader's message from a thread along its reply route; it only talks to the hob, and never answers a request. */
 export function sendReply(send: SendTurn, thread: Pick<JobThread, "kind" | "id" | "bot">, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = []) {
   const route = replyRoute(thread);
-  return send(route.bot, text, name, uploadIDs, files, undefined, route.job);
+  return send(route.bot, text, name, uploadIDs, files, undefined, route.job, threadDraftKey(thread));
 }
 
 /** A change a thread notes in words: a hob taking the job, starting or finishing a step, or stopping. */
@@ -116,7 +119,7 @@ export type ThreadEvent = "assigned" | "handed" | "finished" | "stopped" | "fail
 /** One entry in a thread's timeline. */
 export type ThreadEntry =
   | { kind: "request"; key: string; at: number; text?: string }
-  | { kind: "step"; key: string; at: number; bot: string; event: ThreadEvent; title?: string }
+  | { kind: "step"; key: string; at: number; bot: string; event: ThreadEvent; title?: string; untimed?: boolean }
   | { kind: "progress"; key: string; at: number; entry: Progress }
   | { kind: "permission"; key: string; at: number; bot: string; job?: Job; approval?: TaskApproval }
   | { kind: "delivery"; key: string; at: number; delivery: Delivery }
@@ -142,6 +145,8 @@ function replies(job: Job, messages: readonly ChatMessage[]): ThreadEntry[] {
     }
   };
   for (const reply of job.replies ?? []) {
+    // A restarted job is a copy, replies and all.
+    if (time(reply.at) < time(job.created)) continue;
     const message = messages.find(m => !used.has(m.id) && m.from === "me" && (m.id === `message-${reply.id}` || !!m.durableTurnId && m.durableTurnId === reply.turn));
     if (message) used.add(message.id);
     const at = time(reply.at);
@@ -183,7 +188,8 @@ export function hearthJobEntries({ job, deliveries, progress, approvals, message
   if (ended) {
     // The server posts the closing delivery under the job's own ID.
     const result = own.find(d => d.id === (job.delivery || job.id));
-    entries.push({ kind: "step", key: "ended", at: result ? time(result.date) - 1 : jobEnded(job, own), bot: job.bot, event: ended });
+    const at = result ? time(result.date) - 1 : jobEnded(job, own);
+    entries.push({ kind: "step", key: "ended", at: at ?? created, untimed: at === undefined, bot: job.bot, event: ended });
   }
   entries.push(...replies(job, messages));
   return entries.sort(byTime);
@@ -198,6 +204,7 @@ export function chatWorkEntries({ live, request, deliveries, progress }: {
 }): ThreadEntry[] {
   const entries: ThreadEntry[] = [{ kind: "request", key: "request", at: live.at, text: request }];
   const tasks = live.steps.flatMap(step => step.item.task_id ? [step.item.task_id] : []);
+  const done = new Set(live.steps.flatMap(step => finished.has(liveStates[step.status]) && step.item.task_id ? [step.item.task_id] : []));
   for (const step of live.steps) {
     const title = safeTitle(jobStepTitle(step));
     const started = time(step.item.created_at) || live.at;
@@ -209,7 +216,7 @@ export function chatWorkEntries({ live, request, deliveries, progress }: {
     }
   }
   const over = live.steps.every(step => finished.has(liveStates[step.status]));
-  const latest = over ? undefined : progressForWork(progress, { turn: live.id, tasks });
+  const latest = over ? undefined : progressForWork(progress?.filter(entry => !entry.task || !done.has(entry.task)), { turn: live.id, tasks });
   if (latest) entries.push({ kind: "progress", key: "progress", at: Math.max(live.at, time(latest.updated)), entry: latest });
   for (const delivery of deliveries) {
     if (delivery.turn === live.id || !!delivery.task && tasks.includes(delivery.task)) entries.push({ kind: "delivery", key: `delivery-${delivery.id}`, at: time(delivery.date), delivery });

@@ -12,9 +12,10 @@ import type { Lost } from "../hearth/sent";
 import { sessionName } from "../hearth/WorkspaceIdentity";
 import { chime } from "../lib/chime";
 import { approvalReader } from "../lib/approvalReader";
-import { inTime } from "../lib/inTime";
+import { inTime, whyNot } from "../lib/inTime";
 import type { Reads } from "../lib/standing";
 import { takingTurns } from "../lib/takingTurns";
+import type { PrefPatch } from "../hearth/prefQueue";
 import { usePrefSaving } from "./usePrefSaving";
 
 const ACTIVITY_LIMIT = 200;
@@ -46,6 +47,11 @@ export interface Desk {
   user: string;
   team?: Group;
   bots: Bot[];
+  /** Every hob, in any workshop. */
+  roster: Bot[];
+  jobStops: Set<string>;
+  groups: Group[];
+  setGroup: (id: string) => void;
   coordinator?: Bot;
   inbox: InboxSummary;
   approvals: TaskApproval[];
@@ -108,6 +114,8 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   // A failed hob list is asked for again with each poll.
   const hobsFailed = useRef(false);
   const seen = useRef<Set<string> | null>(null);
+  // Jobs asked to stop, which the server still shows as working.
+  const jobStops = useRef(new Set<string>()).current;
   // Attempts stop a job starting twice if its reply is lost.
   const [memory] = useState<JobForm["memory"]>(() => ({ draft: emptyDraft, attempts: new Map(), lost: new Map() }));
   const [sending, setSending] = useState(false);
@@ -150,21 +158,21 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       seen.current = ids;
     } catch (e) {
       if (turn < shown.current) return;
-      setLoadError((e as Error).message);
+      setLoadError(whyNot(e));
       mark("workspace", false);
     }
   }, [mark]);
 
-  const acceptPrefs = useCallback((prefs: Snapshot["prefs"]) => {
+  const acceptPrefs = useCallback((patch: PrefPatch) => {
     shown.current = ++asked.current;
-    setState(now => now && { ...now, prefs });
+    setState(now => now && { ...now, prefs: { ...now.prefs, ...patch } });
   }, []);
   const prefSaving = usePrefSaving(acceptPrefs, setMessage);
 
   const loadContext = useCallback(async () => {
     const epoch = rosterEpoch.current;
     try {
-      const [bots, teams, session] = await Promise.all([api.listBots(), api.listGroups(), api.session()]);
+      const [bots, teams, session] = await Promise.all([api.listBots(inTime()), api.listGroups(inTime()), api.session(inTime())]);
       if (epoch === rosterEpoch.current) setRoster(bots);
       setGroups(teams);
       setUser(session.user_id);
@@ -173,7 +181,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       setContextError("");
       mark("hobs", true);
     } catch (e) {
-      setContextError((e as Error).message);
+      setContextError(whyNot(e));
       hobsFailed.current = true;
       mark("hobs", false);
     }
@@ -266,13 +274,13 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const coordinator = bots.find(b => b.is_coordinator && b.enabled) || bots.find(b => b.enabled);
   const summary = inboxSummary(state, team?.id, bots, approvals, sessions);
   // Work started in chat belongs to the lead.
-  const leadWork = coordinator ? liveJobsForRoom(coordinator.id, bots.map(b => b.id), [], work, approvals).jobs : [];
+  const leadWork = coordinator ? liveJobsForRoom(coordinator.id, bots.map(b => b.id), [], work, approvals, new Set(roster.map(b => b.id))).jobs : [];
   const threads = jobThreads({ jobs: state?.jobs || [], live: leadWork, lead: coordinator?.id, deliveries: state?.deliveries || [] })
     .filter(thread => thread.kind === "chat" || !team || thread.job?.team === team.id);
   const [topActions, setTopActions] = useState<HTMLDivElement | null>(null);
 
   const desk = {
-    state, user, team, bots, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
+    state, user, team, bots, roster, jobStops, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
     reload: load, reloadTeam: loadContext, setRoster: updateRoster, mutate, setMessage, newJob, jobForm,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,

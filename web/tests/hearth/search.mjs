@@ -27,8 +27,8 @@ await workshop(async ({ browser, origin }) => {
     const query = bar.getByRole("combobox", { name: "Search or ask anything", exact: true });
     const active = () => query.evaluate(el => document.getElementById(el.getAttribute("aria-activedescendant"))?.textContent);
     // The shortcut opens it with the query focused, showing places and actions until something is typed.
-    await commandPage.goto(origin + "/inbox");
-    await commandPage.getByRole("heading", { name: "Inbox", exact: true, level: 1 }).waitFor();
+    await commandPage.goto(origin + "/artifacts");
+    await commandPage.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();
     await commandPage.keyboard.press("ControlOrMeta+k");
     await bar.waitFor();
     assert.ok(await query.evaluate(el => el === document.activeElement), "the command bar did not focus its query");
@@ -52,7 +52,7 @@ await workshop(async ({ browser, origin }) => {
     await commandPage.getByRole("heading", { name: "What people keep asking us", exact: true }).waitFor();
     await bar.waitFor({ state: "detached" });
     // Arrow keys wrap through the options, and Escape hands focus back to the header's jump field.
-    await commandPage.goto(origin + "/inbox");
+    await commandPage.goto(origin + "/artifacts");
     const trigger = commandPage.getByRole("banner").getByRole("button", { name: "Jump to job, hob or file", exact: true });
     assert.match(await trigger.getAttribute("title"), /^Jump to job, hob or file \((⌘K|Ctrl K)\)$/);
     await trigger.click();
@@ -65,7 +65,7 @@ await workshop(async ({ browser, origin }) => {
     await commandPage.keyboard.press("Escape");
     await bar.waitFor({ state: "detached" });
     assert.ok(await trigger.evaluate(el => el === document.activeElement), "focus did not return to the jump field");
-    // Asking Bracken puts the question in the main chat composer and sends nothing.
+    // Asking Bracken puts the question in its chat's composer and sends nothing.
     const turns = [];
     commandPage.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/v1/chat-turns") turns.push(request.url()); });
     await commandPage.goto(origin + "/schedules");
@@ -76,7 +76,7 @@ await workshop(async ({ browser, origin }) => {
     const ask = bar.getByRole("option", { name: "Ask Bracken: what changed overnight?", exact: true });
     assert.equal(await ask.getAttribute("aria-selected"), "true");
     await commandPage.keyboard.press("Enter");
-    await commandPage.waitForURL(origin + "/");
+    await commandPage.waitForURL(origin + "/bots/bracken");
     await expect(commandPage.getByRole("textbox", { name: "Message" })).toHaveValue("what changed overnight?");
     assert.ok(await settled(commandPage));
     assert.deepEqual(turns, [], "asking Bracken sent the question");
@@ -126,8 +126,8 @@ await workshop(async ({ browser, origin }) => {
     const limitedSearches = searchesOf(limited);
     const limitedBar = limited.getByRole("dialog", { name: "Search and commands", exact: true });
     const limitedQuery = limitedBar.getByRole("combobox", { name: "Search or ask anything", exact: true });
-    await limited.goto(origin + "/inbox");
-    await limited.getByRole("heading", { name: "Inbox", exact: true, level: 1 }).waitFor();
+    await limited.goto(origin + "/artifacts");
+    await limited.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();
     await limited.keyboard.press("ControlOrMeta+k");
     // One letter matches places and hobs only; it never asks the server.
     await limitedQuery.fill("f");
@@ -159,8 +159,8 @@ await workshop(async ({ browser, origin }) => {
     // On a phone the bar fills the width, its rows and query are 44px tall, and nothing scrolls sideways.
     const phoneCommand = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block", timezoneId: "UTC", colorScheme: "light" });
     const phoneBar = await phoneCommand.newPage();
-    await phoneBar.goto(origin + "/inbox");
-    await phoneBar.getByRole("heading", { name: "Inbox", exact: true, level: 1 }).waitFor();
+    await phoneBar.goto(origin + "/artifacts");
+    await phoneBar.getByRole("heading", { name: "Files", exact: true, level: 1 }).waitFor();
     await phoneBar.keyboard.press("ControlOrMeta+k");
     const phoneDialog = phoneBar.getByRole("dialog", { name: "Search and commands", exact: true });
     await phoneDialog.waitFor();
@@ -190,7 +190,7 @@ await workshop(async ({ browser, origin }) => {
     const composerFocused = () => composer.evaluate(el => el === document.activeElement && el.selectionStart === el.value.length);
     const sendable = heldPage.getByRole("button", { name: "Send", exact: true });
     await heldPage.clock.install();
-    await heldPage.goto(origin + "/");
+    await heldPage.goto(origin + "/bots/bracken");
     await composer.waitFor();
     await heldPage.clock.pauseAt(await heldPage.evaluate(() => Date.now() + 1_000));
     for (const [opener, enter] of [["composer", "held"], ["header", "held"], ["composer", "after Shift"], ["header", "after Shift"]]) {

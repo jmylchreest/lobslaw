@@ -37,6 +37,16 @@ interface ChatSession {
   replyContext?: ReplyContext;
   discoveredReply?: ReplyContext;
   ask: { id: string; reason: string; action?: string; resource?: string } | null;
+  /** Unsent messages written away from this composer, such as about one job. */
+  asides?: Record<string, Aside>;
+}
+export interface Aside { text: string; refused?: string }
+
+/** Clears an accepted aside, unless newer words have replaced it. */
+export function takenAside(asides: ChatSession["asides"], key: string, sent: string): ChatSession["asides"] {
+  const { [key]: held, ...others } = asides ?? {};
+  if (!held) return asides;
+  return held.text.trim() === sent.trim() ? others : { ...others, [key]: { text: held.text } };
 }
 const empty: ChatSession = { messages: [], historyLoaded: false, busy: false, working: false, draft: "", partial: "", liveReply: null, turnId: null, notice: "", ahead: null, error: null, interrupted: false, resumable: false, ask: null, reconnecting: false };
 
@@ -73,8 +83,9 @@ export function mergeHistory(history: ChatMessage[], live: ChatMessage[], latest
 }
 const ChatContext = createContext<{
   sessions: Record<string, ChatSession>;
-  /** `keepDraft` leaves the composer alone, for a send that is not the composer's text. */
-  send: (botId: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: ReportReference, job?: string, keepDraft?: boolean) => Promise<void>;
+  /** `keep` spares the composer: true, or the sent aside's key. */
+  send: (botId: string, text: string, name: string, uploadIDs?: string[], files?: MessageFile[], report?: ReportReference, job?: string, keep?: boolean | string) => Promise<void>;
+  aside: (botId: string, key: string, text: string) => void;
   /** Continues an interrupted turn from its saved checkpoint instead of resending the message. */
   resume: (botId: string, name: string) => Promise<void>;
   stop: (botId: string) => void;
@@ -409,15 +420,18 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   }, [restoreReply, retryDiscovery, watch]);
   recoverRef.current = recover;
 
-  const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference, job?: string, keepDraft = false) => {
+  const send = useCallback(async (botId: string, text: string, name: string, uploadIDs: string[] = [], files: MessageFile[] = [], report?: ReportReference, job?: string, keep: boolean | string = false) => {
+    const from = typeof keep === "string" ? keep : undefined;
     if ((!text.trim() && !uploadIDs.length) || watchers.current.has(botId)) return;
     attempts.current.delete(botId);
     unsentStop.current.delete(botId);
     const controller = new AbortController();
     watchers.current.set(botId, controller);
     creating.current.set(botId, false);
-    update(botId, (s) => ({ ...s, turnId: null, busy: true, working: true, ask: null, error: null, interrupted: false, resumable: false, notice: "Sending your message…" }));
+    update(botId, (s) => ({ ...s, turnId: null, busy: true, working: true, ask: null, error: null, interrupted: false, resumable: false, notice: "Sending your message…",
+      asides: from && s.asides?.[from] ? { ...s.asides, [from]: { text: s.asides[from].text } } : s.asides }));
     const id = requestID();
+    let accepted = false;
     try {
       // Retrying the same id recovers a lost creation response, never a second turn.
       let turn: ChatTurn;
@@ -438,15 +452,19 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         catch { turn = await api.chatTurn(id); }
       }
       if (!mounted.current) return;
+      accepted = true;
       const shouldStop = creating.current.get(botId);
       creating.current.delete(botId);
-      acceptUploads(botId ? `bot:${botId}` : "assistant", uploadIDs);
-      update(botId, (s) => ({ ...s, draft: keepDraft ? s.draft : "", messages: [...s.messages, { kind: "said", id: `message-${turn.id}`, from: "me", text, at: nextMessageTime(s.messages, Date.parse(turn.created_at)), animate: true, files, job }] }));
+      acceptUploads(from ?? (botId ? `bot:${botId}` : "assistant"), uploadIDs);
+      update(botId, (s) => ({ ...s, draft: keep ? s.draft : "", asides: from ? takenAside(s.asides, from, text) : s.asides, messages: [...s.messages, { kind: "said", id: `message-${turn.id}`, from: "me", text, at: nextMessageTime(s.messages, Date.parse(turn.created_at)), animate: true, files, job }] }));
       const watching = watch(botId, turn, name, controller, false);
       if (shouldStop && activeTurn(turn)) stopTurn(botId, turn.id);
       await watching;
     } catch (error) {
-      if (mounted.current) update(botId, (s) => ({ ...s, turnId: newest.current.get(botId)?.id ?? null, busy: false, working: false, liveReply: null, error: error as Error }));
+      // A refused aside says so where it was written.
+      const refused = !!from && !accepted;
+      if (mounted.current) update(botId, (s) => ({ ...s, turnId: newest.current.get(botId)?.id ?? null, busy: false, working: false, liveReply: null, error: refused ? s.error : error as Error,
+        asides: refused ? { ...s.asides, [from]: { text: s.asides?.[from]?.text ?? text, refused: (error as Error).message } } : s.asides }));
     } finally {
       if (watchers.current.get(botId) === controller) {
         watchers.current.delete(botId);
@@ -550,13 +568,14 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   }, [recover, update]);
   const answered = useCallback((botId: string, promptId: string) => update(botId, (s) => ({ ...s, ask: acknowledgePrompt(s.ask, promptId) })), [update]);
   const draft = useCallback((botId: string, value: string) => update(botId, (s) => ({ ...s, draft: value })), [update]);
+  const aside = useCallback((botId: string, key: string, text: string) => update(botId, (s) => ({ ...s, asides: { ...s.asides, [key]: { text } } })), [update]);
   const attach = useCallback((botId: string, report?: ReportReference) => update(botId, (s) => ({ ...s, report })), [update]);
   const attached = JSON.stringify(Object.entries(sessions).flatMap(([id, { report }]) => report ? [[id, report]] : []));
   const reports = useMemo(() => ({ reports: Object.fromEntries(JSON.parse(attached) as [string, ReportReference][]), attach }), [attached, attach]);
   const waiting = JSON.stringify(Object.entries(sessions).flatMap(([id, { ask }]) => ask ? [[id, ask]] : []));
   const asks = useMemo(() => Object.fromEntries((JSON.parse(waiting) as [string, ChatSession["ask"]][]).map(([id, ask]) => [id, { ask }])), [waiting]);
   return (
-    <ChatContext value={{ sessions, send, resume, stop, recover, history, answered, draft, viewing }}>
+    <ChatContext value={{ sessions, send, resume, stop, recover, history, answered, draft, aside, viewing }}>
       <AskContext value={asks}><ReportContext value={reports}>{children}</ReportContext></AskContext>
     </ChatContext>
   );
