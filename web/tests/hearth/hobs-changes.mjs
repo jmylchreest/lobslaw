@@ -234,15 +234,16 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     assert.equal(await page.evaluate(() => window.clashes), 0);
     await page.close();
   });
-  await step("E5 a slow reply to a save never hides a newer note already shown", async () => {
+  for (const theirs of ["theirs", "original"]) await step(`E5 a slow reply to a save never hides a newer note already shown (${theirs})`, async () => {
     await note("original");
     const { page } = await open({});
     await expect(notes(page)).toHaveValue("original");
-    let land;
-    const held = new Promise(resolve => { land = resolve; });
+    let land, overtake;
+    const held = new Promise(resolve => { land = resolve; }), shown = new Promise(resolve => { overtake = resolve; });
     await page.route("**/v1/hearth/notes", async route => {
       const response = await route.fetch();
-      await note("theirs");
+      await shown;
+      await note(theirs);
       await held;
       await page.route(url => url.pathname === "/v1/hearth", other => other.abort());
       await route.fulfill({ response });
@@ -250,13 +251,17 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await notes(page).fill("first");
     await page.getByRole("button", { name: "Save notes" }).click();
     await notes(page).fill("second");
-    await expect.poll(saved).toBe("theirs");
+    await expect.poll(saved).toBe("first");
+    // The page reads its own note, then the one that replaced it.
+    await Promise.all([page.waitForResponse(response => new URL(response.url()).pathname === "/v1/hearth"), comeBack(page)]);
+    overtake();
+    await expect.poll(saved).toBe(theirs);
     await comeBack(page);
     const newer = page.getByRole("group", { name: "The saved note changed" });
-    await expect(newer).toContainText("theirs");
+    await expect(newer).toContainText(theirs);
     land();
     await see(page, "Notes for Fern saved");
-    await expect(newer).toContainText("theirs");
+    await expect(newer).toContainText(theirs);
     await expect(notes(page)).toHaveValue("second");
     await page.close();
   });
