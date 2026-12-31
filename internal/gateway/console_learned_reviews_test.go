@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,7 +24,7 @@ func (*consoleReviewFake) Get(_ context.Context, claims *types.Claims, id string
 	if claims.UserID != "alice" || id != "skill:worker-guide" {
 		return LearnedReview{}, ErrLearnedReviewNotFound
 	}
-	return LearnedReview{ID: id, Name: "worker-guide", Revision: consoleReviewRevision, Digest: "review-digest", Body: "current", Files: map[string]string{"removed.txt": "old file"}, Active: true, Pending: &LearnedChange{Body: "proposed", Files: map[string]string{"new.txt": "new file"}, TurnID: "source-turn"}}, nil
+	return LearnedReview{ID: id, Name: "worker-guide", Revision: consoleReviewRevision, Digest: "review-digest", Body: "current", Files: map[string]string{"removed.txt": "old file"}, Active: true, Warnings: []string{"A warning."}, OutsideContent: true, Origin: "review", Pending: &LearnedChange{Body: "proposed", Files: map[string]string{"new.txt": "new file"}, TurnID: "source-turn"}}, nil
 }
 func (s *consoleReviewFake) List(ctx context.Context, claims *types.Claims) ([]LearnedReview, error) {
 	r, err := s.Get(ctx, claims, "skill:worker-guide")
@@ -71,7 +72,12 @@ func TestConsoleLearnedHTTPAndTypedRemoteReview(t *testing.T) {
 			var body struct {
 				Revision string            `json:"revision"`
 				Files    map[string]string `json:"files"`
-				Pending  struct {
+
+				Warnings       []string `json:"warnings"`
+				OutsideContent bool     `json:"outsideContent"`
+				Origin         string   `json:"origin"`
+
+				Pending struct {
 					Files  map[string]string `json:"files"`
 					TurnID string            `json:"turnId"`
 				} `json:"pending"`
@@ -81,6 +87,9 @@ func TestConsoleLearnedHTTPAndTypedRemoteReview(t *testing.T) {
 			}
 			if read.StatusCode != http.StatusOK || body.Revision != "9007199254740993" || body.Files["removed.txt"] != "old file" || body.Pending.Files["new.txt"] != "new file" || body.Pending.TurnID != "source-turn" {
 				t.Fatalf("incomplete generated JSON: %+v", body)
+			}
+			if !slices.Equal(body.Warnings, []string{"A warning."}) || !body.OutsideContent || body.Origin != "review" {
+				t.Errorf("missing what the server knows: %+v", body)
 			}
 			path := base + "/v1/learned-reviews/skill%3Aworker-guide/decide"
 			decision := `{"revision":"9007199254740993","digest":"review-digest","approve":true}`

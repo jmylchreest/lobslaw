@@ -417,6 +417,8 @@ func (s *SelfTaughtStore) refine(ctx context.Context, rec *lobslawv1.SelfTaughtR
 
 	updated := proto.Clone(target).(*lobslawv1.SelfTaughtRecord)
 	updated.UpdatedAt = timestamppb.Now()
+	// The author may have drawn on the amendment this one replaces.
+	outside := rec.OutsideContent || target.Pending.GetOutsideContent()
 
 	if s.mode == SelfLearningAuto && !intent.RequireReview {
 		// Snapshot before the body is replaced. A refinement that
@@ -428,6 +430,7 @@ func (s *SelfTaughtStore) refine(ctx context.Context, rec *lobslawv1.SelfTaughtR
 		updated.Body = rec.Body
 		updated.Files = rec.Files
 		updated.Description = rec.Description
+		updated.OutsideContent = outside
 		updated.Version = target.Version + 1
 		updated.Pending = nil
 		if err := s.embed(ctx, updated); err != nil {
@@ -440,6 +443,7 @@ func (s *SelfTaughtStore) refine(ctx context.Context, rec *lobslawv1.SelfTaughtR
 	}
 
 	updated.Pending = pendingSelfTaught(rec, intent.Rationale, findings)
+	updated.Pending.OutsideContent = outside
 	if err := s.putProposal(ctx, updated, target.GetRevision()); err != nil {
 		return nil, err
 	}
@@ -462,6 +466,7 @@ func (s *SelfTaughtStore) ApprovePending(ctx context.Context, id, by string) (*l
 	updated.Body = current.Pending.Body
 	updated.Files = current.Pending.Files
 	updated.Description = current.Pending.Description
+	updated.OutsideContent = current.Pending.OutsideContent
 	updated.Version = current.Version + 1
 	updated.Pending = nil
 	updated.ApprovedBy = by

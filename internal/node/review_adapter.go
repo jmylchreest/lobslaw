@@ -47,13 +47,14 @@ func (a artefactStoreAdapter) Propose(ctx context.Context, art compute.ProposedA
 		return errors.New("review: cannot refine another principal's skill")
 	}
 	_, err := a.inner.Propose(ctx, &lobslawv1.SelfTaughtRecord{
-		Kind:        artefactKind(art.Kind),
-		Name:        art.Name,
-		Description: art.Description,
-		Body:        art.Body,
-		TurnId:      art.TurnID,
-		SessionId:   art.SessionID,
-		Owner:       art.Owner,
+		Kind:           artefactKind(art.Kind),
+		Name:           art.Name,
+		Description:    art.Description,
+		Body:           art.Body,
+		TurnId:         art.TurnID,
+		SessionId:      art.SessionID,
+		Owner:          art.Owner,
+		OutsideContent: art.OutsideContent,
 		// Origin is set here rather than taken from the caller: this
 		// adapter is only reachable from the fork, so anything
 		// arriving through it was decided by the agent on its own.
