@@ -1,7 +1,7 @@
 import type { InboxItem, TaskApproval } from "../api";
 import type { DailyAgenda, Delivery, Job, Snapshot } from "./model";
 import { jobProgress, jobStepTitle, liveJobsForRoom } from "./liveJobs";
-import { awaitsReader, chatPath, isActiveJob } from "./presentation";
+import { awaitsReader, chatPath, isActiveJob, isFileDelivery } from "./presentation";
 import { progressForWork, progressView, serverNow } from "./progress";
 import { runWhen } from "./when";
 
@@ -25,7 +25,7 @@ function byReport(deliveries: readonly Delivery[]) {
 
 /** Unread work first; with none, what arrived in the last day. */
 export function newForYou(state: Snapshot, team: string | undefined, now: number) {
-  const all = byReport((state.deliveries ?? []).filter(d => (!team || d.team === team) && !d.archived));
+  const all = byReport((state.deliveries ?? []).filter(d => isFileDelivery(d) && (!team || d.team === team) && !d.archived));
   const unread = all.filter(versions => versions.some(d => !d.read));
   const shown = unread.length ? unread : all.filter(([latest]) => Date.parse(latest.date) <= now && Date.parse(latest.date) >= now - DAY);
   return {

@@ -96,6 +96,19 @@ it("counts requests on Home and unread work on Files, keeping each tab named for
   expect(tabs(render("/")).match(/<a [^>]*href="\/artifacts"[^>]*>/)![0]).not.toContain("aria-describedby");
 });
 
+it("leaves reminder notes out of the Files badge and Settings' Latest in Files", () => {
+  const reminder = { id: "ping", title: "Reminder to call", text: "Call today", bot: "bracken", team: "ours", date: state.last, read: false, archived: false, kind: "reminder" };
+  const snapshot = { ...state, deliveries: [reminder] } as Snapshot;
+  const html = render("/settings/delivery", snapshot);
+  const latest = html.slice(html.indexOf("Latest in Files"));
+  expect(latest).not.toContain("Reminder to call");
+  expect(latest).toContain("New work will appear in Files");
+  const filesTab = html.match(/<nav class="hb-tabs".*?<\/nav>/s)![0].match(/<a [^>]*href="\/artifacts"[^>]*>.*?<\/a>/s)![0];
+  expect(filesTab).not.toContain("hb-tab-count");
+  const attached = render("/settings/delivery", { ...state, deliveries: [{ ...reminder, artifact: "a" }] } as Snapshot);
+  expect(attached.slice(attached.indexOf("Latest in Files"))).toContain("Reminder to call");
+});
+
 it("says how many hobs a working lead is coordinating", () => {
   harness.index = 0;
   const item = (id: string, recipient: string, status: string) => ({ id, recipient, sender: "bot:bracken", subject: id, kind: "task", status, priority: 0, attempts: 1 });

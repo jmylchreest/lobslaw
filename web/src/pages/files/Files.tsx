@@ -44,7 +44,7 @@ export function Files() {
       <SelectPill label="Sort files" options={sorts} value={sort} onChange={setSort} />
     </Toolbar>
     <KeepFocus>{groups.map(group => <Section key={group.title} title={group.title}>
-      <CardGrid>{group.files.map(file => <FileCard key={file.key} file={file} hob={botName(bots, file.bot)} />)}</CardGrid>
+      <CardGrid>{group.files.map(file => <FileCard key={file.key} file={file} hob={botName(bots, file.bot)} singleHob={bots.length === 1} />)}</CardGrid>
     </Section>)}</KeepFocus>
   </PanelPage>;
 }

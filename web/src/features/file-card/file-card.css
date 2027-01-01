@@ -10,9 +10,10 @@
 .hb-file-card[data-tint="peach"] .hb-file-card-band { background: var(--hb-tint-peach); color: var(--hb-tint-peach-ink); }
 .hb-file-card[data-tint="blue"] .hb-file-card-band { background: var(--hb-tint-blue); color: var(--hb-tint-blue-ink); }
 .hb-file-card-format { min-width: 0; text-align: right; font: 700 20px/1.25 var(--hb-sans); }
+.hb-file-card-icon { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--hb-tonal); color: var(--hb-ink); }
 .hb-file-card-body { display: grid; align-content: start; justify-items: start; gap: 4px; padding: 14px 16px 18px; }
 .hb-file-card-body strong { font: 700 var(--hb-text-title)/1.2 var(--hb-sans); text-wrap: balance; }
-.hb-file-card-meta { display: block; color: var(--hb-muted); }
+.hb-file-card-meta, .hb-file-card-version { display: block; color: var(--hb-muted); }
 .hb-file-card-meta::first-letter { text-transform: uppercase; }
 .hb-file-card-kind { display: none; }
 .hb-file-card-approved { padding: 1px 10px; border-radius: var(--hb-radius-pill); background: var(--hb-moss-light); color: var(--hb-moss-deep); font: 600 var(--hb-text-small)/1.5 var(--hb-sans); }
