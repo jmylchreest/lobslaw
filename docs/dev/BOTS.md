@@ -511,3 +511,5 @@ still require confirmation, and `exposed_actions = "deny"` still refuses the
 call. The recipient inherits the ceiling, exposure and connector provenance.
 An empty `allow` still denies every tool, and the recipient's own actions remain
 subject to its normal approval rules.
+
+<!-- hob team test, 2026-12-30: this PR is closed after the test -->
