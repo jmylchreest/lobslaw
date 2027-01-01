@@ -22,7 +22,13 @@ func (s *Service) PostDelivery(ctx context.Context, owner, bot, team, turnID, ta
 }
 
 func (s *Service) PostReminder(ctx context.Context, owner, bot, team, id, text string, localOnly bool) (string, error) {
-	return s.postDelivery(ctx, owner, bot, team, "reminder-"+id, "", reminderTitle(text), text, "", "", "reminder", localOnly)
+	out, _, err := s.PostReminderOnce(ctx, owner, bot, team, id, text, localOnly)
+	return out, err
+}
+
+// PostReminderOnce also says whether this call added the reminder, so a retried delivery can skip sending it again.
+func (s *Service) PostReminderOnce(ctx context.Context, owner, bot, team, id, text string, localOnly bool) (string, bool, error) {
+	return s.postDeliveryOnce(ctx, owner, bot, team, "reminder-"+id, "", reminderTitle(text), text, "", "", "reminder", localOnly)
 }
 
 // reminderTitle names a reminder by what it says, so a list of them is not all "Reminder".
@@ -32,21 +38,35 @@ func reminderTitle(text string) string {
 	if line == "" {
 		return "Reminder"
 	}
-	if runes := []rune(line); len(runes) > 60 {
-		return strings.TrimSpace(string(runes[:59])) + "…"
+	// Cut on a rune boundary within the 180-byte title limit, which wide characters reach before 60 runes.
+	runes := []rune(line)
+	if len(runes) <= 60 && len(line) <= 180 {
+		return line
 	}
-	return line
+	cut := 0
+	for i, r := range runes {
+		if i == 59 || cut+utf8.RuneLen(r) > 180-len("…") {
+			break
+		}
+		cut += utf8.RuneLen(r)
+	}
+	return strings.TrimSpace(line[:cut]) + "…"
 }
 
 func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded, kind string, localOnly bool) (string, error) {
+	id, _, err := s.postDeliveryOnce(ctx, owner, bot, team, turnID, task, title, text, filename, encoded, kind, localOnly)
+	return id, err
+}
+
+func (s *Service) postDeliveryOnce(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded, kind string, localOnly bool) (string, bool, error) {
 	if err := s.ready(ctx); err != nil {
-		return "", err
+		return "", false, err
 	}
 	if turnID == "" || len(text) > 12000 || strings.TrimSpace(text) == "" && encoded == "" {
-		return "", errors.New("supply a note or an attachment")
+		return "", false, errors.New("supply a note or an attachment")
 	}
 	if err := s.validateJob(ctx, owner, JobInput{Title: title, Outcome: "Post a delivery", Bot: bot, Team: team, LocalOnly: localOnly}); err != nil {
-		return "", err
+		return "", false, err
 	}
 	sum := sha256.Sum256([]byte(bot + "\x00" + turnID))
 	id := "note-" + hex.EncodeToString(sum[:16])
@@ -54,29 +74,31 @@ func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, ta
 	var data []byte
 	if encoded != "" {
 		if len(encoded) > 90<<10 || len(filename) > 120 || filename == "" || filepath.Base(filename) != filename || strings.ContainsAny(filename, "\\/\r\n\x00") {
-			return "", errors.New("use a plain filename and a file under 64 KB")
+			return "", false, errors.New("use a plain filename and a file under 64 KB")
 		}
 		var err error
 		data, err = base64.StdEncoding.DecodeString(encoded)
 		if err != nil || len(data) > 64<<10 || len(data) == 0 {
-			return "", errors.New("invalid or oversized attachment")
+			return "", false, errors.New("invalid or oversized attachment")
 		}
 		format := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
 		switch format {
 		case "pdf":
 			if !strings.HasPrefix(string(data), "%PDF-") {
-				return "", errors.New("invalid PDF header")
+				return "", false, errors.New("invalid PDF header")
 			}
 		case "csv", "md", "txt":
 			if !utf8.Valid(data) {
-				return "", errors.New("the attachment must be UTF-8")
+				return "", false, errors.New("the attachment must be UTF-8")
 			}
 		default:
-			return "", errors.New("attachments must be PDF, CSV, Markdown, or text")
+			return "", false, errors.New("attachments must be PDF, CSV, Markdown, or text")
 		}
 		file = File{Name: filename, Format: format, Size: len(data), Blob: id}
 	}
-	return id, s.edit(owner, func(w *workspace) error {
+	created := false
+	err := s.edit(owner, func(w *workspace) error {
+		created = false
 		if w.Deliveries[id] != nil || w.Artifacts[id] != nil {
 			return errNoChange
 		}
@@ -95,8 +117,10 @@ func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, ta
 		if w.Deliveries[id] == nil {
 			return errors.New("inbox is full")
 		}
+		created = true
 		return nil
 	})
+	return id, created && err == nil, err
 }
 
 func attachmentType(f File) string {

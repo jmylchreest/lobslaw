@@ -3,6 +3,7 @@ package console
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -42,11 +43,12 @@ func (s *Service) RoutineHistory(ctx context.Context, claims *types.Claims) ([]t
 			continue
 		}
 		if receipts, ok := s.cfg.Routines.(receiptStore); ok {
-			rows, err := receipts.ScheduleReceipts(ctx, owner, bot.Id)
-			if err != nil {
-				return nil, fmt.Errorf("list reminders: %w", err)
+			// One hob's unreadable reminders must not hide every other routine.
+			if rows, err := receipts.ScheduleReceipts(ctx, owner, bot.Id); err != nil {
+				slog.Warn("routine history: listing reminders", "bot_id", bot.Id, "err", err)
+			} else {
+				out = append(out, chatReminderHistory(rows, owner, bot)...)
 			}
-			out = append(out, chatReminderHistory(rows, owner, bot)...)
 		}
 		for _, task := range byOwner["bot:"+bot.Id] {
 			if task.Owner != "bot:"+bot.Id || task.Params["requested_by"] != owner {

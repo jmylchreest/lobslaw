@@ -76,7 +76,18 @@ func TestReminderVisibleAcrossConsoleServices(t *testing.T) {
 	if err := n.runCommitmentAsAgentTurn(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	snap := snapshot(consoleView)
+	// Another node rereads shared state at most every couple of seconds.
+	settled := func(h *hearth.Service, want int) hearth.Snapshot {
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			snap := snapshot(h)
+			if len(snap.Deliveries) == want || time.Now().After(deadline) {
+				return snap
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	snap := settled(consoleView, 1)
 	if len(snap.Deliveries) != 1 || snap.Deliveries[0].Text != "Time to stretch." {
 		t.Errorf("other console lost reminder: %+v", snap.Deliveries)
 	}
@@ -88,6 +99,10 @@ func TestReminderVisibleAcrossConsoleServices(t *testing.T) {
 		if got := snapshot(h); len(got.Deliveries) != 1 {
 			t.Errorf("reload lost reminder: %+v", got.Deliveries)
 		}
+	}
+	checkReminderNotResent(t, n, c, sink)
+	if got := settled(consoleView, 2); len(got.Deliveries) != 2 {
+		t.Fatalf("exposed reminder missing from Hearth: %+v", got.Deliveries)
 	}
 	if err := n.notifySvc.RegisterSink(failingSink{}); err != nil {
 		t.Fatal(err)
@@ -116,7 +131,7 @@ func TestReminderVisibleAcrossConsoleServices(t *testing.T) {
 			if (err != nil) != (state == "failing" || state == "partial") {
 				t.Fatalf("notification outcome for %s: %v", state, err)
 			}
-			if got := snapshot(consoleView); len(got.Deliveries) != before+1 {
+			if got := settled(consoleView, before+1); len(got.Deliveries) != before+1 {
 				t.Fatalf("channel outcome lost the chat reminder: %+v", got.Deliveries)
 			}
 		})
@@ -253,5 +268,17 @@ func assertReminderFailedHistory(t *testing.T, n *Node, svc *console.Service, id
 	}
 	if rows[0].NextRun != "" || rows[0].History[0].Outcome != "failed" {
 		t.Fatalf("failed delivery shown as done: %+v", rows)
+	}
+}
+
+// checkReminderNotResent covers a retried delivery and untrusted-exposed text, neither of which may reach the channel.
+func checkReminderNotResent(t *testing.T, n *Node, c *pb.AgentCommitment, sink *chatSink) {
+	t.Helper()
+	if err := n.runCommitmentAsAgentTurn(t.Context(), c); err != nil || sink.count() != 1 {
+		t.Fatalf("retried reminder sent %d times: %v", sink.count(), err)
+	}
+	exposed := &pb.AgentCommitment{Id: ids.New(), Owner: "bot:fern", CreatedFor: "alice", UntrustedExposure: true, Params: c.Params}
+	if err := n.runCommitmentAsAgentTurn(t.Context(), exposed); err != nil || sink.count() != 1 {
+		t.Fatalf("exposed reminder reached the channel: %d %v", sink.count(), err)
 	}
 }

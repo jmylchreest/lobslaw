@@ -262,6 +262,8 @@ type Service struct {
 	revision map[string]uint64
 	legacy   map[string]*workspace
 	loaded   atomic.Bool
+	// refreshed is when replicated state was last reread after startup, guarded by mu.
+	refreshed time.Time
 	// progress is owner -> task or turn key -> latest entry, in memory only, guarded by mu.
 	progress map[string]map[string]Progress
 	// searching holds owners with a search in flight, guarded by mu.

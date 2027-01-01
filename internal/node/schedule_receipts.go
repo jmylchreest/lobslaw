@@ -25,10 +25,13 @@ func commitmentReceipt(c *pb.AgentCommitment) console.ScheduleReceipt {
 	if row.Title == "" {
 		row.Title = "One-time task"
 	}
+	// Only a reminder records how delivery went; another one-off task is known only to have started.
 	if row.Status == "done" {
 		switch c.Params["reminder_outcome"] {
 		case "done", "failed":
 			row.Status = c.Params["reminder_outcome"]
+		default:
+			row.Status = "dispatched"
 		}
 	}
 	if row.Status == "pending" && memory.CommitmentClaimLive(c, time.Now()) {
