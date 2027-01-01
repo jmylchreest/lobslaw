@@ -22,7 +22,20 @@ func (s *Service) PostDelivery(ctx context.Context, owner, bot, team, turnID, ta
 }
 
 func (s *Service) PostReminder(ctx context.Context, owner, bot, team, id, text string, localOnly bool) (string, error) {
-	return s.postDelivery(ctx, owner, bot, team, "reminder-"+id, "", "Reminder", text, "", "", "reminder", localOnly)
+	return s.postDelivery(ctx, owner, bot, team, "reminder-"+id, "", reminderTitle(text), text, "", "", "reminder", localOnly)
+}
+
+// reminderTitle names a reminder by what it says, so a list of them is not all "Reminder".
+func reminderTitle(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "Reminder:"))
+	if line == "" {
+		return "Reminder"
+	}
+	if runes := []rune(line); len(runes) > 60 {
+		return strings.TrimSpace(string(runes[:59])) + "…"
+	}
+	return line
 }
 
 func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, task, title, text, filename, encoded, kind string, localOnly bool) (string, error) {
