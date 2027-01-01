@@ -48,36 +48,42 @@
   .hb-top-actions .hb-btn { position: relative; min-height: 32px; padding: 0 12px; }
   .hb-top-actions .hb-btn::before { content: ""; position: absolute; inset: -12px -4px -6px; }
 
-  /* The bar reaches the screen edge; the pill floats inside it, aligned with the cards above. */
-  .hb-tabbar { position: fixed; inset: auto 0 0; z-index: 8; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 15px calc(var(--hb-gap) + 10px) calc(15px + env(safe-area-inset-bottom, 0px)); }
-  .hb-tabbar::before { content: ""; position: absolute; z-index: -1; inset: 10px var(--hb-gap) calc(10px + env(safe-area-inset-bottom, 0px)); border: 1px solid color-mix(in srgb, var(--hb-ink) 8%, transparent); border-radius: var(--hb-radius-pill); background: var(--hb-card); box-shadow: var(--hb-shadow-bar); }
-  /* The icon sits above the label; the active tab marks its icon, so every tab looks the same size. */
-  .hb .hb-tabbar > :is(a, button) { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 48px; padding: 4px 0; border: 0; border-radius: var(--hb-radius-pill); background: none; color: var(--hb-muted); font-size: 12px; font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; }
+  /* The bar reaches the screen edge; the panel floats inside it, aligned with the cards above. */
+  .hb-tabbar { position: fixed; inset: auto 0 0; z-index: 8; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; padding: 14px calc(var(--hb-gap) + 4px) calc(14px + env(safe-area-inset-bottom, 0px)); }
+  .hb-tabbar::before { content: ""; position: absolute; z-index: -1; inset: 10px var(--hb-gap) calc(10px + env(safe-area-inset-bottom, 0px)); border: 1px solid color-mix(in srgb, var(--hb-ink) 8%, transparent); border-radius: 24px; background: var(--hb-card); box-shadow: var(--hb-shadow-bar); }
+  /* The icon sits above the label; the badge rides on the icon's top-right corner. */
+  .hb .hb-tabbar > :is(a, button) { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 52px; padding: 6px 0; border: 0; border-radius: 18px; background: none; color: var(--hb-ink); font-size: 12px; font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; }
   /* A label wider than its fifth of a narrow screen ends in an ellipsis rather than running into the next tab. */
   .hb-tabbar > :is(a, button) > span:not(.hb-tab-count) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .hb-tabbar > :is(a, button):active { background-image: linear-gradient(var(--hb-press), var(--hb-press)); }
-  .hb .hb-tabbar > .active { color: var(--hb-ink); }
-  .hb-tabbar > :is(a, button) > .hb-icon { box-sizing: content-box; padding: 4px 16px; border-radius: var(--hb-radius-pill); color: var(--hb-ink); transition: background-color .15s; }
-  .hb-tabbar > .active > .hb-icon { background: var(--hb-button); color: var(--primary-ink); }
-  .hb-tabbar .hb-tab-count { position: absolute; top: 0; inset-inline-end: calc(50% - 24px); min-width: 16px; padding: 0 4px; border: 2px solid var(--hb-card); border-radius: var(--hb-radius-pill); background: var(--hb-ink); color: var(--hb-card); font-size: 12px; font-weight: 700; line-height: 16px; }
-  .hb-tabbar .hb-tab-count.attention { background: var(--hb-ember-light); color: var(--hb-ember); }
+  .hb .hb-tabbar > .active { background-color: var(--hb-button); color: var(--primary-ink); }
+  /* Ask rises out of the middle of the bar. */
+  .hb .hb-tabbar > .hb-tab-ask { justify-self: center; width: 58px; height: 58px; min-height: 0; margin-top: -26px; padding: 0; border-radius: 50%; background: var(--hb-button); color: var(--primary-ink); box-shadow: 0 6px 16px rgba(0, 0, 0, .3); }
+  .hb .hb-tabbar > .hb-tab-ask.active { outline: 3px solid var(--hb-card); outline-offset: -3px; }
+  .hb-tabbar .hb-tab-count { position: absolute; top: 2px; inset-inline-end: calc(50% - 22px); box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 5px; border: 2px solid var(--hb-card); border-radius: 9px; background: var(--hb-tint-blue-ink); color: #ffffff; font-size: 11px; font-weight: 700; line-height: 14px; }
+  .hb-tabbar .hb-tab-count.attention { background: var(--hb-ember-fill); color: var(--hb-ember-fill-ink); }
   /* One badge fits a tab; the unread count stays in its description. */
   .hb-tabbar .hb-tab-count.attention + .hb-tab-count { display: none; }
 
-  .hb-more-sheet { box-sizing: border-box; inset: auto 10px var(--hb-phone-bar); width: auto; max-width: none; max-height: calc(100dvh - var(--hb-phone-bar) - 24px); margin: auto 0 0; padding: 12px 10px 14px; border: 0; border-radius: var(--hb-radius-lg); background: var(--hb-card); color: var(--hb-ink); box-shadow: var(--hb-shadow-float); overflow-y: auto; }
+  .hb-more-sheet { box-sizing: border-box; inset: auto 10px var(--hb-phone-bar); width: auto; max-width: none; max-height: calc(100dvh - var(--hb-phone-bar) - 24px); margin: auto 0 0; padding: 10px 8px 12px; border: 0; border-radius: 22px; background: var(--hb-card); color: var(--hb-ink); box-shadow: var(--hb-shadow-float); overflow-y: auto; }
   .hb-more-sheet[open] { animation: hb-more-in var(--hb-slide) var(--hb-ease); }
   .hb-more-sheet::backdrop { background: var(--hb-scrim); }
-  .hb-more-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 6px 12px; }
-  .hb .hb-more-head h2 { margin: 0; font-size: var(--hb-heading-panel); }
+  /* A handle instead of a title; the heading and Close stay for screen readers and keyboards. */
+  .hb-more-head { position: relative; display: flex; justify-content: center; padding: 2px 0 8px; }
+  .hb-more-head::before { content: ""; width: 36px; height: 4px; border-radius: 2px; background: var(--hb-rule); }
+  .hb .hb-more-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .hb-more-sheet ul { margin: 0; padding: 0; list-style: none; }
-  .hb .hb-more-sheet li > :is(a, button) { display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: 100%; min-height: 50px; padding: 0 12px; border: 0; border-radius: var(--hb-radius); background: none; color: var(--hb-ink); font: 600 var(--hb-text-body)/1.3 var(--hb-sans); text-align: start; text-decoration: none; }
+  .hb .hb-more-sheet li > :is(a, button) { display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: 100%; min-height: 52px; padding: 0 12px; border: 0; border-radius: 14px; background: none; color: var(--hb-ink); font: 600 var(--hb-text-body)/1.3 var(--hb-sans); text-align: start; text-decoration: none; }
   .hb-more-sheet li > :is(a, button):hover { background-image: linear-gradient(var(--hb-hover), var(--hb-hover)); }
   .hb-more-sheet li .hb-icon { flex: none; }
   .hb .hb-more-sheet li > a.active { background-color: var(--hb-tonal); font-weight: 700; }
   .hb-more-workshop { display: flex; align-items: center; min-height: 50px; padding: 0 12px; }
   .hb .hb-more-workshop select { min-height: 44px; }
   .hb-more-who { margin: 8px 0 0; padding: 14px 12px 0; border-top: 1px solid var(--hb-rule); color: var(--hb-muted); font-size: var(--hb-text-small); }
-  .hb .hb-more-close { width: 44px; height: 44px; }
+  .hb .hb-more-close { position: absolute; inset-inline-end: 0; top: -4px; width: 44px; height: 44px; opacity: 0; }
+  .hb .hb-more-close:focus-visible { opacity: 1; }
+  .hb .hb-more-sheet li > :is(a, button) > span:not(.hb-more-note) { flex: 1; }
+  .hb-more-note { color: var(--hb-ember); font-size: var(--hb-text-small); font-weight: 600; }
 }
 @keyframes hb-more-in { from { transform: translateY(24px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {

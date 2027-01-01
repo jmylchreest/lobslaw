@@ -7,24 +7,27 @@ import type { Group } from "../api";
 import { WorkspaceIdentity } from "./WorkspaceIdentity";
 
 type Props = {
+  /** Requests waiting for you, shown on More and beside Requests. */
+  waiting?: number;
   name: string; demo: boolean; places: readonly MenuPage[]; page?: Page; onSearch: () => void;
   groups?: Group[]; team?: Group; onGroupChange?: (id: string) => void;
 };
 
 /** Holds pages the bar has no room for. */
-export function MoreTab({ page, places, ...rest }: Props) {
+export function MoreTab({ page, places, waiting = 0, ...rest }: Props) {
   const [open, setOpen] = useState(false);
   const elsewhere = places.some(place => place.path === litPath(page));
   return <>
     <button type="button" className={elsewhere ? "active" : undefined} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
       <Icon name="more" size={22} />
       <span>More</span>
+      {waiting > 0 && <span className="hb-tab-count attention">{waiting}<span className="sr-only"> waiting</span></span>}
     </button>
-    {open && <MoreSheet {...rest} places={places} page={page} onClose={() => setOpen(false)} />}
+    {open && <MoreSheet {...rest} waiting={waiting} places={places} page={page} onClose={() => setOpen(false)} />}
   </>;
 }
 
-export function MoreSheet({ name, demo, places, page, onClose, onSearch, groups = [], team, onGroupChange }: Props & { onClose: () => void }) {
+export function MoreSheet({ waiting = 0, name, demo, places, page, onClose, onSearch, groups = [], team, onGroupChange }: Props & { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   useEffect(() => {
@@ -50,6 +53,7 @@ export function MoreSheet({ name, demo, places, page, onClose, onSearch, groups 
         <Link to={path} className={litPath(page) === path ? "active" : ""} aria-current={currentMark(page, path)} onClick={close}>
           <Icon name={icon} size={20} />
           <span>{label}</span>
+          {path === "/approvals" && waiting > 0 && <span className="hb-more-note">{waiting} waiting</span>}
         </Link>
       </li>)}
       {onGroupChange && groups.length > 1 && <li className="hb-more-workshop">

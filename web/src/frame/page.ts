@@ -11,8 +11,10 @@ export interface Page {
   menu?: {
     icon: IconName;
     label: string;
-    /** Header position. Phones show the first four, then More. */
+    /** Header position. */
     tab?: number;
+    /** In the phone bar, around Ask; the rest go in More. */
+    phone?: true;
   };
   /** Menu page to keep lit. */
   parent?: string;
@@ -28,14 +30,12 @@ export interface Page {
 
 export type MenuPage = Page & { menu: NonNullable<Page["menu"]> };
 
-const PHONE_TABS = 4;
-
 export const menuPages = (pages: readonly Page[]) => pages.filter((page): page is MenuPage => !!page.menu);
 
 export const headerTabs = (pages: readonly Page[]) =>
   menuPages(pages).filter(page => page.menu.tab !== undefined).sort((a, b) => a.menu.tab! - b.menu.tab!);
 
-export const phoneTabs = (pages: readonly Page[]) => headerTabs(pages).slice(0, PHONE_TABS);
+export const phoneTabs = (pages: readonly Page[]) => headerTabs(pages).filter(page => page.menu.phone);
 
 export function morePages(pages: readonly Page[]) {
   const bar = new Set(phoneTabs(pages));

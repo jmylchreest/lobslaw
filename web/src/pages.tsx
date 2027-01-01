@@ -75,11 +75,13 @@ function WatchPage() {
 
 /** Every page. More and search list them in this order. */
 export const pages: readonly Page[] = [
-  { path: "/", title: "Home", element: <HomeAddress />, detail: true, chat: () => undefined, menu: { icon: "home", label: "Home", tab: 1 } },
-  { path: "/jobs", title: "Jobs", element: <Jobs />, chat: () => undefined, menu: { icon: "jobs", label: "Jobs", tab: 2 } },
-  { path: "/hobs", title: "Hobs", element: <Hobs />, chat: () => undefined, menu: { icon: "hobs", label: "Hobs", tab: 5 } },
-  { path: "/artifacts", title: "Files", element: <Files />, chat: () => undefined, menu: { icon: "files", label: "Files", tab: 4 } },
+  { path: "/", title: "Home", element: <HomeAddress />, detail: true, chat: () => undefined, menu: { icon: "home", label: "Home", tab: 1, phone: true } },
+  { path: "/jobs", title: "Jobs", element: <Jobs />, chat: () => undefined, menu: { icon: "jobs", label: "Jobs", tab: 2, phone: true } },
+  { path: "/artifacts", title: "Files", element: <Files />, chat: () => undefined, menu: { icon: "files", label: "Files", tab: 4, phone: true } },
+  { path: "/approvals", title: "Requests", element: <Requests />, parent: "/", chat: () => undefined, menu: { icon: "inbox", label: "Requests" } },
   { path: "/schedules", title: "Schedules", element: <Schedules />, chat: () => undefined, menu: { icon: "clock", label: "Schedules", tab: 3 } },
+  { path: "/hobs", title: "Hobs", element: <Hobs />, chat: () => undefined, menu: { icon: "hobs", label: "Hobs", tab: 5 } },
+  { path: "/learned", title: "Learned", element: <Learned />, parent: "/hobs", chat: () => undefined, menu: { icon: "book", label: "Learned" } },
   { path: "/settings/delivery", title: "Settings", element: <Settings />, chat: () => undefined, menu: { icon: "settings", label: "Settings" } },
 
   { path: "/inbox/:deliveryId", title: "Files", element: <DeliveryAddress />, parent: "/artifacts", detail: true, chat: ({ deliveryId }, desk) => desk.state.deliveries?.find(d => d.id === deliveryId)?.bot },
@@ -93,9 +95,7 @@ export const pages: readonly Page[] = [
   { path: "/settings/system", title: "Settings", element: <SystemSettings />, chat: () => undefined, parent: "/settings/delivery" },
   { path: "/bots/new", title: "Add a hob", element: <AddHobPage />, parent: "/hobs", chat: () => undefined },
   { path: "/bots/:botId", element: <Conversation />, layout: "chat", parent: "/" },
-  { path: "/approvals", title: "Requests", element: <Requests />, parent: "/", chat: () => undefined },
   { path: "/approvals/:taskId", title: "Requests", element: <Request />, parent: "/", detail: true, chat: ({ taskId }, desk) => desk.taskRecords.find(task => task.id === taskId)?.actor.replace(/^bot:/, "") },
-  { path: "/learned", title: "Learned", element: <Learned />, parent: "/hobs", chat: () => undefined },
 
   // Old addresses.
   { path: "/inbox", element: <InboxAddress /> },
