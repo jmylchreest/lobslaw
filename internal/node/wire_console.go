@@ -1,7 +1,9 @@
 package node
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"log/slog"
 	"slices"
@@ -9,12 +11,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oklog/ulid/v2"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/console"
 	"github.com/jmylchreest/lobslaw/internal/gateway"
+	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/scheduler"
 	"github.com/jmylchreest/lobslaw/internal/tools"
@@ -377,8 +381,9 @@ func (a *memoryAdapter) ChangeMemory(ctx context.Context, owner, id string, text
 	if err := proto.Unmarshal(raw, &rec); err != nil {
 		return a.memoryFailure(err)
 	}
+	// Someone else's record answers as missing, so an ID's existence is not disclosed.
 	if owner == "" || rec.Owner != owner || rec.Retention == lobslawv1.Retention_RETENTION_SESSION {
-		return console.ErrForbidden
+		return types.ErrNotFound
 	}
 	if a.raft == nil {
 		return console.ErrUnavailable
@@ -389,7 +394,8 @@ func (a *memoryAdapter) ChangeMemory(ctx context.Context, owner, id string, text
 	}
 	replacementID := ""
 	if text != nil {
-		rec.Id = ""
+		// The same edit always writes the same replacement, so a retry after a failed delete adds no copy.
+		rec.Id = memoryReplacementID(rec.Timestamp, id, strings.TrimSpace(*text))
 		rec.Event = strings.TrimSpace(*text)
 		rec.Context = ""
 		rec.SourceIds = nil
@@ -423,6 +429,19 @@ func (a *memoryAdapter) ChangeMemory(ctx context.Context, owner, id string, text
 		return a.memoryFailure(err)
 	}
 	return nil
+}
+
+func memoryReplacementID(when *timestamppb.Timestamp, id, text string) string {
+	sum := sha256.Sum256([]byte(id + "\x00" + text))
+	at := time.Now()
+	if when != nil {
+		at = when.AsTime()
+	}
+	out, err := ulid.New(ulid.Timestamp(at), bytes.NewReader(sum[:]))
+	if err != nil {
+		return ids.New()
+	}
+	return out.String()
 }
 
 func (a *memoryAdapter) waitForMemoryChange(ctx context.Context, replacementID string, removed []string) error {

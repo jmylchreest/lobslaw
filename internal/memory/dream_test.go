@@ -906,3 +906,14 @@ func TestDreamDigestExcludesLocalOnlyCommitments(t *testing.T) {
 	}
 	requireOutboxStats(t, svc.store, 0, 0)
 }
+
+func TestConsolidationRetentionKeepsTranscriptsOutOfSavedMemory(t *testing.T) {
+	t.Parallel()
+	session, longTerm := lobslawv1.Retention_RETENTION_SESSION, lobslawv1.Retention_RETENTION_LONG_TERM
+	if got := consolidationRetention([]lobslawv1.Retention{session, session, longTerm}); got != session {
+		t.Fatalf("chat turns merged with a saved fact became %v", got)
+	}
+	if got := consolidationRetention([]lobslawv1.Retention{lobslawv1.Retention_RETENTION_EPISODIC, longTerm}); got != longTerm {
+		t.Fatalf("saved facts lost their tier: %v", got)
+	}
+}

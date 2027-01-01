@@ -427,7 +427,7 @@ func (d *DreamRunner) consolidate(ctx context.Context, candidates []scoredRecord
 		Id:                  "dream-" + ids.New(),
 		Embedding:           embedding,
 		Text:                summary,
-		Retention:           highestRetention(retentions),
+		Retention:           consolidationRetention(retentions),
 		SourceIds:           sourceIDs,
 		CreatedAt:           timestamppb.New(now),
 		Owner:               owner,
@@ -438,6 +438,16 @@ func (d *DreamRunner) consolidate(ctx context.Context, candidates []scoredRecord
 		Id:      consolidated.Id,
 		Payload: &lobslawv1.LogEntry_VectorRecord{VectorRecord: consolidated},
 	})
+}
+
+// consolidationRetention keeps a summary that draws on chat transcripts
+// a transcript itself, so transcript filters still leave its chat text out
+// of saved-memory recall; the saved facts it drew on keep their own records.
+func consolidationRetention(rs []lobslawv1.Retention) lobslawv1.Retention {
+	if slices.Contains(rs, lobslawv1.Retention_RETENTION_SESSION) {
+		return lobslawv1.Retention_RETENTION_SESSION
+	}
+	return highestRetention(rs)
 }
 
 // highestRetention returns the most durable retention among sources.
