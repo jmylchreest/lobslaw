@@ -293,6 +293,7 @@ func (a *memoryAdapter) ChangeMemory(ctx context.Context, owner, id string, text
 	if err != nil {
 		return a.memoryFailure(err)
 	}
+	replacementID := ""
 	if text != nil {
 		rec.Id = ""
 		rec.Event = strings.TrimSpace(*text)
@@ -302,8 +303,10 @@ func (a *memoryAdapter) ChangeMemory(ctx context.Context, owner, id string, text
 		if _, err := memory.Remember(ctx, a.raft, a.embedder, 0, &rec); err != nil {
 			return a.memoryFailure(err)
 		}
+		replacementID = rec.Id
 	}
-	for _, target := range append(plan.Matched, plan.Swept...) {
+	removed := slices.Concat(plan.Matched, plan.Swept)
+	for _, target := range removed {
 		for _, entry := range []*lobslawv1.LogEntry{
 			{Op: lobslawv1.LogOp_LOG_OP_DELETE, Id: target, Payload: &lobslawv1.LogEntry_VectorRecord{VectorRecord: &lobslawv1.VectorRecord{Id: target}}},
 			{Op: lobslawv1.LogOp_LOG_OP_DELETE, Id: target, Payload: &lobslawv1.LogEntry_EpisodicRecord{EpisodicRecord: &lobslawv1.EpisodicRecord{Id: target}}},
@@ -321,7 +324,51 @@ func (a *memoryAdapter) ChangeMemory(ctx context.Context, owner, id string, text
 			}
 		}
 	}
+	// Forwarded writes commit on the leader before this node's memory list sees them.
+	if err := a.waitForMemoryChange(ctx, replacementID, removed); err != nil {
+		return a.memoryFailure(err)
+	}
 	return nil
+}
+
+func (a *memoryAdapter) waitForMemoryChange(ctx context.Context, replacementID string, removed []string) error {
+	ctx, cancel := context.WithTimeout(ctx, memoryChangeWaitTimeout)
+	defer cancel()
+	ticker := time.NewTicker(memoryChangePollInterval)
+	defer ticker.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		ready := true
+		if replacementID != "" {
+			if _, err := a.store.Get(memory.BucketEpisodicRecords, replacementID); errors.Is(err, types.ErrNotFound) {
+				ready = false
+			} else if err != nil {
+				return err
+			}
+		}
+		for _, id := range removed {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			for _, bucket := range []string{memory.BucketEpisodicRecords, memory.BucketVectorRecords} {
+				if _, err := a.store.Get(bucket, id); err == nil {
+					ready = false
+				} else if !errors.Is(err, types.ErrNotFound) {
+					return err
+				}
+			}
+		}
+		if ready {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func (*memoryAdapter) memoryFailure(err error) error {

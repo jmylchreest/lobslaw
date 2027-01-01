@@ -123,7 +123,7 @@ func MemoryToolDefs() []*types.ToolDef {
 		{
 			Name:        "memory_write",
 			Path:        compute.BuiltinScheme + "memory_write",
-			Description: fmt.Sprintf("Commit a memory so future conversations can recall it. Use when the user shares a preference, fact about themselves, important decision, or something they explicitly ask you to remember. event is a short summary (one sentence); context is the full detail. Importance %d-%d (default %d). Tags help filtered recall later.", memory.MinImportance, memory.MaxImportance, memory.DefaultImportance),
+			Description: fmt.Sprintf("Save facts the owner asks you to remember here, using memory_write rather than soul_fragment_add. Use for preferences, facts about the owner, important decisions, and ordinary remember-this requests so future conversations can recall them. event is a short summary (one sentence); context is the full detail. Importance %d-%d (default %d). Tags help filtered recall later.", memory.MinImportance, memory.MaxImportance, memory.DefaultImportance),
 			ParametersSchema: []byte(fmt.Sprintf(`{
 				"type": "object",
 				"properties": {

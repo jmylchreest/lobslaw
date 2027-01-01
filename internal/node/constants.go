@@ -22,6 +22,8 @@ const (
 	pprofReadHeaderTimeout    time.Duration = 5 * time.Second
 	pprofShutdownTimeout      time.Duration = 2 * time.Second
 	toolBootstrapTimeout      time.Duration = 5 * time.Minute
+	memoryChangeWaitTimeout   time.Duration = 5 * time.Second
+	memoryChangePollInterval  time.Duration = 20 * time.Millisecond
 	toolVersionPreviewRunes   int           = 80
 	embedderInitTimeout       time.Duration = 30 * time.Minute
 	researchFindingImportance int32         = 7
