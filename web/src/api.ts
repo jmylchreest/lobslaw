@@ -33,7 +33,7 @@ export type Group = Require<Omit<REST<ConsoleGroupJson>, "revision"> & { revisio
 export type Routine = Require<REST<ConsoleRoutineJson>, "id" | "name" | "schedule" | "handler_ref" | "enabled">;
 export interface ScheduleReceipt {
   id: string; kind: "once" | "recurring"; turn_id: string; title: string; created_at: string;
-  status: string; due_at?: string; next_run?: string; schedule?: string;
+  status: string; outcome?: string; due_at?: string; next_run?: string; schedule?: string;
 }
 export type MemoryRecord = Require<REST<ConsoleMemoryRecordJson>, "id" | "kind" | "text">;
 export type InboxItem = Require<Omit<REST<ConsoleInboxItemJson>, "revision" | "tokens_used" | "kind" | "status"> & {

@@ -802,6 +802,10 @@ func (s *Scheduler) runTaskHandler(ctx context.Context, t *lobslawv1.ScheduledTa
 		t.Params["last_dispatch_status"] = ""
 	}
 	err := lifecycle.Recover(s.log, func() error { return handler(ctx, t) })
+	t.Params["last_run_outcome"] = ""
+	if errors.Is(err, ErrNeedsApproval) {
+		t.Params["last_run_outcome"] = OutcomeNeedsApproval
+	}
 	if err != nil {
 		t.Params["last_error"] = err.Error()
 		s.log.Error("scheduler: task handler error",
@@ -885,7 +889,7 @@ func (s *Scheduler) completeTask(ctx context.Context, t *lobslawv1.ScheduledTask
 		if merged.Params == nil {
 			merged.Params = map[string]string{}
 		}
-		for _, key := range []string{"last_error", "last_item_id", "last_dispatch_status"} {
+		for _, key := range []string{"last_error", "last_item_id", "last_dispatch_status", "last_run_outcome"} {
 			if value, ok := t.Params[key]; ok {
 				merged.Params[key] = value
 			}
@@ -1036,7 +1040,21 @@ func (s *Scheduler) runCommitmentHandler(ctx context.Context, c *lobslawv1.Agent
 		return
 	}
 
-	if err := handler(ctx, c); err != nil {
+	if err := handler(ctx, c); errors.Is(err, ErrNeedsApproval) {
+		// Completion already prevents re-firing; only annotate that terminal record.
+		if updated.Params == nil {
+			updated.Params = map[string]string{}
+		}
+		updated.Params["last_run_outcome"] = OutcomeNeedsApproval
+		revision := c.Revision + 1
+		if applyErr := s.applyClaim(&lobslawv1.LogEntry{
+			Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: c.Id,
+			Payload: &lobslawv1.LogEntry_Commitment{Commitment: updated}, ExpectedRevision: &revision,
+		}); applyErr != nil {
+			s.log.Error("scheduler: could not record approval outcome", "id", c.Id, "err", applyErr)
+		}
+		s.log.Warn("scheduler: commitment did not run: needed approval", "id", c.Id)
+	} else if err != nil {
 		s.log.Error("scheduler: commitment handler error (delivery lost — at-most-once)",
 			"id", c.Id, "handler_ref", c.HandlerRef, "err", err)
 	}

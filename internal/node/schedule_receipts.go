@@ -10,6 +10,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/console"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/scheduler"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
@@ -37,6 +38,9 @@ func commitmentReceipt(c *pb.AgentCommitment) console.ScheduleReceipt {
 	if row.Status == "pending" && memory.CommitmentClaimLive(c, time.Now()) {
 		row.Status = "dispatching"
 	}
+	if row.Status == "done" && c.Params["last_run_outcome"] == scheduler.OutcomeNeedsApproval {
+		row.Status = scheduler.OutcomeNeedsApproval
+	}
 	return row
 }
 
@@ -48,7 +52,7 @@ func (a *routineAdapter) ScheduleReceipts(ctx context.Context, owner, bot string
 			rows = append(rows, commitmentReceipt(record))
 		case *pb.ScheduledTaskRecord:
 			row := console.ScheduleReceipt{ID: record.Id, Kind: "recurring", TurnID: record.Params[turn.ChatScheduleTurnParam], Title: record.Name,
-				CreatedAt: record.CreatedAt.AsTime().UTC().Format(time.RFC3339Nano), Status: "paused", Schedule: record.Schedule}
+				CreatedAt: record.CreatedAt.AsTime().UTC().Format(time.RFC3339Nano), Status: "paused", Schedule: record.Schedule, Outcome: record.Params["last_run_outcome"]}
 			if record.Enabled {
 				row.Status = "scheduled"
 				if record.NextRun != nil {

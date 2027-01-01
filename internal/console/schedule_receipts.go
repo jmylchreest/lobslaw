@@ -14,6 +14,7 @@ type ScheduleReceipt struct {
 	TurnID    string `json:"turn_id"`
 	Title     string `json:"title"`
 	Status    string `json:"status"`
+	Outcome   string `json:"outcome,omitempty"`
 	CreatedAt string `json:"created_at"`
 	DueAt     string `json:"due_at,omitempty"`
 	NextRun   string `json:"next_run,omitempty"`
