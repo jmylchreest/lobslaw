@@ -183,8 +183,8 @@
 
 .hb-page>a,.hb-card a:not(.hb-btn) { text-decoration: underline; text-underline-offset: 3px; color: var(--hb-moss); }
 .hb-portrait { display: block; flex: none; object-fit: contain; border-radius: 50%; background: var(--hb-deep); }
-/* Narrow screens hide bare svg icons in chat headers; a drawn portrait is the hob's avatar, not an icon. */
-.hb-portrait.working { animation: hb-float 1s ease-in-out 2; }
+.hb-portrait.working { animation: hb-float 1s ease-in-out 2; outline: 2px solid var(--hb-moss-ring); outline-offset: 2px; }
+.hb-portrait.waiting { outline: 2px solid var(--hb-ember-ring); outline-offset: 2px; }
 .hb-portrait.delivered { animation: hb-float 2s ease-in-out 1; }
 @keyframes hb-float { 50% {transform:translateY(-2px)} }
 .hb .md { color: var(--hb-ink); font: inherit; min-width: 0; overflow-wrap: anywhere; }
