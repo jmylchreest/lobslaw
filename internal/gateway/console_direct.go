@@ -31,7 +31,7 @@ func protoSessionView(v console.SessionView) *pb.ConsoleSession {
 	return &pb.ConsoleSession{Id: v.ID, Channel: v.Channel, ChannelId: v.ChannelID, Title: v.Title, UserId: v.UserID, Messages: v.Messages, UpdatedAt: v.UpdatedAt}
 }
 func protoMessageView(v console.MessageView) *pb.ConsoleMessage {
-	return &pb.ConsoleMessage{Seq: v.Seq, Role: v.Role, Content: v.Content, ToolCalls: int32(v.ToolCalls), TurnId: v.TurnID}
+	return &pb.ConsoleMessage{Approvals: v.Approvals, Seq: v.Seq, Role: v.Role, Content: v.Content, ToolCalls: int32(v.ToolCalls), TurnId: v.TurnID}
 }
 func protoRoutineView(v console.RoutineView) *pb.ConsoleRoutine {
 	return &pb.ConsoleRoutine{Id: v.ID, Name: v.Name, Schedule: v.Schedule, HandlerRef: v.Handler, Enabled: v.Enabled, LastRun: v.LastRun, NextRun: v.NextRun, Prompt: v.Prompt}
@@ -40,7 +40,7 @@ func protoMemoryRecordView(v console.MemoryRecordView) *pb.ConsoleMemoryRecord {
 	return &pb.ConsoleMemoryRecord{Id: v.ID, Kind: v.Kind, Text: v.Text, Tags: v.Tags, Scope: v.Scope, CreatedAt: v.CreatedAt}
 }
 func protoPromptView(v console.PromptView) *pb.ConsolePrompt {
-	return &pb.ConsolePrompt{Id: v.ID, TurnId: v.TurnID, Reason: v.Reason, Channel: v.Channel, Decision: v.Decision, CreatedAt: v.CreatedAt.Format(time.RFC3339Nano), ExpiresAt: v.ExpiresAt.Format(time.RFC3339Nano), SessionId: v.SessionID, DeliveryFailed: v.DeliveryFailed, Action: v.Action, Resource: v.Resource}
+	return &pb.ConsolePrompt{Preview: v.Preview, Id: v.ID, TurnId: v.TurnID, Reason: v.Reason, Channel: v.Channel, Decision: v.Decision, CreatedAt: v.CreatedAt.Format(time.RFC3339Nano), ExpiresAt: v.ExpiresAt.Format(time.RFC3339Nano), SessionId: v.SessionID, DeliveryFailed: v.DeliveryFailed, Action: v.Action, Resource: v.Resource}
 }
 func protoToolInfo(v console.ToolInfo) *pb.ConsoleTool {
 	return &pb.ConsoleTool{Name: v.Name, Description: v.Description, Kind: v.Kind}

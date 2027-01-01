@@ -1090,3 +1090,23 @@ func TestSessionAppendRejectsInvalidStoredRoutingFloor(t *testing.T) {
 		t.Fatalf("refused append changed the session: %v, %v", stored, err)
 	}
 }
+
+func TestSessionRetainsApprovalOutcomes(t *testing.T) {
+	t.Parallel()
+	s := testSessionService(t, 0)
+	ref := SessionRef{Channel: "bot", ChannelID: "reviewer", UserID: "alice"}
+	for _, decision := range []string{"approved", "denied"} {
+		approval := &lobslawv1.ConsoleConfirmation{PromptId: decision, Action: "github:comment", Resource: "alice/repo#863 sha256:binding", Decision: decision, Preview: &lobslawv1.ApprovalPreview{Actor: "Code Reviewer", Label: "comment on", Target: "alice/repo #863", Body: "Exact comment."}}
+		if _, err := s.Append(t.Context(), ref, decision, []TranscriptMessage{{Role: "user", Content: "Post a comment."}, {Role: "assistant", Content: "Decision recorded.", Approvals: []*lobslawv1.ConsoleConfirmation{approval}}}); err != nil {
+			t.Fatal(err)
+		}
+		transcript, err := s.Load(t.Context(), ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := transcript[len(transcript)-1]
+		if len(last.Approvals) != 1 || !proto.Equal(last.Approvals[0], approval) {
+			t.Fatalf("lost approval: %+v", last)
+		}
+	}
+}

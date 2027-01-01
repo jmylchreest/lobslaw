@@ -205,6 +205,16 @@ func (h *TelegramHandler) promptDecisionText(ctx context.Context, p *Prompt) str
 			name = strings.Join(strings.Fields(bot.DisplayName), " ")
 		}
 	}
+	if preview := p.Preview; preview != nil {
+		text := name + " wants to " + preview.Label + " " + preview.Target
+		if preview.Body != "" {
+			text += "\n> " + strings.ReplaceAll(preview.Body, "\n", "\n> ")
+		}
+		for _, field := range preview.Fields {
+			text += "\n" + field.Label + ": " + field.Value
+		}
+		return text
+	}
 	text := name + " wants to " + promptActionLabel(p) + "."
 	if p.Reason != "" {
 		text += "\n" + plainPromptReason(p.Reason)

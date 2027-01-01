@@ -67,7 +67,8 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 	if strings.TrimSpace(message) == "" {
 		return status.Error(codes.InvalidArgument, "message is required")
 	}
-	if _, err := s.consoleOperations().Bot(ctx, claims, botID); err != nil {
+	bot, err := s.consoleOperations().Bot(ctx, claims, botID)
+	if err != nil {
 		return consoleRPCError(err)
 	}
 	turnID := ids.New()
@@ -172,15 +173,21 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 	// id down the wire for the console to render buttons against, and
 	// block until the person on the other end of the stream answers or
 	// the TTL fires.
+	var approvals []*pb.ConsoleConfirmation
 	for resp.NeedsConfirmation && s.cfg.Prompts != nil && !callerCannotAnswerPrompts(claims) {
 		ttl := s.cfg.ConfirmationTTL
 		if ttl <= 0 {
 			ttl = 5 * time.Minute
 		}
+		if resp.ConfirmationPreview != nil {
+			resp.ConfirmationPreview = proto.CloneOf(resp.ConfirmationPreview)
+			resp.ConfirmationPreview.Actor = bot.DisplayName
+		}
 		p, perr := s.cfg.Prompts.Create(NewPrompt{
 			KeepWaiting: true,
 			TurnID:      turnID,
 			Reason:      resp.ConfirmationReason,
+			Preview:     resp.ConfirmationPreview,
 			Channel:     botChannel,
 			SessionID:   botID,
 			TTL:         ttl,
@@ -199,6 +206,7 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 		emit("needs_confirmation", &pb.ConsoleConfirmation{
 			PromptId:         p.ID,
 			Reason:           resp.ConfirmationReason,
+			Preview:          resp.ConfirmationPreview,
 			Action:           resp.ConfirmationAction,
 			Resource:         resp.ConfirmationResource,
 			ExpiresInSeconds: 0,
@@ -213,17 +221,14 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 			})
 			return nil
 		}
+		approvals = append(approvals, resolvedChatApproval(p, decision))
 		if decision != PromptApproved {
-			text := fmt.Sprintf("Confirmation %s: %s", decision.String(), resp.ConfirmationReason)
+			resp.Reply = approvalDeniedReply
 			if decision == PromptTimedOut {
-				text = approvalCancelledReply
+				resp.Reply = approvalCancelledReply
 			}
-			emit("reply", &pb.ConsoleBotReply{
-				Text:           text,
-				ToolsUsed:      invokedToolNames(resp.ToolCalls),
-				ToolsAttempted: unconfirmedToolNames(resp.ToolCalls),
-			})
-			return nil
+			resp.NeedsConfirmation = false
+			break
 		}
 
 		emit("started", &pb.ConsoleProgress{Bot: botID, TurnId: turnID})
@@ -241,10 +246,10 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 
 	// Persisted once, complete, after the confirmation loop so an
 	// approved-and-resumed turn is not recorded twice in halves.
-	newTurn := newTurnMessages(resp.Messages, turnStart)
+	newTurn := chatApprovalMessages(resp, turnStart, approvals)
 	s.conv.Append(responseContext(ctx, resp), sessionRef, turnID, newTurn)
 
-	emitBotChatResult(emit, claims, resp, turnID, botID)
+	emitBotChatResult(emit, claims, resp, turnID, botID, approvals)
 	return nil
 }
 
@@ -275,7 +280,7 @@ func (s *Server) botChatHistory(ctx context.Context, claims *types.Claims, botID
 	return history
 }
 
-func emitBotChatResult(emit chatEmitter, claims *types.Claims, resp *turn.Response, turnID, botID string) {
+func emitBotChatResult(emit chatEmitter, claims *types.Claims, resp *turn.Response, turnID, botID string, approvals []*pb.ConsoleConfirmation) {
 	// Still needing confirmation here means the ask itself could not be
 	// raised — no prompt registry, or the loop was skipped. Say so
 	// rather than sending an empty reply the console would render as a
@@ -293,6 +298,7 @@ func emitBotChatResult(emit chatEmitter, claims *types.Claims, resp *turn.Respon
 
 	emit("reply", &pb.ConsoleBotReply{
 		Text:         resp.Reply,
+		Approvals:    approvals,
 		TurnId:       turnID,
 		ContextUsage: resp.ContextUsage.Proto(),
 		// Names, not a count. A count tells you a turn was busy; only

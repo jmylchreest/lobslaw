@@ -33,6 +33,7 @@ func (h *SlackHandler) sendConfirmationBlocks(ctx context.Context, r *slackRespo
 		TurnID:       req.TurnID,
 		SessionID:    session.ChannelID,
 		Reason:       resp.ConfirmationReason,
+		Preview:      resp.ConfirmationPreview,
 		Channel:      ChannelSlack,
 		ChannelID:    channel,
 		TTL:          ttl,
@@ -68,7 +69,8 @@ func (h *SlackHandler) sendConfirmationBlocks(ctx context.Context, r *slackRespo
 		})
 	}
 	_ = r.Prompt(ctx, Confirmation{
-		ID: p.ID, Reason: resp.ConfirmationReason, Action: p.Action, Resource: p.Resource, Options: options,
+		ID: p.ID, Reason: resp.ConfirmationReason,
+		Preview: resp.ConfirmationPreview, Action: p.Action, Resource: p.Resource, Options: options,
 	})
 }
 

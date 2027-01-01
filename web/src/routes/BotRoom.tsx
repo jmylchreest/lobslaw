@@ -2,6 +2,7 @@ import { personName } from "../lib/personName";
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ApprovalPreview, approvalOutcome, type ApprovalAsk } from "../components/ApprovalPreview";
 import { toolDisplayName } from "../toolNames";
 import { oneLine, reveal, revealProse } from "../lib/hiddenText";
 import { HELD_WHY, useHeldWhileNew } from "../lib/holdNew";
@@ -476,7 +477,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 return divider ? [divider, entry] : [entry];
               })}
               {presentation?.pending}
-              {ask && <Approval key={ask.id} ask={ask} quiet={presentation?.panel} onAnswered={() => answered(botId, ask.id)} />}
+              {ask && <Approval key={ask.id} ask={ask} quiet={presentation?.panel} onAnswered={approve => answered(botId, ask.id, approve)} />}
               {sendErr && <div className="chat-error" role="alert"><Err error={sendErr} />{interrupted && !busy && resumable && <button className="btn sm" onClick={() => { toComposer(room.current); void resumeTurn(botId, name); }}>Resume</button>}{interrupted && !busy && !resumable && <button className="btn sm" onClick={() => { toComposer(room.current); void sendMessage(botId, CONTINUE_INTERRUPTED, name, [], [], undefined, undefined, true); }}>Continue</button>}<button className="btn ghost sm" onClick={() => {
                 const last = [...said].reverse().find((message) => message.from === "me");
                 if (last) setDraft(last.text);
@@ -515,25 +516,25 @@ export function Approval({
   onAnswered,
   quiet,
 }: {
-  ask: { id: string; reason: string; action?: string; resource?: string };
-  onAnswered: () => void;
+  ask: ApprovalAsk;
+  onAnswered: (approve: boolean) => void;
   /** Beside a page: takes focus only from its own chat. */
   quiet?: boolean;
 }) {
   const group = useRef<HTMLDivElement>(null);
   const { pending, run } = useAsyncAction();
-  const [answered, setAnswered] = useState(false);
+  const [decision, setDecision] = useState(ask.decision);
+  const answered = !!decision && decision !== "pending";
   const busy = pending || answered;
   const [error, setError] = useState<Error | null>(null);
-  const [notice, setNotice] = useState("");
-  const { fresh, guard, box } = useHeldWhileNew(JSON.stringify([ask.id, ask.reason, ask.resource]));
+  const { fresh, guard, box } = useHeldWhileNew(JSON.stringify(ask));
   const reason = revealProse(ask.reason);
+  const label = ask.preview ? `${ask.preview.label} ${ask.preview.target}` : ask.reason;
 
   // Arriving never takes focus from typing, or puts it on an answer.
   useEffect(() => {
-    setNotice(`Needs your approval: ${reason}`);
     const typing = group.current?.closest(".chat")?.querySelector<HTMLTextAreaElement>(".composer textarea")?.value;
-    if (!quiet && !typing) moveFocus(null, group.current, {});
+    if (!answered && !quiet && !typing) moveFocus(null, group.current, {});
   }, [ask.id]);
 
   function answer(approve: boolean) {
@@ -544,14 +545,14 @@ export function Approval({
     run(async () => {
       try {
         await api.resolvePrompt(ask.id, approve);
-        setAnswered(true);
+        setDecision(approve ? "approved" : "denied");
         // Only if still here and nothing else has taken focus.
         const box = group.current;
         if (box && (document.activeElement === document.body || box.contains(document.activeElement))) toComposer(box);
-        onAnswered();
+        onAnswered(approve);
       } catch (e) {
         setError(e as Error);
-        setAnswered(false);
+        setDecision(undefined);
       }
     });
   }
@@ -564,14 +565,14 @@ export function Approval({
     // is not the same as answering it.
     <div ref={group} tabIndex={-1} className="ask" role="group" aria-labelledby={`ask-${ask.id}-title`} aria-describedby={`ask-${ask.id}-reason`}>
       {/* Announced the moment it arrives, for anyone not watching. */}
-      <div className="ask-hd" id={`ask-${ask.id}-title`}>
-        Needs your approval
+      <div className="ask-hd" role="status" id={`ask-${ask.id}-title`}>
+        {approvalOutcome(decision)}
       </div>
-      <span className="sr-only" role="status">{notice}</span>
+      {!answered && <span className="sr-only" role="status">{`Needs your approval: ${oneLine(label, revealProse)}`}</span>}
       <div className="ask-reason" id={`ask-${ask.id}-reason`}>
-        {reason}
+        {ask.preview ? <ApprovalPreview preview={ask.preview} /> : reason}
       </div>
-      {ask.resource && (
+      {!ask.preview && ask.resource && (
         // The exact operation, verbatim and monospaced. An approval
         // dialog that paraphrases what it is asking about is how you
         // end up approving something else.
@@ -583,7 +584,7 @@ export function Approval({
       {hasHiddenParts(ask) && <p className="ask-reason">{HIDDEN_NOTICE}</p>}
       {error && <Err error={error} />}
       <span id={`ask-${ask.id}-held`} className="sr-only">{fresh ? HELD_WHY : ""}</span>
-      <div ref={box} className="ask-btns">
+      {!answered && <div ref={box} className="ask-btns">
         <button
           data-no-autofocus
           aria-disabled={fresh || undefined}
@@ -591,7 +592,7 @@ export function Approval({
           className="btn primary sm"
           onClick={guard(() => answer(true))}
           disabled={busy}
-          aria-label={`Approve: ${oneLine(ask.reason, revealProse)}`}
+          aria-label={`Approve: ${oneLine(label, revealProse)}`}
         >
           {busy ? "…" : "Approve"}
         </button>
@@ -602,11 +603,11 @@ export function Approval({
           className="btn ghost sm"
           onClick={guard(() => answer(false))}
           disabled={busy}
-          aria-label={`Deny: ${oneLine(ask.reason, revealProse)}`}
+          aria-label={`Deny: ${oneLine(label, revealProse)}`}
         >
           Deny
         </button>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -626,7 +627,7 @@ function toEntry(m: TranscriptMessage): Entry | null {
   // `at` is filled in by the caller, which knows when the session was
   // last written; a sequence number alone cannot be compared against
   // the epoch timestamps everything else on the timeline uses.
-  return { kind: "said", id: `stored-${m.seq}`, from: m.role === "user" ? "me" : "bot", text, files: display.files, at: 0, durableTurnId: m.turn_id, debugOnly: m.role === "assistant" && !!m.tool_calls };
+  return { kind: "said", id: `stored-${m.seq}`, from: m.role === "user" ? "me" : "bot", text, approvals: m.approvals, files: display.files, at: 0, durableTurnId: m.turn_id, debugOnly: m.role === "assistant" && !!m.tool_calls };
 }
 
 /** Shown from the moment you hit Send until the reply lands.
@@ -691,6 +692,7 @@ function Said({ e, bot, portrait, debug = true, you }: { e: Extract<Entry, { kin
     <Message arriving={e.animate} data-message-id={e.id}>
       {portrait?.(bot.id, 32, e.pending ? "working" : undefined) ?? <Mascot id={bot.id} size={30} working={e.pending} />}
       <MessageBody name={bot.display_name || bot.id} time={time}>
+        {e.approvals?.map(approval => <Approval key={approval.promptId} ask={{ ...approval, id: approval.promptId || "", reason: approval.reason || "" }} quiet onAnswered={() => {}} />)}
         {/* A notice is our own generated sentence, not model output —
             rendering it as markdown would be pretending otherwise. */}
         <Collapse open={!!e.pending && !e.text} className="reply-thinking"><Working active={!!e.pending && !e.text} /></Collapse>

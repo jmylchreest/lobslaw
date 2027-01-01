@@ -153,3 +153,10 @@ describe("the account a page belongs to", () => {
     expect(fetch.mock.calls.map(([, init]) => init.headers["X-Hob-Account"])).toEqual([undefined, "user%3Azo%C3%AB", "user%3Azo%C3%AB"]);
   });
 });
+
+it.each(["prompt_id", "promptId"])("retains approval identities from %s transcript JSON", async (key) => {
+  const approval = { [key]: "decision-1", decision: "denied", preview: { label: "comment on", target: "alice/repo #863", body: "Exact text." } };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ messages: [{ role: "assistant", content: "Declined.", approvals: [approval] }] }))));
+  const messages = await api.transcript("bot:reviewer", true);
+  expect(messages[0].approvals?.[0]).toMatchObject({ promptId: "decision-1", decision: "denied", preview: approval.preview });
+});

@@ -49,8 +49,9 @@ type Message struct {
 	// and correlates to the originating assistant ToolCall.ID.
 	ToolCallID string
 	// PreparedToolCall is trusted continuation metadata, never provider input.
-	PreparedToolCall *PreparedToolCall `json:"-"`
-	BudgetPending    bool              `json:"-"`
+	PreparedToolCall *PreparedToolCall         `json:"-"`
+	Approvals        []*pb.ConsoleConfirmation `json:"-"`
+	BudgetPending    bool                      `json:"-"`
 }
 
 // PreparedToolCall freezes effective input while a confirmation waits.

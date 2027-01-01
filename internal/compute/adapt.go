@@ -96,6 +96,7 @@ func responseToTurn(resp *ProcessMessageResponse) *turn.Response {
 		ConfirmationAlwaysWithheld: resp.ConfirmationAlwaysWithheld,
 		ConfirmationLabels:         resp.ConfirmationLabels,
 		ConfirmationReason:         resp.ConfirmationReason,
+		ConfirmationPreview:        resp.ConfirmationPreview,
 		RoutingFloor:               resp.RoutingFloor,
 	}
 }

@@ -155,6 +155,7 @@ func MessageToProto(m Message) *lobslawv1.SessionMessage {
 		Content:             m.Content,
 		ToolCallId:          m.ToolCallID,
 		BudgetPending:       m.BudgetPending,
+		Approvals:           m.Approvals,
 	}
 	if p := m.PreparedToolCall; p != nil {
 		out.PreparedToolCall = &lobslawv1.PreparedToolCall{CallId: p.CallID, ToolName: p.ToolName, TurnId: p.TurnID, OriginalArguments: p.OriginalArguments, Params: maps.Clone(p.Params), DispatchKind: p.DispatchKind}
@@ -183,6 +184,7 @@ func MessageFromProto(m *lobslawv1.SessionMessage) Message {
 		Content:             m.Content,
 		ToolCallID:          m.ToolCallId,
 		BudgetPending:       m.BudgetPending,
+		Approvals:           m.Approvals,
 	}
 	if p := m.PreparedToolCall; p != nil {
 		out.PreparedToolCall = &PreparedToolCall{CallID: p.CallId, ToolName: p.ToolName, TurnID: p.TurnId, OriginalArguments: p.OriginalArguments, Params: maps.Clone(p.Params), DispatchKind: p.DispatchKind}

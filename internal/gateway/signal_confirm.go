@@ -75,6 +75,7 @@ func (h *SignalHandler) raiseConfirmation(ctx context.Context, req turn.Request,
 		TurnID:       req.TurnID,
 		SessionID:    session.ChannelID,
 		Reason:       resp.ConfirmationReason,
+		Preview:      resp.ConfirmationPreview,
 		Channel:      ChannelSignal,
 		ChannelID:    sender,
 		TTL:          ttl,
@@ -96,7 +97,8 @@ func (h *SignalHandler) raiseConfirmation(ctx context.Context, req turn.Request,
 		options, scoped = []ConfirmationOption{{Verb: "deny", Label: "Deny"}}, false
 	}
 	stamp, err := h.sendStamped(ctx, sender, signalPromptText(Confirmation{
-		ID: p.ID, Reason: resp.ConfirmationReason, Action: p.Action, Resource: p.Resource, Options: options,
+		ID: p.ID, Reason: resp.ConfirmationReason,
+		Preview: resp.ConfirmationPreview, Action: p.Action, Resource: p.Resource, Options: options,
 	}))
 	if err != nil {
 		// Nobody saw the question, so nobody can answer it.

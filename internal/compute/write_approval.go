@@ -7,6 +7,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
 
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -239,6 +240,7 @@ type ConfirmationRequest struct {
 	Action   string
 	Resource string
 	Summary  string
+	Preview  *pb.ApprovalPreview
 	// Grantable reports whether an answer to this may be REMEMBERED.
 	//
 	// Separate from Resource because the two questions are different,

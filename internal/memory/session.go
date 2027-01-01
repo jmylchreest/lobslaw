@@ -60,9 +60,10 @@ var ErrNotLeader = errors.New("memory: not the raft leader")
 // A thin adapter wires the two at the gateway boundary, the same way
 // EpisodicTurn does.
 type TranscriptMessage struct {
-	Seq                 uint64                        `json:"-"`
-	UntrustedExposure   bool                          `json:"-"`
-	ConnectorProvenance lobslawv1.ConnectorProvenance `json:"-"`
+	Approvals           []*lobslawv1.ConsoleConfirmation `json:"-"`
+	Seq                 uint64                           `json:"-"`
+	UntrustedExposure   bool                             `json:"-"`
+	ConnectorProvenance lobslawv1.ConnectorProvenance    `json:"-"`
 	TurnID              string
 	Role                string
 	Content             string
@@ -678,6 +679,7 @@ func toProtoMessage(id string, seq uint64, turnID string, now *timestamppb.Times
 		UntrustedExposure:   m.UntrustedExposure,
 		ConnectorProvenance: m.ConnectorProvenance,
 		Content:             m.Content,
+		Approvals:           m.Approvals,
 		ToolCallId:          m.ToolCallID,
 		TurnId:              turnID,
 		Timestamp:           now,
@@ -700,6 +702,7 @@ func fromProtoMessage(msg *lobslawv1.SessionMessage) TranscriptMessage {
 		UntrustedExposure:   msg.UntrustedExposure,
 		ConnectorProvenance: msg.ConnectorProvenance,
 		Content:             msg.Content,
+		Approvals:           msg.Approvals,
 		ToolCallID:          msg.ToolCallId,
 	}
 	for _, tc := range msg.ToolCalls {

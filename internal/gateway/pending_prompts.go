@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/console"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
@@ -150,4 +151,23 @@ func (s *Server) resumeResolvedPrompt(p *Prompt) {
 			s.cfg.Slack.resumeAfterApproval(ctx, p, thread)
 		}
 	})
+}
+
+const approvalDeniedReply = "You declined the approval, so I didn’t carry out that action."
+
+func resolvedChatApproval(p *Prompt, decision PromptDecision) *pb.ConsoleConfirmation {
+	return &pb.ConsoleConfirmation{PromptId: p.ID, Reason: p.Reason, Action: p.Action, Resource: p.Resource, Preview: p.Preview, Decision: decision.String()}
+}
+
+// chatApprovalMessages retains the final reply and its decisions in the same durable turn.
+func chatApprovalMessages(resp *turn.Response, start int, approvals []*pb.ConsoleConfirmation) []turn.Message {
+	messages := newTurnMessages(resp.Messages, start)
+	if len(approvals) == 0 {
+		return messages
+	}
+	if len(messages) == 0 || messages[len(messages)-1].Role != "assistant" || messages[len(messages)-1].Content != resp.Reply {
+		messages = append(messages, turn.Message{Role: "assistant", Content: resp.Reply})
+	}
+	messages[len(messages)-1].Approvals = approvals
+	return messages
 }

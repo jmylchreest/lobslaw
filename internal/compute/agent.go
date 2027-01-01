@@ -626,7 +626,8 @@ type ProcessMessageResponse struct {
 	// fine here" is answered once.
 	ConfirmationLabels []commandrisk.RiskLabel
 
-	ConfirmationReason string
+	ConfirmationPreview *pb.ApprovalPreview
+	ConfirmationReason  string
 
 	// RoutingFloor is the execution floor after this turn; a resume stays at or above it.
 	RoutingFloor types.TrustTier
@@ -1402,6 +1403,7 @@ func (a *Agent) dispatchToolRound(ctx context.Context, req ProcessMessageRequest
 		if confirmation != nil {
 			resp.NeedsConfirmation = true
 			resp.ConfirmationReason = confirmation.Reason
+			resp.ConfirmationPreview = confirmation.Preview
 			resp.ConfirmationAction = confirmation.Action
 			resp.ConfirmationResource = confirmation.Resource
 			resp.ConfirmationGrantable = confirmation.Grantable
@@ -1454,6 +1456,7 @@ func (a *Agent) resumeToolCalls(ctx context.Context, req ProcessMessageRequest, 
 					// channel can ask it, instead of looping here.
 					resp.NeedsConfirmation = true
 					resp.ConfirmationReason = confirmation.Reason
+					resp.ConfirmationPreview = confirmation.Preview
 					resp.ConfirmationAction = confirmation.Action
 					resp.ConfirmationResource = confirmation.Resource
 					resp.ConfirmationGrantable = confirmation.Grantable
@@ -2315,6 +2318,7 @@ const syntheticArgPrefix = "__"
 // confirmation is about spend, not about an operation, so there is
 // nothing a channel could sensibly offer to remember.
 type pendingConfirmation struct {
+	Preview  *pb.ApprovalPreview
 	Reason   string
 	Action   string
 	Resource string
@@ -2537,7 +2541,7 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 			inv.Error = err.Error()
 			action, resource, grantable, labels := confirmationOperation(err, tc.Name)
 			return inv, &pendingConfirmation{
-				Reason: confirmationReason(err), Action: action,
+				Reason: confirmationReason(err), Preview: confirmationPreview(err), Action: action,
 				Resource: resource, Grantable: grantable, Labels: labels, AlwaysWithheld: alwaysWithheld(err),
 			}, nil
 		}
@@ -2675,7 +2679,7 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 				inv.prepared = &PreparedToolCall{CallID: tc.ID, ToolName: tc.Name, TurnID: req.TurnID, OriginalArguments: tc.Arguments, Params: maps.Clone(params), DispatchKind: "skill", Approvals: approvals.snapshot()}
 				action, resource, grantable, labels := confirmationOperation(err, tc.Name)
 				return inv, &pendingConfirmation{
-					Reason: confirmationReason(err), Action: action,
+					Reason: confirmationReason(err), Preview: confirmationPreview(err), Action: action,
 					Resource: resource, Grantable: grantable, Labels: labels, AlwaysWithheld: alwaysWithheld(err),
 				}, nil
 			}
@@ -2960,6 +2964,13 @@ func alwaysWithheld(err error) bool {
 // invocation requires confirmation: rule \"x\" matched" tells the
 // operator nothing they did not already know, and the part after the
 // colon is the rule's own reason, which is what they wrote it for.
+func confirmationPreview(err error) *pb.ApprovalPreview {
+	if cr, ok := errors.AsType[*ConfirmationRequest](err); ok {
+		return cr.Preview
+	}
+	return nil
+}
+
 func confirmationReason(err error) string {
 	var cr *ConfirmationRequest
 	if errors.As(err, &cr) && cr.Summary != "" {

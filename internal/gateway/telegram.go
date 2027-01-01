@@ -859,6 +859,7 @@ func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Reques
 		TurnID:       req.TurnID,
 		SessionID:    session.ChannelID,
 		Reason:       resp.ConfirmationReason,
+		Preview:      resp.ConfirmationPreview,
 		Channel:      "telegram",
 		ChannelID:    strconv.FormatInt(chatID, 10),
 		TTL:          ttl,
@@ -893,7 +894,8 @@ func (h *TelegramHandler) sendConfirmationKeyboard(chatID int64, req turn.Reques
 		})
 	}
 	_ = (&telegramResponder{h: h, chatID: chatID}).Prompt(context.Background(), Confirmation{
-		ID: p.ID, Reason: resp.ConfirmationReason, Action: p.Action, Resource: p.Resource, Options: options,
+		ID: p.ID, Reason: resp.ConfirmationReason,
+		Preview: resp.ConfirmationPreview, Action: p.Action, Resource: p.Resource, Options: options,
 	})
 }
 

@@ -6,7 +6,7 @@ import type {
  ConsoleInboxItemJson, ConsoleToolJson, ConsoleCapabilityJson, ConsoleSessionJson,
  ConsoleMessageJson, ConsolePromptJson, ConsoleLearnedChangeJson, ConsoleLearnedReviewJson,
  TaskApprovalRecordJson, SessionMessageJson, TurnToolInvocationJson, ConsoleBotReplyJson, ConsoleContextUsageJson,
- InboxStatusJson, InboxKindJson,
+ InboxStatusJson, InboxKindJson, ConsoleConfirmationJson,
 } from "./gen/lobslaw/v1/lobslaw_pb";
 
 import { clearLocalPush } from "./pushBinding";
@@ -66,9 +66,15 @@ export type ContextUsage = ConsoleContextUsageJson;
 
 // Older, non-durable bot replies used snake-case REST counters. New evidence
 // replies use generated protobuf JSON consistently, locally and over peers.
+// Transcript REST and streamed protobuf JSON retain the same decision identity.
+function approvalReceipt(value: ConsoleConfirmationJson & { prompt_id?: string }): ConsoleConfirmationJson {
+  return { ...value, promptId: value.promptId ?? value.prompt_id };
+}
+
 export function botReply(data: Record<string, unknown>): BotReply {
   return {
     ...data,
+    approvals: (data.approvals as (ConsoleConfirmationJson & { prompt_id?: string })[] | undefined)?.map(approvalReceipt),
     toolsUsed: (data.toolsUsed ?? data.tools_used) as string[] | undefined,
     toolsAttempted: (data.toolsAttempted ?? data.tools_attempted) as string[] | undefined,
     tokensUsed: String(data.tokensUsed ?? data.tokens_used ?? "0"),
@@ -459,10 +465,10 @@ export const api = {
       `/v1/bots/${encodeURIComponent(botId)}/sessions`,
     ).then((r) => r.sessions ?? []),
 
-  transcript: (sessionId: string, chat = false) =>
+  transcript: (sessionId: string, chat = false): Promise<TranscriptMessage[]> =>
     request<{ messages: TranscriptMessage[] }>(
       `/v1/sessions/${encodeURIComponent(sessionId)}${chat ? "?chat=1" : ""}`,
-    ).then((r) => r.messages ?? []),
+    ).then((r) => (r.messages ?? []).map(message => ({ ...message, approvals: message.approvals?.map(approvalReceipt) }))),
 };
 
 export async function streamChat(
