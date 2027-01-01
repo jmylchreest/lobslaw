@@ -279,7 +279,6 @@ var allBuckets = []string{
 	BucketSessionLeases,
 	BucketPrompts,
 	BucketTaskApprovals,
-	bucketWaitingTasks,
 	bucketTaskHistory,
 	bucketInboxActivity,
 	bucketInboxNotifications,

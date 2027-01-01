@@ -358,15 +358,7 @@ func (s *TaskApprovalStore) ListTaskApproval(ctx context.Context, q *pb.ListTask
 	out := &pb.ListTaskApprovalResponse{}
 	pageBytes := 0
 	stop := errors.New("page complete")
-	scan := func(fn func(string, []byte) error) error {
-		return s.store.ForEach(BucketTaskApprovals, fn)
-	}
-	if q.WaitingOnly {
-		scan = func(fn func(string, []byte) error) error {
-			return s.store.forEachWaitingTask(ctx, q.Owner, q.AfterId, s.now(), fn)
-		}
-	}
-	err := scan(func(id string, raw []byte) error {
+	err := s.store.ForEach(BucketTaskApprovals, func(id string, raw []byte) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

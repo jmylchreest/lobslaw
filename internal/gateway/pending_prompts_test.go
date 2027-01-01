@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -127,7 +126,7 @@ func TestWebChatDecisionWaitsPastConfiguredTimeout(t *testing.T) {
 		time.Sleep(6 * time.Minute)
 		synctest.Wait()
 		p, err := reg.Get(id)
-		if err != nil || p.Decision != PromptPending || !p.ExpiresAt.IsZero() {
+		if err != nil || p.Decision != PromptPending || p.ExpiresAt.Sub(p.CreatedAt) != KeepWaitingBackstop {
 			t.Fatalf("owner decision expired: %+v %v", p, err)
 		}
 		cancel()
@@ -349,7 +348,20 @@ func TestTaskApprovalDeliveryFailureVisibleInConsole(t *testing.T) {
 	if err != nil || !view.DeliveryFailed || len(view.Prompts) != 0 {
 		t.Fatalf("task delivery failure not visible: %+v %v", view, err)
 	}
+	// One failure retries on the next tick; a second waits out a backoff rather than raising a prompt every tick.
+	if err := h.DispatchNotifications(t.Context(), empty); err == nil {
+		t.Fatal("second failed task send was hidden")
+	}
 	blocked = false
+	if err := h.DispatchNotifications(t.Context(), empty); err != nil {
+		t.Fatal(err)
+	}
+	if view, err = s.consoleOperations().PendingPrompts(t.Context(), &types.Claims{UserID: "alice"}); err != nil || !view.DeliveryFailed {
+		t.Fatalf("retried inside backoff: %+v %v", view, err)
+	}
+	h.notificationMu.Lock()
+	clear(h.notificationRetry)
+	h.notificationMu.Unlock()
 	if err := h.DispatchNotifications(t.Context(), empty); err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +505,7 @@ func TestRestartRetiresOnlyItsOwnersWaitingPrompt(t *testing.T) {
 				t.Fatal(readErr)
 			}
 			if owner == "bob" {
-				if !errors.Is(err, ErrPromptNotFound) || current.Decision != PromptPending {
+				if err != nil || current.Decision != PromptPending {
 					t.Fatalf("restart cancelled another owner's prompt: %+v %v", current, err)
 				}
 				return

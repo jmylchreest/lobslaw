@@ -299,6 +299,7 @@ type TelegramHandler struct {
 	taskDecisionWake       chan struct{}
 	taskNoticePending      map[string]*telegramTaskNoticeState
 	notificationRetry      map[string]time.Time
+	decisionFailures       map[string]int
 	cfg                    TelegramConfig
 	runner                 turn.Runner
 	log                    *slog.Logger
@@ -496,6 +497,7 @@ func NewTelegramHandler(cfg TelegramConfig, runner turn.Runner) (*TelegramHandle
 	}
 	h := &TelegramHandler{
 		notificationRetry: make(map[string]time.Time),
+		decisionFailures:  make(map[string]int),
 		taskDecisionWake:  make(chan struct{}, 1),
 		cfg:               cfg,
 		runner:            runner,

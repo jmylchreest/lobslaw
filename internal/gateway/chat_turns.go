@@ -166,12 +166,12 @@ func (t *chatTurns) open(ctx context.Context, loginPath string) error {
 		t.lastOrder = max(t.lastOrder, turn.Order)
 		if turn.State == "waiting" && t.retirePrompt != nil {
 			var prompt pb.ConsoleConfirmation
+			// One stuck approval must not keep the gateway down; the prompt's own expiry retires it.
 			if err := protojson.Unmarshal(turn.Data, &prompt); err != nil {
-				return fmt.Errorf("chat journal: decode interrupted approval: %w", err)
-			}
-			if prompt.PromptId != "" {
+				t.log.Warn("chat journal: decode interrupted approval", "record", file.Name(), "err", err)
+			} else if prompt.PromptId != "" {
 				if err := t.retirePrompt(ctx, turn.Owner, prompt.PromptId); err != nil {
-					return fmt.Errorf("chat journal: retire interrupted approval: %w", err)
+					t.log.Warn("chat journal: retire interrupted approval", "record", file.Name(), "prompt_id", prompt.PromptId, "err", err)
 				}
 			}
 		}

@@ -8,7 +8,6 @@ import (
 
 // Package policy defaults, resource limits, and protocol bounds.
 const (
-	bucketWaitingTasks                          = "task_waiting_v1"
 	episodicFieldRetention                      = 7
 	reembedNormTolerance          float64       = 1e-5
 	searchCancelCheckInterval     int           = 256
@@ -63,10 +62,12 @@ const (
 	reembedApplyTimeout           time.Duration = 5 * time.Second
 	rebindApplyTimeout            time.Duration = 5 * time.Second
 	promptApplyTimeout            time.Duration = 5 * time.Second
-	pinnedApplyTimeout            time.Duration = 5 * time.Second
-	enrolmentApplyTimeout         time.Duration = 5 * time.Second
-	DefaultEpisodicApplyTimeout   time.Duration = 5 * time.Second
-	archiveApplyTimeout           time.Duration = 30 * time.Second
+	// keepWaitingBackstop matches the gateway's: a lost turn's approval still expires.
+	keepWaitingBackstop         time.Duration = 24 * time.Hour
+	pinnedApplyTimeout          time.Duration = 5 * time.Second
+	enrolmentApplyTimeout       time.Duration = 5 * time.Second
+	DefaultEpisodicApplyTimeout time.Duration = 5 * time.Second
+	archiveApplyTimeout         time.Duration = 30 * time.Second
 )
 
 // Packed protobuf float values occupy four bytes on the wire.
@@ -109,3 +110,6 @@ const contractSessionFloor uint32 = 19
 
 // ContractSessionFloor admits session execution floors for producers outside memory.
 const ContractSessionFloor = contractSessionFloor
+
+// promptResolveAttempts bounds retries when only the delivery status changed underneath an answer.
+const promptResolveAttempts = 3

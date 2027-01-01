@@ -189,6 +189,13 @@ func (h *TelegramHandler) deliverWaitingDecisions(ctx context.Context, chat int6
 		if receipt := state.Decisions[key]; receipt.MessageID != 0 {
 			continue
 		}
+		retryKey := h.notificationStateKey(chat) + "/decision/" + key
+		h.notificationMu.Lock()
+		retry := h.notificationRetry[retryKey]
+		h.notificationMu.Unlock()
+		if time.Now().Before(retry) {
+			continue
+		}
 		// Recheck after the paged scan, which may have raced a console decision or expiry.
 		current, err := h.cfg.TaskApprovals.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Owner: owner, Id: id})
 		if err != nil {
@@ -224,9 +231,14 @@ func (h *TelegramHandler) deliverWaitingDecisions(ctx context.Context, chat int6
 			if errors.Is(err, errNoticeHeld) {
 				break
 			}
+			h.backOffDecision(retryKey)
 			errs = append(errs, err)
 			continue
 		}
+		h.notificationMu.Lock()
+		delete(h.notificationRetry, retryKey)
+		delete(h.decisionFailures, retryKey)
+		h.notificationMu.Unlock()
 		if messageID <= 0 {
 			errs = append(errs, errors.New("telegram task decision has no delivery receipt"))
 			continue
@@ -276,4 +288,20 @@ func (h *TelegramHandler) clearTaskDeliveryFailures(ctx context.Context, chat in
 		}
 	}
 	return nil
+}
+
+// backOffDecision lets one failed send retry on the next tick, then waits from two minutes, doubling to an hour, so a blocked chat does not raise a prompt every tick.
+func (h *TelegramHandler) backOffDecision(key string) {
+	h.notificationMu.Lock()
+	defer h.notificationMu.Unlock()
+	if h.decisionFailures == nil {
+		h.decisionFailures = make(map[string]int)
+	}
+	if h.notificationRetry == nil {
+		h.notificationRetry = make(map[string]time.Time)
+	}
+	h.decisionFailures[key]++
+	if n := h.decisionFailures[key]; n > 1 {
+		h.notificationRetry[key] = time.Now().Add(min(decisionRetryFirst<<min(n-2, 5), decisionRetryMax))
+	}
 }

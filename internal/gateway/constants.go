@@ -11,7 +11,12 @@ const (
 	DefaultTelegramEditWindow      = 15 * time.Minute
 	continuationLeaseRetryInterval = time.Second
 	// DefaultPromptTTL bounds unanswered confirmations across all channels.
-	DefaultPromptTTL            time.Duration = 15 * time.Minute
+	DefaultPromptTTL time.Duration = 15 * time.Minute
+	// decisionRetryFirst and decisionRetryMax bound the wait between failed Telegram decision sends.
+	decisionRetryFirst time.Duration = 2 * time.Minute
+	decisionRetryMax   time.Duration = time.Hour
+	// KeepWaitingBackstop retires a waiting approval whose turn was lost with its node.
+	KeepWaitingBackstop         time.Duration = 24 * time.Hour
 	promptIDBytes               int           = 16
 	restStatusNeedsConfirmation               = "needs_confirmation"
 	restReadTimeout             time.Duration = 30 * time.Second

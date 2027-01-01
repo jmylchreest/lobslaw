@@ -158,6 +158,7 @@ func (h *TelegramHandler) dispatchChatPages(ctx context.Context, chat int64, own
 	for key, at := range h.notificationRetry {
 		if time.Since(at) > 24*time.Hour {
 			delete(h.notificationRetry, key)
+			delete(h.decisionFailures, key)
 		}
 	}
 	h.notificationMu.Unlock()
