@@ -29,7 +29,7 @@ const nothingDue = { read: "No upcoming runs", loading: "Checking for upcoming r
 const dueLater = { read: "Nothing in the next seven days. Next run", loading: "Checking for upcoming runs… Next known run", failed: "Next known run" };
 
 export function Schedules() {
-  const { state, team, bots, mutate, setMessage, user, userName } = useDesk();
+  const { state, team, bots, mutate, setMessage, reload, user, userName } = useDesk();
   const phone = usePhoneLayout();
   const zone = scheduleZone(state.prefs.timezone);
   const { histories, history, refresh } = useRoutineHistories();
@@ -123,6 +123,7 @@ export function Schedules() {
     {editingRoutine && <RoutineScheduleEditor botId={editingRoutine.bot} id={editingRoutine.id} onClose={() => setEditingRoutine(undefined)} onSaved={() => {
       setEditingRoutine(undefined);
       refresh();
+      void reload();
     }} />}
     <Columns>
       <Section title={schedules.length ? "On repeat" : "Start with an example"}>

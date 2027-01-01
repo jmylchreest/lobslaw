@@ -4,4 +4,5 @@
 .hb-routine-editor label { min-height: 44px; }
 .hb-routine-editor form > div { display: flex; flex-wrap: wrap; gap: 12px; }
 .hb-routine-editor .hb-btn { white-space: normal; }
+.hb-routine-editor .hb-new-job-foot { position: sticky; bottom: 0; padding-top: 12px; background: var(--hb-card); }
 @media (max-width: 660px) { .hb-routine-editor dialog { padding: 16px; } }
