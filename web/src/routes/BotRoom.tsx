@@ -28,7 +28,7 @@ import { LiveJobCard } from "../features/live-job-card";
 import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../lib/liveJobs";
 import type { Progress } from "../lib/model";
 import { jobCommand } from "../lib/newJobDraft";
-import { RoutineEditor } from "../components/RoutineEditor";
+import { RoutineScheduleEditor } from "../features/routine-schedule-editor";
 import { cadenceText } from "../lib/scheduleReceiptTime";
 import { clock } from "../lib/presentation";
 import { placeAt, placedLine, type Place } from "../lib/place";
@@ -966,7 +966,7 @@ function Routines({ botId, active, controls }: { botId: string; active: boolean;
           ? "Open a routine to change its job, timing or hob, or delete it. Past results stay in the conversation."
           : "Ask this agent to pause, resume, change, or stop a routine. Results appear in the conversation; use schedule_get to inspect its last dispatch and checkpoint."}
       </p>
-      {editing && <RoutineEditor key={editing} botId={botId} id={editing} onClose={() => setEditing(undefined)} onSaved={() => { setEditing(undefined); reload(); }} />}
+      {editing && <RoutineScheduleEditor key={editing} botId={botId} id={editing} onClose={() => setEditing(undefined)} onSaved={() => { setEditing(undefined); reload(); }} />}
       {changeError && <Err error={changeError} />}
       {error ? (
         <Err error={error} />

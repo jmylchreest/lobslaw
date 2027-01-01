@@ -46,7 +46,7 @@ vi.mock("../../components/RoutineEditor", () => ({ RoutineEditor: (props: typeof
 vi.mock("../../api", async original => ({ ...await original<typeof import("../../api")>(), request: vi.fn() }));
 vi.mock("../../frame/WorkspaceHeader", () => ({ usePhoneLayout: () => fixture.phone }));
 vi.mock("../../frame/DeskProvider", () => ({ useDesk: () => ({
-  state: { prefs: { timezone: "UTC" }, schedules: [], monitors: [], jobs: [] }, bots: [], team: undefined, mutate: vi.fn(), setMessage: vi.fn(),
+  state: { prefs: { timezone: "UTC" }, schedules: [], monitors: [], jobs: [] }, bots: [], team: undefined, mutate: vi.fn(), setMessage: vi.fn(), reload: vi.fn(),
 }) }));
 const routine: RoutineHistory = { id: "routine", source: "bot", owner: "alice", bot: "fern", title: "Bins", timezone: "Europe/London", schedule: "CRON_TZ=Europe/London 0 9 * * 1", paused: false, history: [] };
 async function render() {
