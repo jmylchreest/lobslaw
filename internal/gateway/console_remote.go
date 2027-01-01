@@ -50,6 +50,7 @@ var consoleQueries = []consoleOperation{
 	{"transcript", "transcript", http.MethodGet, "/v1/sessions/{id}", false},
 	{"routines", "routines", http.MethodGet, "/v1/bots/{id}/routines", false},
 	{"memory", "memory", http.MethodGet, "/v1/bots/{id}/memory", false},
+	{"prompts", "prompts", http.MethodGet, "/v1/prompts/", false},
 	{"prompt", "prompt", http.MethodGet, "/v1/prompts/{id}", false},
 	{"plan_window", "plan", http.MethodGet, "/v1/plan", false},
 }

@@ -156,6 +156,7 @@ func (n *Node) wireGateway() error {
 		Users:                n.cfg.Users,
 		Telegram:             tg,
 		Slack:                sl,
+		Signal:               n.signalHandler,
 		Webhooks:             webhooks,
 		Prompts:              n.promptRegistry,
 		TaskApprovals:        n.taskApprovalAPI(),
@@ -499,7 +500,7 @@ func (n *Node) wireSignal(ch config.GatewayChannelConfig, runner turn.Runner) er
 	if err != nil {
 		return err
 	}
-	n.signal = sc
+	n.signal, n.signalHandler = sc, h
 	return nil
 }
 

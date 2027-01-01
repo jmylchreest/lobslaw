@@ -221,10 +221,14 @@ func TestTheNoticeSaysHowManyAndWhatToRun(t *testing.T) {
 		t.Fatalf("got %d notices", len(got))
 	}
 	text := got[0].Text
-	for _, want := range []string{"3 skills", "2 refinements", "lobslaw learned pending"} {
+	for _, want := range []string{"3 skills", "2 refinements", "Learned proposals in the console", "/learned"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("notice = %q; missing %q", text, want)
 		}
+	}
+	// A5: the operator CLI must not appear in the footer; the console link is the path.
+	if strings.Contains(text, "lobslaw") {
+		t.Errorf("footer still references the operator CLI (A5): %q", text)
 	}
 	// One line: notices share a turn with a real reply, so a paragraph
 	// is a notice that has become the message.

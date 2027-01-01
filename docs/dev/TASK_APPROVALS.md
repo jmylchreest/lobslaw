@@ -652,3 +652,11 @@ sequenceDiagram
     Gateway->>Tasks: TaskRunner Resume then Finish or Pause
     Gateway-->>Caller: 200 result / 202 another approval / 409 terminal failure
 ```
+
+## Home and Requests
+
+Both surfaces offer Approve and Deny for a waiting task invocation, with its
+operation and effective parameters visible. Approve is a revision-checked, one-time
+answer. Budget extensions still need the request's full review. Chat confirmations
+use the separate owner-visible prompt list described in [Gateway](GATEWAY.md#owner-decision-surfaces);
+answering a chat confirmation never creates a reusable task grant.

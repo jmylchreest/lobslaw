@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import type { TaskApproval } from "../../api";
+import { TaskDecisionButtons } from "../pending-decisions";
 import { RequestActions } from "../request-actions";
 import { HobPortrait } from "../hob-portrait";
 import type { Job } from "../../lib/model";
@@ -37,6 +38,7 @@ export function RequestCard({ bot, name, job, approval, demo, question, onLater,
     </div>
     <p>{copy.detail}</p>
     <div className="hb-request-card-actions">
+      {approval && <TaskDecisionButtons task={approval} />}
       {question === undefined
         ? <RequestActions bot={bot} name={name} job={job} approval={approval} task={approval?.id} demo={demo} describedBy={heading}
             fallback={approval ? `/approvals/${encodeURIComponent(approval.id)}` : job?.task ? `/approvals/${encodeURIComponent(job.task)}` : `/jobs/${encodeURIComponent(job?.id ?? "")}`} />

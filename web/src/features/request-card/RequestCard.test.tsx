@@ -36,3 +36,11 @@ it("adds Later only when asked", () => {
   expect(card()).not.toContain(">Later<");
   expect(card({ onLater: () => {} })).toContain(">Later</button>");
 });
+
+it("offers Approve and Deny for a waiting recorded invocation", () => {
+  const html = card({ approval: { id: "recorded", actor: "bot:fern", revision: "3", state: "TASK_APPROVAL_STATE_WAITING", operation: { action: "tool:exposed_turn", resource: "shell_command", summary: "This turn read untrusted content.", parameters: { command: "ls /" } } } });
+  expect(html).toContain(">Approve</button>");
+  expect(html).toContain(">Deny</button>");
+  expect(html).toContain("ls /");
+  expect(html).not.toContain("tool:exposed_turn");
+});

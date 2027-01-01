@@ -115,7 +115,11 @@ func (h *TelegramHandler) sendTaskReviewDelivery(ctx context.Context, chatID int
 	}
 	op := task.GetOperation()
 	summary, resource, hidden := sharedTaskText(op)
-	details := fmt.Sprintf("Task %s (%s), revision %d\n%s\n%s: %s", task.Id, task.Actor, task.Revision, summary, op.GetAction(), resource)
+	action := op.GetAction()
+	if action == "tool:exposed_turn" {
+		action, resource = "Action", strings.ReplaceAll(resource, "_", " ")
+	}
+	details := fmt.Sprintf("Task %s (%s), revision %d\n%s\n%s: %s", task.Id, task.Actor, task.Revision, summary, action, resource)
 	// Repeated beside the buttons, as long details arrive as a file.
 	note := ""
 	if hidden {
@@ -155,6 +159,12 @@ func (h *TelegramHandler) sendTaskReviewDelivery(ctx context.Context, chatID int
 		id, err = h.sendTaskButtons(ctx, chatID, details+fmt.Sprintf("Decide task %s, revision %d: approve this invocation once, or deny the task.", task.Id, task.Revision)+note, approve, deny)
 	}
 	if err != nil {
+		h.log.Warn("telegram: task approval delivery failed", "task_id", task.Id, "err", err)
+		if _, ok := h.cfg.Prompts.(PromptListing); ok {
+			if flagErr := promptDeliveryFailure(h.cfg.Prompts, p.ID, true); flagErr != nil {
+				h.log.Warn("telegram: recording task approval delivery failure", "err", flagErr)
+			}
+		}
 		if closeErr := h.cfg.Prompts.Resolve(p.ID, PromptDenied, PromptScopeOnce); closeErr != nil {
 			h.log.Warn("telegram: failed review prompt could not be closed", "err", closeErr)
 		}

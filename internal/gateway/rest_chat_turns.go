@@ -458,9 +458,14 @@ func (s *Server) executeChatTurn(ctx context.Context, claims *types.Claims, requ
 	turn := s.chatTurns.get(claims.UserID, request.ID)
 	if turn != nil && activeChatTurn(turn.State) {
 		message := "The reply ended without a result. Review the conversation before sending again."
+		if turn.State == "waiting" {
+			message = approvalCancelledReply
+		}
 		if err != nil {
 			s.log.Warn("retained chat turn interrupted", "turn", request.ID, "err", err)
-			message = "The reply was interrupted. Review the conversation before sending again; actions may already have run."
+			if turn.State != "waiting" {
+				message = "The reply was interrupted. Review the conversation before sending again; actions may already have run."
+			}
 			// A lost lease has fixed text, so the reader can see why the reply stopped.
 			switch {
 			case leaseLost(ctx, err):

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -124,6 +125,9 @@ func (h *TelegramHandler) shouldHoldNotifications(owner string) bool {
 // stop is true when dispatch must halt entirely: context ended (err set) or gate lost ownership (err nil).
 func (h *TelegramHandler) withdrawStaleDecisions(ctx context.Context, chat int64, owner string, waiting map[string]*pb.TaskApprovalRecord, state *telegramTaskNoticeState) (errs []error, stop bool, err error) {
 	for id, receipt := range state.Decisions {
+		if strings.HasPrefix(id, "prompt:") {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return nil, true, err
 		}
@@ -168,6 +172,9 @@ func (h *TelegramHandler) dispatchTaskDecisions(ctx context.Context, chat int64,
 	deliverErrs, stop, err := h.deliverWaitingDecisions(ctx, chat, owner, waiting, state)
 	if stop || err != nil {
 		return err
+	}
+	if err := h.clearTaskDeliveryFailures(ctx, chat, owner, waiting, state); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(append(errs, deliverErrs...)...)
 }
@@ -232,4 +239,41 @@ func (h *TelegramHandler) deliverWaitingDecisions(ctx context.Context, chat int6
 		h.log.Info("telegram: task decision delivered", "task_id", id, "revision", task.Revision, "chat_id", chat)
 	}
 	return errs, false, nil
+}
+
+// clearTaskDeliveryFailures retires warnings only after delivery or a complete waiting scan.
+func (h *TelegramHandler) clearTaskDeliveryFailures(ctx context.Context, chat int64, owner string, waiting map[string]*pb.TaskApprovalRecord, state *telegramTaskNoticeState) error {
+	listing, ok := h.cfg.Prompts.(PromptListing)
+	if !ok {
+		return nil
+	}
+	prompts, err := listing.List()
+	if err != nil {
+		return err
+	}
+	for _, p := range prompts {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if p.Action != taskReviewAction || !p.DeliveryFailed || p.ChannelID != strconv.FormatInt(chat, 10) || canonicalUserPrincipal(p.RaisedFor) != owner || (!p.ExpiresAt.IsZero() && time.Now().After(p.ExpiresAt)) {
+			continue
+		}
+		var target taskReviewTarget
+		if err := json.Unmarshal([]byte(p.Resource), &target); err != nil {
+			return fmt.Errorf("telegram: decode failed task notice: %w", err)
+		}
+		task := waiting[target.ID]
+		if task != nil && state.Decisions[fmt.Sprintf("%s:%d", task.Id, task.Revision)].MessageID == 0 {
+			continue
+		}
+		if err := listing.SetDeliveryFailed(p.ID, false); err != nil {
+			return err
+		}
+		if task == nil {
+			if err := h.cfg.Prompts.Resolve(p.ID, PromptDenied, PromptScopeOnce); err != nil && !errors.Is(err, ErrPromptResolved) {
+				return err
+			}
+		}
+	}
+	return nil
 }

@@ -46,6 +46,7 @@ func NewRaftPrompts(store PromptRecordStore, nodeID string, caps turn.BudgetCaps
 
 func (r *RaftPrompts) Create(np NewPrompt) (*Prompt, error) {
 	rec := &lobslawv1.PromptRecord{
+		KeepWaiting:  np.KeepWaiting,
 		TurnId:       np.TurnID,
 		SessionId:    np.SessionID,
 		Reason:       np.Reason,
@@ -60,7 +61,7 @@ func (r *RaftPrompts) Create(np NewPrompt) (*Prompt, error) {
 		RaisedFor: np.RaisedFor,
 		Enrolment: np.Enrolment,
 	}
-	if np.TTL > 0 {
+	if np.TTL > 0 && !np.KeepWaiting {
 		rec.ExpiresAt = timestamppb.New(time.Now().Add(np.TTL))
 	}
 	out, err := r.store.Create(rec)
@@ -102,18 +103,19 @@ func (r *RaftPrompts) Wait(ctx context.Context, id string) (PromptDecision, erro
 
 func (r *RaftPrompts) fromRecord(rec *lobslawv1.PromptRecord) (*Prompt, error) {
 	p := &Prompt{
-		ID:        rec.Id,
-		TurnID:    rec.TurnId,
-		SessionID: rec.SessionId,
-		Reason:    rec.Reason,
-		Channel:   rec.Channel,
-		ChannelID: rec.ChannelId,
-		Action:    rec.Action,
-		Resource:  rec.Resource,
-		Decision:  fromDecision(rec.Decision),
-		Scope:     fromScope(rec.Scope),
-		RaisedFor: rec.RaisedFor,
-		Enrolment: rec.Enrolment,
+		DeliveryFailed: rec.DeliveryFailed,
+		ID:             rec.Id,
+		TurnID:         rec.TurnId,
+		SessionID:      rec.SessionId,
+		Reason:         rec.Reason,
+		Channel:        rec.Channel,
+		ChannelID:      rec.ChannelId,
+		Action:         rec.Action,
+		Resource:       rec.Resource,
+		Decision:       fromDecision(rec.Decision),
+		Scope:          fromScope(rec.Scope),
+		RaisedFor:      rec.RaisedFor,
+		Enrolment:      rec.Enrolment,
 	}
 	if rec.CreatedAt != nil {
 		p.CreatedAt = rec.CreatedAt.AsTime()

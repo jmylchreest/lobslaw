@@ -4,7 +4,7 @@
 import type {
  ConsoleBotJson, ConsoleGroupJson, ConsoleRoutineJson, ConsoleMemoryRecordJson,
  ConsoleInboxItemJson, ConsoleToolJson, ConsoleCapabilityJson, ConsoleSessionJson,
- ConsoleMessageJson, ConsoleLearnedChangeJson, ConsoleLearnedReviewJson,
+ ConsoleMessageJson, ConsolePromptJson, ConsoleLearnedChangeJson, ConsoleLearnedReviewJson,
  TaskApprovalRecordJson, SessionMessageJson, TurnToolInvocationJson, ConsoleBotReplyJson, ConsoleContextUsageJson,
  InboxStatusJson, InboxKindJson,
 } from "./gen/lobslaw/v1/lobslaw_pb";
@@ -44,6 +44,8 @@ export interface GitHubStatus { connected: boolean; pending: boolean; login?: st
 export interface GitHubConnectInfo { url: string; code: string }
 export interface SessionInfo { user_id: string; display_name?: string }
 export interface ReportReference { id: string; version: number }
+export type PendingDecision = Require<REST<ConsolePromptJson>, "id" | "turn_id" | "reason" | "channel" | "session_id" | "delivery_failed">;
+
 export interface ChatTurn {
   id: string; bot?: string; session_id?: string; message: string;
   state: "running" | "waiting" | "completed" | "failed" | "cancelled" | "interrupted";
@@ -408,6 +410,7 @@ export const api = {
   /** Answer a confirmation the turn is blocked on. The turn is
    *  waiting on the other end of the open SSE stream, so resolving
    *  here is what lets it continue. */
+  pendingDecisions: () => request<{ prompts: PendingDecision[]; delivery_failed: boolean }>("/v1/prompts/"),
   resolvePrompt: (promptId: string, approve: boolean) =>
     request<{ status?: string }>(`/v1/prompts/${encodeURIComponent(promptId)}/resolve`, {
       method: "POST",

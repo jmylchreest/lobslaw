@@ -1,3 +1,4 @@
+import { TaskDecisionButtons } from "../pending-decisions";
 import { useLayoutEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import type { TaskApproval } from "../../api";
@@ -48,7 +49,7 @@ export function RequestList({ rows, names, previous, next, onPage }: {
         {rows.map(task => {
           const row = requestRow(task, names), href = `/approvals/${encodeURIComponent(task.id)}`, verb = row.needs ? "Review" : "Open";
           return <Row key={task.id} lead={row.bot && <HobPortrait bot={row.bot} size={40} />} title={row.title} detail={row.detail}
-            end={<ButtonLink tone={row.needs ? "primary" : ""} to={href} label={`${verb}: ${row.title}, ${row.detail}`} onClick={() => { opened = { entry: key, href }; }}>{verb}</ButtonLink>} />;
+            end={<><TaskDecisionButtons task={task} /><ButtonLink tone={row.needs ? "primary" : ""} to={href} label={`${verb}: ${row.title}, ${row.detail}`} onClick={() => { opened = { entry: key, href }; }}>{verb}</ButtonLink></>} />;
         })}
       </RowList>}
     </KeepFocus>

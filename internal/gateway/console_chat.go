@@ -196,14 +196,15 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		// carried. Action and resource still are: they are what a
 		// "session" or "always" answer records a grant against.
 		p, perr := s.cfg.Prompts.Create(NewPrompt{
-			TurnID:    req.TurnID,
-			Reason:    resp.ConfirmationReason,
-			Channel:   "rest",
-			SessionID: req.SessionID,
-			TTL:       ttl,
-			Action:    resp.ConfirmationAction,
-			Resource:  resp.ConfirmationResource,
-			RaisedFor: userID,
+			KeepWaiting: true,
+			TurnID:      req.TurnID,
+			Reason:      resp.ConfirmationReason,
+			Channel:     "rest",
+			SessionID:   req.SessionID,
+			TTL:         ttl,
+			Action:      resp.ConfirmationAction,
+			Resource:    resp.ConfirmationResource,
+			RaisedFor:   userID,
 		})
 		if perr != nil {
 			s.log.Warn("rest: prompt registration failed — returning confirmation as-is", "err", perr)
@@ -218,6 +219,9 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		decision, werr := s.cfg.Prompts.Wait(turnCtx, p.ID)
 		werr = leaseExecutionError(turnCtx, werr)
 		if werr != nil {
+			s.cancelPrompt(p)
+			resp.Reply = approvalCancelledReply
+			resp.NeedsConfirmation = false
 			s.log.Warn("rest: prompt wait aborted",
 				"prompt_id", p.ID, "turn_id", req.TurnID, "err", werr)
 			if errors.Is(werr, ErrLeaseLost) {
@@ -230,6 +234,9 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		if decision != PromptApproved {
 			resp.Reply = fmt.Sprintf("Confirmation %s: %s",
 				decision.String(), resp.ConfirmationReason)
+			if decision == PromptTimedOut {
+				resp.Reply = approvalCancelledReply
+			}
 			resp.NeedsConfirmation = false
 			resp.ConfirmationReason = ""
 			break
@@ -241,6 +248,10 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		// The turn approval is the policy half of the same idea: the
 		// operation the user just answered for does not get asked again
 		// inside the turn they answered it in.
+		if err := responder.event("started", &pb.ConsoleProgress{TurnId: req.TurnID}); err != nil {
+			s.log.Warn("rest: sending approval answer", "err", err)
+			return messageResponse{}, consoleRPCError(err)
+		}
 		agentReq = continuationRequest(agentReq, resp)
 		resumeCtx := turn.WithTurnApproval(turnCtx, resp.ConfirmationAction, resp.ConfirmationResource)
 		resumed, rerr := s.runner.Resume(resumeCtx, agentReq, resp.Messages)

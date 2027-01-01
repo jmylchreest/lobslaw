@@ -2809,6 +2809,9 @@ message PromptRecord {
   // for the same reason: the answer has to reach something other than
   // a paused turn.
   string enrolment = 20;
+  // Turn decisions wait for their owner; cancellation closes them explicitly.
+  bool keep_waiting = 21;
+  bool delivery_failed = 22;
 }
 
 // -----------------------------------------------------------------------------
@@ -3068,6 +3071,7 @@ message QueryConsoleRequest {
     ConsoleEmpty learned_reviews = 19;
     ConsoleTarget learned_review = 20;
     ConsoleNotificationQuery notification_candidates = 21;
+    ConsoleEmpty prompts = 22;
   }
 }
 message ConsoleCapability {
@@ -3218,6 +3222,14 @@ message ConsolePrompt {
   string decision = 5;
   string created_at = 6;
   string expires_at = 7;
+  string session_id = 8;
+  bool delivery_failed = 9;
+  string action = 10;
+  string resource = 11;
+}
+message ConsolePrompts {
+  repeated ConsolePrompt prompts = 1;
+  bool delivery_failed = 2;
 }
 message ConsoleCommitment {
   string id = 1;
@@ -3258,6 +3270,7 @@ message QueryConsoleResponse {
     ConsoleLearnedReviews learned_reviews = 17;
     ConsoleLearnedReview learned_review = 18;
     ConsoleNotificationPage notification_candidates = 19;
+    ConsolePrompts prompts = 20;
   }
 }
 message ConsoleStrings {

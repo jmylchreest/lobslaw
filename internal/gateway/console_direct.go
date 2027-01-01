@@ -40,7 +40,7 @@ func protoMemoryRecordView(v console.MemoryRecordView) *pb.ConsoleMemoryRecord {
 	return &pb.ConsoleMemoryRecord{Id: v.ID, Kind: v.Kind, Text: v.Text, Tags: v.Tags, Scope: v.Scope, CreatedAt: v.CreatedAt}
 }
 func protoPromptView(v console.PromptView) *pb.ConsolePrompt {
-	return &pb.ConsolePrompt{Id: v.ID, TurnId: v.TurnID, Reason: v.Reason, Channel: v.Channel, Decision: v.Decision, CreatedAt: v.CreatedAt.Format(time.RFC3339Nano), ExpiresAt: v.ExpiresAt.Format(time.RFC3339Nano)}
+	return &pb.ConsolePrompt{Id: v.ID, TurnId: v.TurnID, Reason: v.Reason, Channel: v.Channel, Decision: v.Decision, CreatedAt: v.CreatedAt.Format(time.RFC3339Nano), ExpiresAt: v.ExpiresAt.Format(time.RFC3339Nano), SessionId: v.SessionID, DeliveryFailed: v.DeliveryFailed, Action: v.Action, Resource: v.Resource}
 }
 func protoToolInfo(v console.ToolInfo) *pb.ConsoleTool {
 	return &pb.ConsoleTool{Name: v.Name, Description: v.Description, Kind: v.Kind}
@@ -155,6 +155,10 @@ func (s *Server) queryConsoleOperations(ctx context.Context, in *pb.QueryConsole
 		v, e := ops.Routines(ctx, claims, q.Routines.GetId())
 		err = e
 		out.Result = &pb.QueryConsoleResponse_Routines{Routines: &pb.ConsoleRoutines{Routines: protoRows(v, protoRoutineView)}}
+	case *pb.QueryConsoleRequest_Prompts:
+		v, e := ops.PendingPrompts(ctx, claims)
+		err = e
+		out.Result = &pb.QueryConsoleResponse_Prompts{Prompts: &pb.ConsolePrompts{Prompts: protoRows(v.Prompts, protoPromptView), DeliveryFailed: v.DeliveryFailed}}
 	case *pb.QueryConsoleRequest_Prompt:
 		v, e := ops.Prompt(ctx, claims, q.Prompt.GetId())
 		err = e

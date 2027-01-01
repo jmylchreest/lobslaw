@@ -153,7 +153,7 @@ max_egress_bytes_per_turn = 10_000_000
 [gateway]
 enabled              = true
 http_port            = 8080
-confirmation_timeout = "5m"
+confirmation_timeout = "15m"
 unknown_user_scope   = ""  # empty = reject unknown users
 
 [[gateway.channels]]

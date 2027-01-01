@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { CONTINUE_INTERRUPTED } from "../components/ChatSessions";
-import { BotRoom, composerCommands, modelRolePatch, useStoredConversation, type ConversationPresentation } from "./BotRoom";
+import { Approval, BotRoom, composerCommands, modelRolePatch, useStoredConversation, type ConversationPresentation } from "./BotRoom";
 
 const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], layout: [] as (() => void | (() => void))[], resize: undefined as (() => void) | undefined, loadIndex: 0 }));
 vi.mock("react", async original => ({
@@ -204,4 +204,12 @@ describe("interrupted replies", () => {
     expect(findButton(tree!, "Continue")).toBeUndefined();
     expect(findButton(tree!, "Use last message again")).toBeDefined();
   });
+});
+
+it("shows exposure approval in plain words without its internal policy name", () => {
+  const html = renderToStaticMarkup(<Approval ask={{ id: "plain-approval", reason: "This turn read untrusted content.", action: "tool:exposed_turn", resource: "shell_command" }} onAnswered={() => {}} />);
+  expect(html).toContain("Shell command");
+  expect(html).toContain("Approve");
+  expect(html).toContain("Deny");
+  expect(html).not.toContain("tool:exposed_turn");
 });

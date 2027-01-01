@@ -111,8 +111,9 @@ type NewPrompt struct {
 	Channel   string
 	// ChannelID is where the resolution gets delivered. Without it a
 	// node that did not ask the question has no way to reply to it.
-	ChannelID string
-	TTL       time.Duration
+	ChannelID   string
+	KeepWaiting bool
+	TTL         time.Duration
 
 	// Action and Resource name the operation being confirmed, so a
 	// "session" or "always" answer records a grant that matches. Empty
@@ -152,7 +153,8 @@ type NewPrompt struct {
 type Prompt struct {
 	// ID is the client-opaque identifier returned in the initial
 	// agent response. Random + long enough to be unguessable.
-	ID string
+	ID             string
+	DeliveryFailed bool
 
 	// TurnID is the original turn this prompt blocks on, threaded
 	// through the confirmation so audit logs correlate correctly.
@@ -254,17 +256,22 @@ func (r *PromptRegistry) Create(np NewPrompt) (*Prompt, error) {
 		Decision:     PromptPending,
 		resolved:     make(chan struct{}),
 	}
+	if np.KeepWaiting {
+		p.ExpiresAt = time.Time{}
+	}
 	r.Reap()
 	r.mu.Lock()
 	r.prompts[id] = p
 	r.mu.Unlock()
 	// Auto-timeout fires a separate goroutine so Wait() callers
 	// don't need to plumb their own deadline — the registry handles it.
-	time.AfterFunc(ttl, func() {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		r.transitionLocked(p, PromptTimedOut)
-	})
+	if !np.KeepWaiting {
+		time.AfterFunc(ttl, func() {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.transitionLocked(p, PromptTimedOut)
+		})
+	}
 	return p, nil
 }
 
@@ -347,7 +354,7 @@ func (r *PromptRegistry) Reap() int {
 	now := time.Now()
 	removed := 0
 	for id, p := range r.prompts {
-		if now.After(p.ExpiresAt) {
+		if !p.ExpiresAt.IsZero() && now.After(p.ExpiresAt) {
 			r.transitionLocked(p, PromptTimedOut)
 			delete(r.prompts, id)
 			removed++
@@ -375,6 +382,9 @@ func (r *PromptRegistry) transitionLocked(p *Prompt, decision PromptDecision) {
 		return
 	}
 	p.Decision = decision
+	if p.ExpiresAt.IsZero() {
+		p.ExpiresAt = time.Now().Add(DefaultPromptTTL)
+	}
 	close(p.resolved)
 }
 

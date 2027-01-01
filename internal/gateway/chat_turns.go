@@ -96,15 +96,16 @@ type savedChatTurn struct {
 // The gateway keeps a bounded, encrypted reconnect journal beside its login
 // store. It is node-local, not a work queue: interrupted execution is never replayed.
 type chatTurns struct {
-	mu        sync.Mutex
-	entries   map[string]*chatTurn
-	lastOrder uint64
-	dir       string
-	cipher    *crypto.Cipher
-	ctx       context.Context
-	closed    bool
-	wg        sync.WaitGroup
-	log       *slog.Logger
+	mu           sync.Mutex
+	entries      map[string]*chatTurn
+	lastOrder    uint64
+	dir          string
+	cipher       *crypto.Cipher
+	ctx          context.Context
+	closed       bool
+	wg           sync.WaitGroup
+	log          *slog.Logger
+	retirePrompt func(context.Context, string, string) error
 	// logOversizedCheckpoint makes the oversized-checkpoint warning fire once
 	// per journal, not once per oversized checkpoint.
 	logOversizedCheckpoint sync.Once
@@ -163,6 +164,17 @@ func (t *chatTurns) open(ctx context.Context, loginPath string) error {
 			continue
 		}
 		t.lastOrder = max(t.lastOrder, turn.Order)
+		if turn.State == "waiting" && t.retirePrompt != nil {
+			var prompt pb.ConsoleConfirmation
+			if err := protojson.Unmarshal(turn.Data, &prompt); err != nil {
+				return fmt.Errorf("chat journal: decode interrupted approval: %w", err)
+			}
+			if prompt.PromptId != "" {
+				if err := t.retirePrompt(ctx, turn.Owner, prompt.PromptId); err != nil {
+					return fmt.Errorf("chat journal: retire interrupted approval: %w", err)
+				}
+			}
+		}
 		if time.Since(turn.CreatedAt) >= chatTurnTTL {
 			if err := os.Remove(filepath.Join(t.dir, file.Name())); err != nil {
 				t.log.Warn("chat journal expired record could not be removed", "record", file.Name(), "err", err)
@@ -174,8 +186,12 @@ func (t *chatTurns) open(ctx context.Context, loginPath string) error {
 			continue
 		}
 		if activeChatTurn(turn.State) {
+			message := "The gateway restarted before this reply finished. Review the conversation before sending again; actions may already have run."
+			if turn.State == "waiting" {
+				message = approvalCancelledReply
+			}
 			turn.State, turn.Event = "interrupted", "error"
-			turn.Data = chatErrorData("The gateway restarted before this reply finished. Review the conversation before sending again; actions may already have run.")
+			turn.Data = chatErrorData(message)
 			turn.UpdatedAt = time.Now().UTC()
 			if err := t.save(turn); err != nil {
 				t.log.Warn("chat journal interruption could not be retained", "record", file.Name(), "err", err)
@@ -569,6 +585,8 @@ func (t *chatTurns) event(owner, id, event string, data json.RawMessage) error {
 	next := *turn
 	next.Event, next.Data, next.UpdatedAt = event, data, time.Now().UTC()
 	switch event {
+	case "started":
+		next.State = "running"
 	case "needs_confirmation":
 		next.State = "waiting"
 	case "reply", "final", "accepted":
@@ -580,7 +598,7 @@ func (t *chatTurns) event(owner, id, event string, data json.RawMessage) error {
 		next.checkpoint, next.isCheckpointUncertain = nil, false
 	case "interrupted":
 		next.State, next.Event = "interrupted", "error"
-	case "working", "typing", "interim", "queued", "started":
+	case "working", "typing", "interim", "queued":
 		// Preserve the pending confirmation across heartbeat ticks.
 		// Interim counts too: it fires 30 s in, while the prompt may still be being read.
 		if turn.State == "waiting" {

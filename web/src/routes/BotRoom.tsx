@@ -547,8 +547,8 @@ export function Approval({
         // dialog that paraphrases what it is asking about is how you
         // end up approving something else.
         <pre className="ask-what">
-          {ask.action ? `${oneLine(ask.action)}: ` : ""}
-          {reveal(ask.resource)}
+          {ask.action && ask.action !== "tool:exposed_turn" ? `${oneLine(ask.action)}: ` : ""}
+          {ask.action === "tool:exposed_turn" ? toolDisplayName(ask.resource) : reveal(ask.resource)}
         </pre>
       )}
       {hasHiddenParts(ask) && <p className="ask-reason">{HIDDEN_NOTICE}</p>}

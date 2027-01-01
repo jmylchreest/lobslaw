@@ -223,8 +223,9 @@ func PendingReviewNotice(proposals, refinements int) []Notice {
 	if refinements > 0 {
 		parts = append(parts, fmt.Sprintf("%s waiting for review", plural(refinements, "refinement")))
 	}
+	// A5: Remove CLI command from footer; it's already available via console.
 	return []Notice{{Text: fmt.Sprintf(
-		"%s — open Learned proposals in the console (/learned), review in Telegram with /learned, or `lobslaw learned pending --all`", strings.Join(parts, ", "))}}
+		"%s — open Learned proposals in the console, or review in Telegram with /learned", strings.Join(parts, ", "))}}
 }
 
 // CombineNoticeSources reads several sources as one.

@@ -13,7 +13,7 @@ func TestExposureCacheTrimAndContinuation(t *testing.T) {
 	log.Append(t.Context(), ref, "first", []turn.Message{{Role: "tool", Content: "private result", ConnectorProvenance: turn.ProvenanceDerived, UntrustedExposure: true}})
 	log.Append(t.Context(), ref, "later", []turn.Message{{Role: "assistant", Content: "later reply", ConnectorProvenance: turn.ProvenanceClean}})
 	prior := log.Load(t.Context(), ref)
-	if !prior.UntrustedExposure || prior.ConnectorProvenance != turn.ProvenanceDerived {
+	if !prior.UntrustedExposure || !turn.MessagesExposure(prior.Messages) || prior.ConnectorProvenance != turn.ProvenanceDerived {
 		t.Fatal("cache trim lost trust markers")
 	}
 	cont := continuationToProto(&Continuation{Request: continuationRequest(turn.Request{}, &turn.Response{UntrustedExposure: true, ConnectorProvenance: turn.ProvenanceDerived}), Messages: prior.Messages})

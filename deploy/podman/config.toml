@@ -216,7 +216,7 @@ max_egress_bytes_per_turn = 10000000
 [gateway]
 enabled              = true
 http_port            = 8443
-confirmation_timeout = "5m"
+confirmation_timeout = "15m"
 # Local development: anonymous REST callers (lobslaw-local ask) get this
 # scope. The gateway still only accepts them from a loopback peer; remove
 # this line and sign in before exposing the gateway further.

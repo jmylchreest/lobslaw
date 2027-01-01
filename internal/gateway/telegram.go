@@ -986,6 +986,10 @@ func (h *TelegramHandler) handleCallbackQuery(ctx context.Context, q *tgCallback
 		"callback_query_id": q.ID,
 	})
 
+	if strings.HasPrefix(q.Data, "decision:") {
+		h.handleOwnerDecision(ctx, q)
+		return
+	}
 	if strings.HasPrefix(q.Data, "cal:") {
 		h.handleCalendarCallback(ctx, q)
 		return
