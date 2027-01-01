@@ -220,11 +220,19 @@ func TestTelegramOwnerDecisionChecksBindingAndAudience(t *testing.T) {
 	for _, approve := range []bool{false, true} {
 		t.Run(fmt.Sprint(approve), func(t *testing.T) {
 			reg := NewPromptRegistry()
-			p, err := reg.Create(NewPrompt{TurnID: "turn", Channel: botChannel, RaisedFor: "alice", KeepWaiting: true})
+			p, err := reg.Create(NewPrompt{TurnID: "turn", Channel: botChannel, RaisedFor: "alice", KeepWaiting: true, Action: "tool:exposed_turn", Resource: "commitment_create"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			client := &http.Client{Transport: decisionRoundTrip(func(*http.Request) (*http.Response, error) {
+			var answers []string
+			client := &http.Client{Transport: decisionRoundTrip(func(r *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(r.URL.Path, "/sendMessage") {
+					var body struct{ Text string }
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Fatal(err)
+					}
+					answers = append(answers, body.Text)
+				}
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"ok":true}`)), Header: make(http.Header)}, nil
 			})}
 			h, err := NewTelegramHandler(TelegramConfig{BotToken: "123:test", Mode: TelegramModePoll, Prompts: reg, HTTPClient: client, NotificationRecipients: map[int64]string{42: "user:alice"}, UserIDScopes: map[int64]string{42: "owner", 84: "owner"}, Identity: identity.NewResolver(nil).WithBindings(stubBindings{"telegram:42": "alice", "telegram:84": "bob"})}, &captureRunner{})
@@ -249,6 +257,13 @@ func TestTelegramOwnerDecisionChecksBindingAndAudience(t *testing.T) {
 				if err != nil || got.Decision != want || got.Scope != PromptScopeOnce {
 					t.Fatalf("decision user=%d: %+v %v", user, got, err)
 				}
+			}
+			want := "Denied: set a reminder."
+			if approve {
+				want = "Approved: set a reminder."
+			}
+			if len(answers) != 1 || answers[0] != want {
+				t.Fatalf("callback answers: %q, want only %q", answers, want)
 			}
 		})
 	}

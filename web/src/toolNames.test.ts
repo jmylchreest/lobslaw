@@ -8,6 +8,8 @@ it.each([
   ["fetch_url", "Read a web page"],
   ["web_search", "Search the web"],
   ["watch_create", "Set up a watch"],
+  ["commitment_create", "Set a reminder"],
+  ["schedule_create", "Set up a schedule"],
   ["current_time", "Check the time"],
   ["inbox_list", "Check its inbox"],
   ["read_file", "Read a file"],

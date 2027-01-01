@@ -180,6 +180,8 @@ type TelegramConfig struct {
 	// inline keyboard with Approve / Deny buttons; the button's
 	// callback_data carries the prompt ID.
 	Prompts Prompts
+	// Bots supplies display names for owner approval notifications.
+	Bots BotAPI
 
 	// Learned exposes owner-scoped human review, never agent approval tools.
 	Learned  LearnedReviews

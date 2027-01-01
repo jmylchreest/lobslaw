@@ -466,6 +466,7 @@ func (n *Node) buildTelegramHandler(ch config.GatewayChannelConfig, runner turn.
 		UnknownUserScope:  n.cfg.Gateway.UnknownUserScope,
 		DefaultBudget:     n.budgetSource(),
 		Prompts:           n.promptRegistry,
+		Bots:              n.teamBotsOrNil(),
 		ConfirmationTTL:   n.cfg.Gateway.ConfirmationTimeout,
 		TypingInterval:    n.cfg.Gateway.TypingInterval,
 		InterimTimeout:    n.cfg.Gateway.InterimTimeout,

@@ -57,13 +57,13 @@ func CommitmentToolDefs() []*types.ToolDef {
 		{
 			Name:        "commitment_create",
 			Path:        compute.BuiltinScheme + "commitment_create",
-			Description: "Run ONCE at a future time. 'In one minute', 'in an hour' and 'at 5 pm' are one-time requests unless the user explicitly asks to repeat them. For a Hob chat reminder, pass when='1m' and reminder='Time to stretch.' Hob delivers that exact message to the conversation and Inbox once when due. Use prompt instead of reminder if work must be performed later. Confirm only after the call succeeds. Never substitute schedule_create for a one-time reminder, even if earlier conversation or memory used a recurring schedule.",
+			Description: "Run ONCE at a future time. 'In one minute', 'in an hour' and 'at 5 pm' are one-time requests unless the user explicitly asks to repeat them. When the reminder text is already known, use reminder (e.g. when='1m', reminder='Time to stretch.'); Hob delivers that exact message to the conversation and Inbox once when due. Use prompt only for work that can only be done at the due time. Confirm only after the call succeeds. Never substitute schedule_create for a one-time reminder, even if earlier conversation or memory used a recurring schedule.",
 			ParametersSchema: []byte(`{
 				"type": "object",
 				"properties": {
 					"when":   {"type": "string", "description": "Relative duration ('2m', '1h', '24h') or RFC3339 timestamp."},
-					"prompt": {"type": "string", "description": "Self-instruction fired at the due time."},
-					"reminder": {"type": "string", "description": "Exact reminder message to deliver later in Hob chat. Use instead of prompt for simple reminders."},
+					"prompt": {"type": "string", "description": "Work that can only be done at the due time. Use reminder when the text is already known."},
+					"reminder": {"type": "string", "description": "Exact message to deliver later in Hob chat. Required instead of prompt when the reminder text is already known."},
 					"reason": {"type": "string", "description": "Optional human-readable purpose."}
 				},
 				"required": ["when"],

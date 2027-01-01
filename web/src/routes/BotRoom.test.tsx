@@ -213,3 +213,12 @@ it("shows exposure approval in plain words without its internal policy name", ()
   expect(html).toContain("Deny");
   expect(html).not.toContain("tool:exposed_turn");
 });
+
+it.each([
+  ["commitment_create", "Set a reminder"],
+  ["schedule_create", "Set up a schedule"],
+])("names %s in the approval card", (resource, label) => {
+  const html = renderToStaticMarkup(<Approval ask={{ id: "schedule-approval", reason: "This turn read untrusted content.", action: "tool:exposed_turn", resource }} onAnswered={() => {}} />);
+  expect(html).toContain(label);
+  expect(html).not.toContain(resource);
+});
