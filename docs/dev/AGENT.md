@@ -115,6 +115,7 @@ sequenceDiagram
   Channel->>PG: Generate(soul, tools, context, ...)
   PG-->>Channel: system prompt
   Channel->>Agent: RunToolCallLoop(req)
+  Note over Agent: Resolve the user time zone before creating the tool identity, on fresh and resumed turns
 
   loop until text-only response or MaxToolLoops
     Note over Agent: PreLLMCall hook (if wired)

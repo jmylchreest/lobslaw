@@ -155,6 +155,59 @@ func (a *routineAdapter) SetRoutineEnabled(ctx context.Context, owner, bot, id s
 	return console.ErrConflict
 }
 
+func (a *routineAdapter) EditRoutine(ctx context.Context, owner, bot, id string, in console.RoutineEdit, remove bool) error {
+	if a.apply == nil {
+		return console.ErrUnavailable
+	}
+	for range 3 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		raw, err := a.store.Get(memory.BucketScheduledTasks, id)
+		if err != nil {
+			return console.ErrForbidden
+		}
+		var rec lobslawv1.ScheduledTaskRecord
+		if err := proto.Unmarshal(raw, &rec); err != nil {
+			return console.ErrForbidden
+		}
+		if rec.Owner != "bot:"+bot || rec.HandlerRef != tools.ScheduleHandlerRef || (rec.Params["requested_by"] != "" && rec.Params["requested_by"] != owner) {
+			return console.ErrForbidden
+		}
+		entry := &lobslawv1.LogEntry{Id: id, Op: lobslawv1.LogOp_LOG_OP_DELETE, Payload: &lobslawv1.LogEntry_ScheduledTask{ScheduledTask: &rec}}
+		if !remove {
+			if strings.TrimSpace(in.Name) == "" || len(in.Name) > routineNameLimit || strings.TrimSpace(in.Prompt) == "" || len(in.Prompt) > routinePromptLimit {
+				return console.ErrInvalid
+			}
+			parsed, err := scheduler.ParseAgentSchedule(in.Schedule)
+			if err != nil {
+				return console.ErrInvalid
+			}
+			if rec.Schedule != in.Schedule {
+				rec.NextRun = timestamppb.New(parsed.Next(time.Now()))
+			}
+			rec.Name, rec.Schedule, rec.Owner = in.Name, in.Schedule, "bot:"+in.Bot
+			if rec.Params == nil {
+				rec.Params = map[string]string{}
+			}
+			rec.Params["prompt"] = in.Prompt
+			entry.Op, entry.ExpectedRevision, entry.ExpectedClaimer = lobslawv1.LogOp_LOG_OP_CLAIM, &rec.Revision, rec.ClaimedBy
+		}
+		data, err := proto.Marshal(entry)
+		if err != nil {
+			return err
+		}
+		result, err := a.apply(ctx, data, routineApplyTimeout)
+		if err == nil {
+			err, _ = result.(error)
+		}
+		if !errors.Is(err, memory.ErrClaimConflict) {
+			return err
+		}
+	}
+	return console.ErrConflict
+}
+
 func (a *routineAdapter) TasksForOwner(owner string) ([]*lobslawv1.ScheduledTaskRecord, error) {
 	byOwner, err := a.TasksForOwners([]string{owner})
 	return byOwner[owner], err

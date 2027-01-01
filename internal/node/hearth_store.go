@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 const hearthRecordKind = "hob-hearth-v1"
@@ -116,4 +118,33 @@ func (s hearthStore) Save(ctx context.Context, owner string, record hearth.Works
 		return failure
 	}
 	return nil
+}
+
+// Read the replicated owner's choice so compute nodes need no live Hearth gateway.
+func (s hearthStore) savedTimezone(owner string) (string, error) {
+	raw, err := s.store.Get(memory.BucketIntegrationSettings, hearthRecordID(owner))
+	if errors.Is(err, types.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("hearth: read time zone: %w", err)
+	}
+	var rec pb.IntegrationStateRecord
+	if err := proto.Unmarshal(raw, &rec); err != nil {
+		return "", fmt.Errorf("hearth: decode time zone record: %w", err)
+	}
+	if rec.Owner != owner || rec.Id != hearthRecordID(owner) || rec.Kind != hearthRecordKind {
+		return "", errors.New("hearth: invalid workspace identity")
+	}
+	data, err := decodeHearthRecord(s.key, rec.Data)
+	if err != nil {
+		return "", fmt.Errorf("hearth: open time zone record: %w", err)
+	}
+	var workspace struct {
+		Prefs hearth.Preferences `json:"prefs"`
+	}
+	if err := json.Unmarshal(data, &workspace); err != nil {
+		return "", fmt.Errorf("hearth: decode time zone: %w", err)
+	}
+	return workspace.Prefs.Timezone, nil
 }

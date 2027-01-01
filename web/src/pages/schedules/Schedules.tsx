@@ -8,7 +8,8 @@ import { HobPortrait } from "../../features/hob-portrait";
 import { date, type Monitor } from "../../lib/model";
 import { botName } from "../../lib/presentation";
 import { asPressed, cadenceShort, clockTime, isFinished, nextRunOnly, routineFrequency, scheduleSuggestions, scheduleZone, weekAhead } from "../../lib/schedule";
-import { receiptCadence } from "../../lib/scheduleReceiptTime";
+import { cadenceText } from "../../lib/scheduleReceiptTime";
+import { RoutineScheduleEditor } from "../../features/routine-schedule-editor";
 import { browserTimeZone } from "../../lib/timezone";
 import { usePhoneLayout } from "../../frame/WorkspaceHeader";
 import { useRoutineHistories } from "../../lib/useRoutineHistories";
@@ -31,7 +32,8 @@ export function Schedules() {
   const { state, team, bots, mutate, setMessage, user, userName } = useDesk();
   const phone = usePhoneLayout();
   const zone = scheduleZone(state.prefs.timezone);
-  const { histories, history } = useRoutineHistories();
+  const { histories, history, refresh } = useRoutineHistories();
+  const [editingRoutine, setEditingRoutine] = useState<{ bot: string; id: string }>();
 
   // One write at a time for each row; other rows carry on.
   const sending = useRef(new Map<string, string>());
@@ -118,6 +120,10 @@ export function Schedules() {
     {!!entries.size && (phone ? <WeekList days={days} partial={!!nextOnly || history !== "read"} /> : <WeekColumns days={days} />)}
     {days.every(day => !day.entries.length) && <p>{!nextRun ? nothingDue[history] : due(nextRun) ? "A run is due now." : `${dueLater[history]} · ${date(nextRun, zone)}`}</p>}
     {weekNote && <p>{weekNote}</p>}
+    {editingRoutine && <RoutineScheduleEditor botId={editingRoutine.bot} id={editingRoutine.id} onClose={() => setEditingRoutine(undefined)} onSaved={() => {
+      setEditingRoutine(undefined);
+      refresh();
+    }} />}
     <Columns>
       <Section title={schedules.length ? "On repeat" : "Start with an example"}>
         <KeepFocus>{schedules.length ? <RowList>
@@ -131,6 +137,7 @@ export function Schedules() {
               <p>{botName(bots, a.bot)} · Hearth schedule{history?.owner && ` · ${personName(history.owner, user, userName, bots)}`} · {(a.formats || []).map(f => f.toUpperCase()).join(" / ") || "Note in Files"}</p>
               {!a.paused && !done && <p>{due(a.next) ? "Due now" : `Next run ${date(a.next, zone)}`}</p>}
               <RowActions>
+                <ButtonLink to={`/jobs/new?edit=${encodeURIComponent(a.id)}`}>Edit schedule</ButtonLink>
                 <Button busy={waiting} onClick={() => acts("schedules", a.id, "run")}>Run now</Button>
                 {a.last && <ButtonLink to={`/jobs/${encodeURIComponent(a.last)}`}>Last job</ButtonLink>}
               </RowActions>
@@ -146,10 +153,10 @@ export function Schedules() {
         <KeepFocus>{!!botRoutines.length && <Section title="Bot routines and reminders">
           <RowList>
             {botRoutines.map(row => <Row key={row.id} lead={<HobPortrait bot={row.bot} size={38} />} title={row.title}
-              detail={[row.source === "commitment" ? ["Once", row.history[0]?.outcome && capital(row.history[0].outcome)].filter(Boolean).join(" · ") : row.paused && "Paused", row.source !== "commitment" && receiptCadence(row.schedule).label, row.timezone !== "unknown" && row.timezone].filter(Boolean).join(" · ")}>
+              detail={[row.source === "commitment" ? ["Once", row.history[0]?.outcome && capital(row.history[0].outcome)].filter(Boolean).join(" · ") : row.paused && "Paused", row.source !== "commitment" && cadenceText(row.schedule), !/^(CRON_TZ|TZ)=/.test(row.schedule) && row.timezone !== "unknown" && row.timezone].filter(Boolean).join(" · ")}>
               <p>{botName(bots, row.bot)} · {personName(row.owner, user, userName, bots)}</p>
               {!row.paused && row.nextRun && <p>{due(row.nextRun) ? "Due now" : `Next run ${date(row.nextRun, zone)}`}</p>}
-              <RowActions><ButtonLink to={`/bots/${encodeURIComponent(row.bot)}`}>Open hob</ButtonLink></RowActions>
+              <RowActions><Button onClick={() => setEditingRoutine({ bot: row.bot, id: row.id })}>Edit or delete</Button><ButtonLink to={`/bots/${encodeURIComponent(row.bot)}`}>Open hob</ButtonLink></RowActions>
               <RunHistory history={row.history} keptJobs={keptJobs} zone={zone} />
             </Row>)}
           </RowList>

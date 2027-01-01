@@ -1,4 +1,3 @@
-import { receiptCadence } from "../lib/scheduleReceiptTime";
 import { personName } from "../lib/personName";
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -30,6 +29,8 @@ import { LiveJobCard } from "../features/live-job-card";
 import { liveJobsForRoom, type LiveJob, type LiveJobReport } from "../lib/liveJobs";
 import type { Progress } from "../lib/model";
 import { jobCommand } from "../lib/newJobDraft";
+import { RoutineEditor } from "../components/RoutineEditor";
+import { cadenceText } from "../lib/scheduleReceiptTime";
 import { clock } from "../lib/presentation";
 import { placeAt, placedLine, type Place } from "../lib/place";
 import { everyTool } from "../lib/hobTools";
@@ -959,6 +960,7 @@ function Work({
 function Routines({ botId, active, controls }: { botId: string; active: boolean; controls: boolean }) {
   const { data, error, loading, reload } = useLoad(() => api.routines(botId), [botId]);
   const { pending, run } = useAsyncAction();
+  const [editing, setEditing] = useState<string>();
   const [saving, setSaving] = useState<string>();
   const [changeError, setChangeError] = useState<Error>();
   function setEnabled(id: string, enabled: boolean) {
@@ -988,9 +990,10 @@ function Routines({ botId, active, controls }: { botId: string; active: boolean;
       <div className="lbl">Routines</div>
       <p className="hint">
         {controls
-          ? "Pause a repeating routine here to stop future runs. Past results stay in the conversation."
+          ? "Open a routine to change its job, timing or hob, or delete it. Past results stay in the conversation."
           : "Ask this agent to pause, resume, change, or stop a routine. Results appear in the conversation; use schedule_get to inspect its last dispatch and checkpoint."}
       </p>
+      {editing && <RoutineEditor key={editing} botId={botId} id={editing} onClose={() => setEditing(undefined)} onSaved={() => { setEditing(undefined); reload(); }} />}
       {changeError && <Err error={changeError} />}
       {error ? (
         <Err error={error} />
@@ -1004,8 +1007,8 @@ function Routines({ botId, active, controls }: { botId: string; active: boolean;
           {data.map((rt) => (
             <div key={rt.id} className={`routine${rt.enabled ? "" : " off"}`}>
               <div className="routine-top">
-                <b>{rt.name || rt.id}</b>
-                <span>{receiptCadence(rt.schedule).label}{receiptCadence(rt.schedule).timezone && ` (${receiptCadence(rt.schedule).timezone})`}</span>
+                {controls && rt.handler_ref === "agent:turn" ? <button type="button" className="btn ghost sm" onClick={() => setEditing(rt.id)}>{rt.name || rt.id}</button> : <b>{rt.name || rt.id}</b>}
+                <span>{cadenceText(rt.schedule)}</span>
                 {!rt.enabled && <span className="tag warn">paused</span>}
                 <span className="grow" />
                 {rt.enabled && (

@@ -1,0 +1,7 @@
+.hb-routine-editor dialog { box-sizing: border-box; width: min(600px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 24px; border: 1px solid var(--hb-rule); border-radius: var(--hb-radius); background: var(--hb-card); color: var(--hb-ink); }
+.hb-routine-editor dialog::backdrop { background: var(--hb-deep); opacity: .7; }
+.hb-routine-editor form, .hb-routine-editor label { display: grid; gap: 12px; min-width: 0; }
+.hb-routine-editor label { min-height: 44px; }
+.hb-routine-editor form > div { display: flex; flex-wrap: wrap; gap: 12px; }
+.hb-routine-editor .hb-btn { white-space: normal; }
+@media (max-width: 660px) { .hb-routine-editor dialog { padding: 16px; } }

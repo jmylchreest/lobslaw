@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/jmylchreest/lobslaw/internal/console"
@@ -20,12 +21,43 @@ type MemoryRecordView = console.MemoryRecordView
 // Scoped by the bot's principal rather than by a query parameter, so
 // one bot's routines cannot be listed by asking for another's.
 func (s *Server) handleBotRoutines(w http.ResponseWriter, r *http.Request, botID string) {
+	if r.Method == http.MethodPut || r.Method == http.MethodDelete {
+		var body struct {
+			ID string `json:"id"`
+			console.RoutineEdit
+		}
+		if !s.decodeConsoleJSON(w, r, &body) {
+			return
+		}
+		if !chatRequestID.MatchString(body.ID) {
+			s.jsonErr(w, http.StatusBadRequest, "choose a routine")
+			return
+		}
+		if err := s.consoleOperations().EditRoutine(r.Context(), s.consoleClaims(r), botID, body.ID, body.RoutineEdit, r.Method == http.MethodDelete); err != nil {
+			s.log.Warn("change routine failed", "err", err)
+			status := http.StatusServiceUnavailable
+			switch {
+			case errors.Is(err, console.ErrForbidden):
+				status = http.StatusForbidden
+			case errors.Is(err, console.ErrUnauthenticated):
+				status = http.StatusUnauthorized
+			case errors.Is(err, console.ErrInvalid):
+				status = http.StatusBadRequest
+			case errors.Is(err, console.ErrConflict):
+				status = http.StatusConflict
+			}
+			s.jsonErr(w, status, "Could not change this schedule. Check the job, hob and timing, then try again.")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Method == http.MethodPatch {
 		s.setBotRoutineEnabled(w, r, botID)
 		return
 	}
 	if r.Method != http.MethodGet {
-		s.jsonErr(w, http.StatusMethodNotAllowed, "GET or PATCH required")
+		s.jsonErr(w, http.StatusMethodNotAllowed, "GET, PATCH, PUT or DELETE required")
 		return
 	}
 	if s.cfg.Routines == nil {

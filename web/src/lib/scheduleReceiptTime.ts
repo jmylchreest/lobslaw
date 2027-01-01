@@ -51,3 +51,9 @@ export function describeEmbeddedSchedules(text: string) {
     return `${label === expression ? "Custom schedule" : label}${timezone ? ` (${timezone})` : ""}`;
   });
 }
+
+/** A cron schedule in words, with its time zone when it names one. */
+export function cadenceText(schedule = "") {
+  const { label, timezone } = receiptCadence(schedule);
+  return timezone ? `${label} · ${timezone}` : label;
+}

@@ -56,6 +56,43 @@ type routineControl interface {
 	SetRoutineEnabled(ctx context.Context, owner, bot, id string, enabled bool) error
 }
 
+// RoutineEdit contains only owner-editable fields; execution evidence stays server-owned.
+type RoutineEdit struct {
+	Name     string `json:"name"`
+	Prompt   string `json:"prompt"`
+	Schedule string `json:"schedule"`
+	Bot      string `json:"bot"`
+}
+
+type routineManager interface {
+	EditRoutine(context.Context, string, string, string, RoutineEdit, bool) error
+}
+
+func (s *Service) EditRoutine(ctx context.Context, claims *types.Claims, botID, id string, in RoutineEdit, remove bool) error {
+	bot, err := s.ownedBot(ctx, claims, botID)
+	if err != nil {
+		return err
+	}
+	if bot.Owner == "" || bot.Owner != Principal(claims.UserID) {
+		return ErrForbidden
+	}
+	if !remove {
+		target, err := s.ownedBot(ctx, claims, in.Bot)
+		if err != nil || target.Owner != bot.Owner {
+			return ErrForbidden
+		}
+	}
+	manager, ok := s.cfg.Routines.(routineManager)
+	if !ok {
+		return ErrUnavailable
+	}
+	if err := manager.EditRoutine(ctx, bot.Owner, botID, id, in, remove); err != nil {
+		return err
+	}
+	s.audit(claims, "routine.edit", id, botID)
+	return nil
+}
+
 // MemoryAPI is a bot's own memory, read-only.
 //
 // Read-only deliberately. Editing what a bot remembers from a console

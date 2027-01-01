@@ -200,3 +200,20 @@ it("shows one-off reminders in the week on desktop and phone, then their outcome
     }
   }
 });
+
+it.each([false, true])("offers editing for every Hearth schedule on phone=%s", phone => {
+  fixture.phone = phone;
+  const html = render({ schedules: [schedule, { ...schedule, id: "saved/id", title: "Finished", cadence: "once", completed: "2026-12-20T09:00:00Z" }] });
+  expect(html).toContain('href="/jobs/new?edit=s"');
+  expect(html).toContain('href="/jobs/new?edit=saved%2Fid"');
+});
+
+it.each([false, true])("describes bot timing in words and offers its editor on phone=%s", phone => {
+  fixture.phone = phone;
+  const html = render({}, [{ ...botRoutine, schedule: "CRON_TZ=Europe/London 0 9 * * 1", timezone: "Europe/London" }]);
+  expect(html).toContain("Mondays at 09:00 · Europe/London");
+  expect(html).not.toContain("CRON_TZ=");
+  expect(html).not.toContain("0 9 * * 1");
+  expect(html).not.toContain("Europe/London · Europe/London");
+  expect(html).toContain("Edit or delete");
+});

@@ -397,6 +397,10 @@ export const api = {
       .then((r) => r.routines ?? []),
   setRoutineEnabled: (botId: string, id: string, enabled: boolean) =>
     request<void>(`/v1/bots/${encodeURIComponent(botId)}/routines`, { method: "PATCH", body: JSON.stringify({ id, enabled }) }),
+  editRoutine: (botId: string, id: string, input: { name: string; prompt: string; schedule: string; bot: string }) =>
+    request<void>(`/v1/bots/${encodeURIComponent(botId)}/routines`, { method: "PUT", body: JSON.stringify({ id, ...input }) }),
+  deleteRoutine: (botId: string, id: string) =>
+    request<void>(`/v1/bots/${encodeURIComponent(botId)}/routines`, { method: "DELETE", body: JSON.stringify({ id }) }),
   scheduleReceipts: (botId: string) =>
     request<{ receipts: ScheduleReceipt[] }>(`/v1/bots/${encodeURIComponent(botId)}/schedule-receipts`).then(r => r.receipts ?? []),
   cancelChatReminder: (botId: string, id: string) =>

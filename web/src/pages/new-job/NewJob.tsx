@@ -7,11 +7,11 @@ import { useDesk } from "../../frame/DeskProvider";
 import { HobPortrait } from "../../features/hob-portrait";
 import { jobTaker } from "../../lib/jobTaker";
 import { threadPath } from "../../lib/jobThreads";
-import { hearthApi, previewSchedule, type Job, type ScheduleRequest, type Snapshot } from "../../lib/model";
+import { hearthApi, previewSchedule, type Job, type Routine, type ScheduleRequest, type Snapshot } from "../../lib/model";
 import { arrival, asRepeat, attemptKey, emptyDraft, jobRequest, openingDraft, type FormDraft } from "../../lib/newJobDraft";
 import { botName } from "../../lib/presentation";
 import {
-  cadenceOptions, deliveryFormats, nowSentence, ONCE_MAX_DAYS, runLabel, scheduleSentence, scheduleSuggestions,
+  cadenceOptions, clockTime, deliveryFormats, nowSentence, ONCE_MAX_DAYS, runLabel, scheduleSentence, scheduleSuggestions,
   weekdays, zoneDate, zoneOptions,
 } from "../../lib/schedule";
 import { saveOnce, startedAs } from "../../lib/sent";
@@ -38,13 +38,29 @@ const PREVIEW_DELAY_MS = 500;
 type RunsPreview = { key: string; runs?: string[]; error?: string };
 
 export function NewJob() {
+  const { state, team, jobForm } = useDesk();
+  const [query] = useSearchParams();
+  const editing = state.schedules?.find(schedule => schedule.id === query.get("edit") && (!team || schedule.team === team.id));
+  const local = useRef<typeof jobForm.memory>({ draft: emptyDraft, attempts: new Map() });
+  if (query.has("edit") && !editing) return <PanelPage title="Edit schedule">
+    <Notice>This schedule is no longer available.</Notice>
+    <ButtonLink to="/schedules">Back to Schedules</ButtonLink>
+  </PanelPage>;
+  return <JobForm key={editing?.id ?? "new"} editing={editing} editMemory={local.current} />;
+}
+
+export function JobForm({ editing, editMemory }: { editing?: Routine; editMemory: ReturnType<typeof useDesk>["jobForm"]["memory"] }) {
   const { state, bots, team, mutate, reload, setMessage, jobForm } = useDesk();
-  const { memory, sending, setSending, round } = jobForm;
+  const { sending, setSending, round } = jobForm;
+  const memory = editing ? editMemory : jobForm.memory;
   const navigate = useNavigate();
   const location = useLocation();
   const [query] = useSearchParams();
 
   const [opening] = useState(() => {
+    if (editing) return { draft: { text: editing.outcome, title: editing.title, bot: editing.bot, context: editing.context,
+      formats: editing.formats, when: editing.cadence, time: clockTime(editing.time), date: editing.date, days: editing.days,
+      zone: editing.timezone || "UTC" } satisfies FormDraft, focus: false };
     const brought = arrival(query, memory.handover, { jobs: state.jobs ?? [], team: team?.id, demo: state.demo });
     return { draft: asRepeat(openingDraft(memory.draft, brought), query.get("repeat"), state.demo), focus: !!memory.handover };
   });
@@ -76,6 +92,7 @@ export function NewJob() {
 
   // The address only keeps "schedule", so a reload keeps that.
   function address(when: FormDraft["when"]) {
+    if (editing) return;
     const search = !when || when === "now" ? "" : `?repeat=${when}`;
     if (search !== location.search) navigate({ pathname: location.pathname, search }, { replace: true, state: { visit } });
   }
@@ -100,8 +117,9 @@ export function NewJob() {
     if (shown !== first.current) moveFocus(stuck, field.current);
   }, [shown]);
 
-  const form = newJobForm(draft, { bots, team, notes: state.notes, timezone: state.prefs.timezone });
-  const { when, zone, timing, bot, title, formats, taker, problem, missing } = form;
+  const form = newJobForm(draft, { bots, team, notes: editing ? {} : state.notes, timezone: state.prefs.timezone });
+  const { when, zone, timing, bot, title, formats, taker, problem, missing: formMissing } = form;
+  const missing = editing && draft.bot && !bots.some(b => b.enabled && b.id === draft.bot) ? "Choose a hob. The saved hob is no longer on duty." : formMissing;
   const hobs = bots.filter(b => b.enabled);
   const who = taker ? botName(bots, taker) : "";
   const previewKey = when !== "now" && !missing && !problem ? JSON.stringify(form.schedule) : "";
@@ -187,6 +205,12 @@ export function NewJob() {
   }
 
   async function save() {
+    if (editing) {
+      await mutate(`schedules/${encodeURIComponent(editing.id)}`, { ...form.schedule, team: editing.team, action: "edit" });
+      setMessage("Schedule saved.");
+      if (open()) navigate("/schedules");
+      return;
+    }
     const sent = draft.text;
     setChanged(false);
     const saved = await saveOnce(memory, {
@@ -207,6 +231,15 @@ export function NewJob() {
     setMessage("Schedule saved.");
     if (open()) navigate("/schedules");
     jobForm.clear(sent);
+  }
+
+  async function remove() {
+    if (running.current || sending || !editing || !window.confirm("Delete this schedule? Future runs will stop. Work already under way will continue.")) return;
+    await send("submit", async () => {
+      await mutate(`schedules/${encodeURIComponent(editing.id)}`, { action: "delete" });
+      setMessage("Schedule deleted.");
+      if (open()) navigate("/schedules");
+    });
   }
 
   function submit(event: FormEvent) {
@@ -249,7 +282,7 @@ export function NewJob() {
   const lead = jobTaker(bots, "", undefined, null).bot;
 
   return (
-    <PanelPage title="New job" actions={<StartKind current="job" />}>
+    <PanelPage title={editing ? "Edit schedule" : "New job"} actions={editing ? <ButtonLink to="/schedules">Back to Schedules</ButtonLink> : <StartKind current="job" />}>
       {source && (
         <p>Drafted from <Link to={`/jobs/${encodeURIComponent(source.id)}`}>{source.title}</Link>. Edit the reusable steps and timing before saving.</p>
       )}
@@ -274,7 +307,7 @@ export function NewJob() {
               options={[{ value: "", label: "Anyone" }, ...hobs.map(b => ({ value: b.id, label: botName(bots, b.id), art: <HobPortrait bot={b.id} size={40} /> }))]}
               value={bot} onChange={bot => change({ bot })} />
             <PillChoice label="When?" value={when} onChange={when => change({ when })}
-              options={[{ value: "now" as const, label: "Now" }, ...cadenceOptions.filter(o => !o.sampleOnly || state.demo)]} />
+              options={[...(!editing ? [{ value: "now" as const, label: "Now" }] : []), ...cadenceOptions.filter(o => !o.sampleOnly || state.demo)]} />
             {when !== "now" && (
               <Toolbar>
                 {when !== "quick" && (
@@ -367,9 +400,10 @@ export function NewJob() {
             )}
             <Toolbar>
               <Button submit ref={when === "now" ? starter : undefined} tone="primary" busy={busy} disabled={!!blocked} describedBy={blocked ? statusId : undefined}>
-                {busy && doing === "submit" ? when === "now" ? "Starting…" : "Saving…" : when === "now" ? "Start now" : "Start the schedule"}
+                {busy && doing === "submit" ? when === "now" ? "Starting…" : "Saving…" : when === "now" ? "Start now" : editing ? "Save schedule" : "Start the schedule"}
               </Button>
-              {when !== "now" && (
+              {editing && <Button busy={busy} onClick={() => void remove()}>Delete schedule</Button>}
+              {when !== "now" && !editing && (
                 <Button ref={starter} busy={busy} disabled={!!missing} describedBy={missing ? statusId : undefined} onClick={() => void send("try", () => start(true))}>
                   {busy && doing === "try" ? "Starting…" : "Try it once"}
                 </Button>
