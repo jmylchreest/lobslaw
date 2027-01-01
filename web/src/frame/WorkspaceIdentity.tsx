@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { Link } from "react-router-dom";
 import { api, type Group, type SessionInfo } from "../api";
+import { personName } from "../lib/personName";
 import { Icon } from "../ui/icon";
 import { HEARTH_GUIDE } from "../lib/presentation";
 
@@ -11,9 +12,9 @@ export function HomeWordmark() {
   </Link>;
 }
 
-export const personName = (name: string) => name.replace(/^user:/, "").replace(/^./, c => c.toUpperCase());
+export { personName } from "../lib/personName";
 /** The name to show for a session: the operator's display name as written, else the id tidied. */
-export const sessionName = (session: SessionInfo) => session.display_name || personName(session.user_id);
+export const sessionName = (session: SessionInfo) => session.display_name || personName(session.user_id, session.user_id);
 
 /** The workshop switcher. The header shows it on desktop, the account menu on narrow desktops, the phone header on phones. */
 export function WorkspaceIdentity({ groups, team, onGroupChange }: {

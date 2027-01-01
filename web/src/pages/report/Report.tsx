@@ -1,3 +1,4 @@
+import { personName } from "../../lib/personName";
 import { use, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { ChangeRequest, focusChangeRequest } from "../../features/change-request";
@@ -30,7 +31,7 @@ export function Report() {
 }
 
 export function ReportView({ artifactId }: { artifactId: string }) {
-  const { state, bots, setMessage } = useDesk();
+  const { state, bots, setMessage, user, userName } = useDesk();
   const beside = use(Beside);
   const [params, setParams] = useSearchParams();
   const a = state.artifacts?.find(x => x.id === artifactId);
@@ -127,7 +128,7 @@ export function ReportView({ artifactId }: { artifactId: string }) {
       {base && <Button ref={compareButton} onClick={() => setComparing(version.number)}>Compare</Button>}
       {keep}
     </>}
-    aside={sharing && <SharePanel id="hb-share" version={version.number} kept={kept} demo={state.demo} shares={a.shares || {}}
+    aside={sharing && <SharePanel personOf={id => personName(id, user, userName, bots)} id="hb-share" version={version.number} kept={kept} demo={state.demo} shares={a.shares || {}}
       link={Object.keys(a.shares || {}).length ? `${window.location.origin}/shared/${encodeURIComponent(a.id)}` : ""} account={updates.account} onAccount={updates.setAccount}
       action={updates.share} onSubmit={updates.beginSubmit} busy={updates.sharing} disabled={updates.updating || updates.followingUp}
       onStop={updates.revoke} onAnnounce={setMessage} onClose={closeSharing} />}>

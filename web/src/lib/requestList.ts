@@ -1,3 +1,4 @@
+import { personName } from "./personName";
 import type { TaskApproval } from "../api";
 import { inboxBotId, sourceBlocks, sourceSubject } from "../sourceBlocks";
 import { revealProse } from "./hiddenText";
@@ -33,7 +34,7 @@ export function requestSender(task: TaskApproval) {
 export function requestRow(task: TaskApproval, names: ReadonlyMap<string, string>) {
   const bot = task.actor.startsWith("bot:") ? task.actor.slice(4) : undefined;
   const state = taskState(task);
-  const name = (bot && names.get(bot)) || task.actor.replace(/^(bot|user):/, "");
+  const name = (bot && names.get(bot)) || (bot || names.get(task.actor) || personName(task.actor));
   return { bot, title: revealProse(requestTitle(task)).replace(/\s+/g, " "), detail: `${name} · ${stateLabels[state] || state.replaceAll("_", " ")}`, needs: taskCategory(task) === "needs" };
 }
 

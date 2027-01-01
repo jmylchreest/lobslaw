@@ -68,7 +68,7 @@ export function HobChat({ bot, onDetach, panel, headerActions, actionsSlot }: Pr
   return <BotRoom key={place} conversationId={bot.id} onChanged={()=>void reloadTeam()} presentation={{main,panel,place,onNewJob:text=>newJob({bot:main?"":bot.id,...(text&&{text})}),role:hobRole(bot),demo:state.demo,debug,example:main?state.chatExample:undefined,portrait:renderHearthPortrait,publications,report,
     taskRecords,liveJobs:{bots:bots.map(b=>b.id),reports:liveReports,progress:state.progress,now:serverNow(state)},pending:pending.length?pending:undefined,
     suggestions:main&&state.chatExample?[{label:"Try an example",text:state.chatExample}]
-      :main&&!state.demo&&serverTools?startersFor(bot.tools,serverTools.map(t=>t.name)).slice(0,3).map(s=>({label:s.start,text:s.first,firstOnly:true})):undefined,you:userName,
+      :main&&!state.demo&&serverTools?startersFor(bot.tools,serverTools.map(t=>t.name)).slice(0,3).map(s=>({label:s.start,text:s.first,firstOnly:true})):undefined,you:userName,user,
     actionsSlot,headerActions,
   }}/>;
 }

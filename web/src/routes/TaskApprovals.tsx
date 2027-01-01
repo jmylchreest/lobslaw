@@ -1,3 +1,4 @@
+import { personName } from "../lib/personName";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type TaskApproval } from "../api";
@@ -18,7 +19,9 @@ export function TaskApprovals() {
   const { taskId } = useParams();
   const [after, setAfter] = useState("");
   const [filter, setFilter] = useState("all");
+  const { data: session } = useLoad(api.session);
   const { data: bots } = useLoad(() => api.listBots());
+  const personOf = (id: string | undefined) => personName(id, session?.user_id, session?.display_name, bots ?? []);
   const { data, loading, error, reload } = useLoad<{ records?: TaskApproval[]; nextAfterId?: string }>(
     () => taskId ? api.taskApproval(taskId).then(({ record }) => ({ records: [record] })) : api.taskApprovals(after), [after, taskId]);
   useEffect(() => {
@@ -42,7 +45,7 @@ export function TaskApprovals() {
     {error && <Err error={error} />}
     {loading && !data && <Spinner />}
     {!error && data && !visible.length && <Empty title={emptyTitle(filter as RequestFilter, !!(after || data.nextAfterId), "tasks")} hint="Assigned work appears here with its progress, result, and any decisions it needs." />}
-    {!error && visible.map((task) => <TaskCard key={task.id} task={task} reload={reload} compact={!taskId} actorName={names.get(task.actor.replace(/^bot:/, ""))} />)}
+    {!error && visible.map((task) => <TaskCard key={task.id} task={task} reload={reload} compact={!taskId} personOf={personOf} actorName={task.actor.startsWith("bot:") ? names.get(task.actor.slice(4)) : personOf(task.actor)} />)}
     {data?.nextAfterId && <div className="task-pagination"><span className="meta">Showing tasks from this page</span><button className="btn" onClick={() => setAfter(data.nextAfterId!)}>Next page</button></div>}
     <p className="tasks-footnote">Approving lets this task carry on. You'll see the result when it finishes.</p>
   </div>;
@@ -53,16 +56,18 @@ export function TaskCard({
   reload,
   compact = false,
   actorName,
+  personOf = personName,
 }: {
   task: TaskApproval;
   reload: () => void | Promise<void>;
   compact?: boolean;
   actorName?: string;
+  personOf?: typeof personName;
 }) {
   const { state, offers, busy, decision, acknowledge, setAcknowledge, calls, setCalls, spend, setSpend, data: bytes, setData: setBytes, validExtra, decide, retry, cancel } = useTaskDecision(task, { reload });
   const operation = task.operation;
   const hidden = hasHiddenParts(operation);
-  const name = actorName || task.actor.replace(/^(bot|user):/, "");
+  const name = actorName || (task.actor.startsWith("bot:") ? task.actor.slice(4) : personName(task.actor));
   const sender = requestSender(task);
   const title = revealProse(requestTitle(task));
   const { fresh, guard: when, box } = useHeldWhileNew(JSON.stringify([task.id, task.revision, task.state, operation]));
@@ -153,7 +158,7 @@ export function TaskCard({
       <TaskEvidence transcript={task.transcript} receipts={task.receipts} />
       {task.restarts?.map((attempt, index) => (
         <Disclosure key={index} title={`Retry ${index + 1} history`}>
-          <p>Restart requested by {attempt.owner} at {attempt.restartedAt}.</p>
+          <p>Restart requested by {personOf(attempt.owner)} at {attempt.restartedAt}.</p>
           {attempt.result && <Markdown>{attempt.result}</Markdown>}
           <TaskEvidence receipts={attempt.receipts} />
         </Disclosure>

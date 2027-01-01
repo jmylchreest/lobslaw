@@ -1,3 +1,5 @@
+import { receiptCadence } from "../lib/scheduleReceiptTime";
+import { personName } from "../lib/personName";
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -91,6 +93,8 @@ export interface ConversationPresentation {
   suggestions?: { label: string; text: string; firstOnly?: boolean }[];
   /** The reader's display name, shown beside what they said. */
   you?: string;
+  /** The reader’s principal, used only to resolve their name. */
+  user?: string;
   /** Requests this hob is waiting on, shown at the foot of its thread. */
   pending?: ReactNode;
 }
@@ -443,7 +447,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
                 : e.kind === "posted" ? <div className="hb-publication" key={e.id} data-message-id={e.id}>{e.node}</div>
                 : e.kind === "sent" ? <Handoff key={`s-${e.item.id}`} item={e.item} names={names} />
                 : e.kind === "exchange" ? <AgentExchangeCard key={`x-${e.item.id}`} item={e.item} reply={e.reply} viewer={bot.id} names={names} portrait={portrait} task={tasks.get(e.item.task_id || e.reply?.task_id || "")} />
-                : <Work key={e.item.id} item={e.item} botId={bot.id} onChanged={reloadWork} arrived={arrivals.has(e.item.id)} presentation={presentation} />;
+                : <Work key={e.item.id} item={e.item} botId={bot.id} onChanged={reloadWork} arrived={arrivals.has(e.item.id)} presentation={presentation} names={names} />;
                 return divider ? [divider, entry] : [entry];
               })}
               {presentation?.pending}
@@ -758,6 +762,7 @@ function AgentExchangeCard({ item, reply, viewer, names, portrait, task }: { ite
 }
 
 function Work({
+  names,
   item,
   botId,
   onChanged,
@@ -767,6 +772,7 @@ function Work({
   item: InboxItem;
   botId: string;
   onChanged: () => void;
+  names: Map<string, string>;
   arrived: boolean;
   presentation?: ConversationPresentation;
 }) {
@@ -813,6 +819,10 @@ function Work({
     }
   }
 
+  const requester = item.sender === "operator" ? "you asked for this"
+    : item.sender.startsWith("bot:") ? `asked by ${names.get(item.sender.slice(4)) || item.sender.slice(4)}`
+    : item.sender.startsWith("user:") ? `asked by ${personName(item.sender, presentation?.user, presentation?.you)}`
+    : "Scheduled work";
   const d = full ?? item;
   const returnMessage = !!presentation && (item.kind === "answer" || item.kind === "result") && item.status === "done";
   // A synchronous answer is in Body; its legacy result is a transport receipt.
@@ -856,7 +866,7 @@ function Work({
             {LINE[item.status] ?? item.status}
           </StateText>
           <span className="ev-dot">·</span>
-          {item.sender === "operator" ? "you asked for this" : `asked by ${item.sender.replace(/^bot:/, "")}`}
+          {requester}
           <span className="ev-dot">·</span>
           {when(item.created_at)}
           {d.task_id && (
@@ -977,7 +987,7 @@ function Routines({ botId, active, controls }: { botId: string; active: boolean;
             <div key={rt.id} className={`routine${rt.enabled ? "" : " off"}`}>
               <div className="routine-top">
                 <b>{rt.name || rt.id}</b>
-                <code>{rt.schedule}</code>
+                <span>{receiptCadence(rt.schedule).label}{receiptCadence(rt.schedule).timezone && ` (${receiptCadence(rt.schedule).timezone})`}</span>
                 {!rt.enabled && <span className="tag warn">paused</span>}
                 <span className="grow" />
                 {rt.enabled && (

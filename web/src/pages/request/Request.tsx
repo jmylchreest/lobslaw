@@ -1,3 +1,4 @@
+import { personName } from "../../lib/personName";
 import { useContext, useLayoutEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { RequestReview, SampleReview } from "../../features/request-review";
@@ -22,7 +23,7 @@ export function Request() {
 }
 
 export function RequestView({ taskId }: { taskId: string }) {
-  const { state, roster, taskRecords } = useDesk();
+  const { state, roster, taskRecords, user, userName } = useDesk();
   useHeadingFromChat(path(taskId));
   const decision = useDecision(taskId);
   const [sampleJob] = useState(() => taskId === "sample" ? state.jobs?.find(job => isSampleRequest(job, state.demo))?.id : undefined);
@@ -34,7 +35,7 @@ export function RequestView({ taskId }: { taskId: string }) {
   useLayoutEffect(() => asker ? beside?.lend(asker) : undefined, [asker, beside]);
 
   const bot = sample?.bot ?? asker;
-  const name = bot ? botName(roster, bot) : record?.actor.replace(/^user:/, "") ?? "";
+  const name = bot ? botName(roster, bot) : personName(record?.actor ?? "", user, userName, roster);
   const job = record && state.jobs?.find(job => job.task === record.id && job.bot === asker);
   const status = record && taskState(record);
   const title = problem === "gone" ? "That request has gone"
@@ -50,7 +51,7 @@ export function RequestView({ taskId }: { taskId: string }) {
 
   return <ScenePage low title={title} intro={intro} actions={<ButtonLink icon="back" to="/approvals">All requests</ButtonLink>}>
     {sample ? <SampleReview job={sample} name={name} />
-      : record ? <RequestReview task={record} name={name} bot={asker} job={job} stale={problem === "failed"} reload={reload}
+      : record ? <RequestReview personOf={id => personName(id, user, userName, roster)} task={record} name={name} bot={asker} job={job} stale={problem === "failed"} reload={reload}
         onAccepted={accept} nextTo={next && path(next.id)} />
       : problem === "gone" ? <Card title="Nothing to decide here" foot={<><Link to="/approvals">See all requests</Link><Link to="/">Go to Home</Link></>}>
         <p>It may have been answered elsewhere, or removed.</p>

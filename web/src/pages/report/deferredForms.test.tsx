@@ -83,7 +83,7 @@ vi.mock("../../frame/DeskProvider", () => ({
     },
     bots: [{ id: "fern", display_name: "Fern", enabled: true, group_id: "team" }],
     team: { id: "team" },
-    user: "user:owner",
+    user: "user:owner", userName: "Stephen",
     mutate: harness.mutate,
     reload: vi.fn(),
     keptFollowUp: () => harness.form,
@@ -246,4 +246,16 @@ it("locks both artifact forms together and releases them after a failed save", a
   expect(preventDefault).toHaveBeenCalledOnce();
   await harness.actions[1]();
   expect(harness.message).toHaveBeenLastCalledWith("Access granted. Send them the link.");
+});
+
+it("names the reader and tidies other report recipients' ids", () => {
+  harness.search = "section=share";
+  harness.artifact.shares = { "user:owner": 1, "user:8805536611": 1 };
+  vi.stubGlobal("window", { location: { origin: "https://example.test" } });
+  try {
+    const html = renderToStaticMarkup(<Report />);
+    expect(html).toContain("Stephen");
+    expect(html).toContain("8805536611");
+    expect(html).not.toMatch(/user:/);
+  } finally { harness.artifact.shares = {}; vi.unstubAllGlobals(); }
 });

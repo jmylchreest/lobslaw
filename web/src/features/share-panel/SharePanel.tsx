@@ -1,3 +1,4 @@
+import { personName } from "../../lib/personName";
 import { useEffect, useId, useRef, type ComponentProps } from "react";
 import { SubmitButton } from "../../components/ui";
 import { moveFocus } from "../../lib/focus";
@@ -11,6 +12,7 @@ export interface SharePanelProps {
   kept: boolean;
   demo: boolean;
   shares: Record<string, number>;
+  personOf?: typeof personName;
   link: string;
   account: string;
   onAccount: (value: string) => void;
@@ -23,7 +25,7 @@ export interface SharePanelProps {
   onClose: () => void;
 }
 
-export function SharePanel({ id, version, kept, demo, shares, link, account, onAccount, action, onSubmit, busy, disabled, onStop, onAnnounce, onClose }: SharePanelProps) {
+export function SharePanel({ id, version, kept, demo, shares, personOf = personName, link, account, onAccount, action, onSubmit, busy, disabled, onStop, onAnnounce, onClose }: SharePanelProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const linkBox = useRef<HTMLInputElement>(null);
   const ids = useId();
@@ -62,7 +64,7 @@ export function SharePanel({ id, version, kept, demo, shares, link, account, onA
     {!!people.length && <>
       <ul className="hb-share-people" aria-label="People with access">
         {people.map(([who, shared], i) => <li key={who}>
-          <span><strong id={`${ids}who${i}`}>{who.replace(/^user:/, "")}</strong> <small>Version {shared}</small></span>
+          <span><strong id={`${ids}who${i}`}>{personOf(who)}</strong> <small>Version {shared}</small></span>
           <Button describedBy={`${ids}who${i}`} onClick={() => stop(who)}>Stop sharing</Button>
         </li>)}
       </ul>

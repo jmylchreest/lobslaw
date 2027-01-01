@@ -8,7 +8,7 @@ import { Notice } from "../../ui/notice";
 import { Pills } from "../../ui/pills";
 
 export function Requests() {
-  const { taskRecords: records, roster, read, check } = useDesk();
+  const { taskRecords: records, roster, read, check, user, userName } = useDesk();
   // Filter and page live in the address, so Back finds them.
   const [params, setParams] = useSearchParams();
   const filter = requestFilters.find(([value]) => value === params.get("show"))?.[0] ?? "all";
@@ -17,6 +17,7 @@ export function Requests() {
     setParams({ ...(show !== "all" && { show }), ...(from && { after: from }) }, { replace });
   const { rows, previous, next } = requestPage(records, filter, after);
   const names = new Map(roster.map(bot => [bot.id, bot.display_name || bot.id]));
+  names.set(user, userName || "You");
   const failed = read.approvals === false;
   const options = requestFilters.map(([value, label]) => ({ value, label, count: value === "all" ? records.length : records.filter(task => taskCategory(task) === value).length }));
 

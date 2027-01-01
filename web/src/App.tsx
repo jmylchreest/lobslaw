@@ -1,3 +1,4 @@
+import { sessionName } from "./frame/WorkspaceIdentity";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { api, isUnavailable, type Bot, type Group, type InboxItem } from "./api";
@@ -329,7 +330,7 @@ function Shell() {
 function Signed() {
   const { data } = useLoad(() => api.session());
   const id = data?.user_id ?? "";
-  const name = data?.display_name ?? (id.startsWith("user:") ? id.slice("user:".length) : id);
+  const name = data ? sessionName(data) : "";
   return <><InstallApp /><PushControls userId={id} />{id && id !== "anon" && <div className="signed">{name}</div>}</>;
 }
 

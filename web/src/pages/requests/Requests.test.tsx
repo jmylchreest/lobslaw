@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import type { TaskApproval } from "../../api";
 import { Requests } from "./Requests";
 
-const desk = vi.hoisted(() => ({ taskRecords: [] as unknown[], roster: [], read: { approvals: true as boolean }, check: async () => {} }));
+const desk = vi.hoisted(() => ({ taskRecords: [] as unknown[], roster: [], user: "user:8805536611", userName: "Stephen", read: { approvals: true as boolean }, check: async () => {} }));
 vi.mock("../../frame/DeskProvider", () => ({ useDesk: () => desk }));
 
 const render = (address = "/approvals") => renderToStaticMarkup(<MemoryRouter initialEntries={[address]}><Requests /></MemoryRouter>);
@@ -65,4 +65,17 @@ it("keeps what was read when a later read fails", () => {
     expect(html).toContain("Send the summary");
     expect(html).toContain("Couldn’t read all requests just now.");
   } finally { desk.taskRecords = []; desk.read.approvals = true; }
+});
+
+it("names the session owner and tidies other people's ids in request rows", () => {
+  desk.taskRecords = [
+    { ...record("own", "WAITING", "Own request"), actor: "user:8805536611" },
+    { ...record("other", "WAITING", "Other request"), actor: "user:unknown" },
+  ];
+  try {
+    const html = render();
+    expect(html).toContain("Stephen · Needs approval");
+    expect(html).toContain("Unknown · Needs approval");
+    expect(html).not.toMatch(/user:|8805536611/);
+  } finally { desk.taskRecords = []; }
 });

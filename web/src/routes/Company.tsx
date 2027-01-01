@@ -1,3 +1,4 @@
+import { personName } from "../lib/personName";
 import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { api, type Bot, type Group, type InboxItem } from "../api";
@@ -136,6 +137,7 @@ export function Company({ group, onRenamed }: { group?: Group; onRenamed: () => 
  * yours. Click it and type.
  */
 function GroupName({ group, onRenamed }: { group?: Group; onRenamed: () => void }) {
+  const { data: session } = useLoad(api.session);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const { pending: busy, run } = useAsyncAction();
@@ -145,7 +147,7 @@ function GroupName({ group, onRenamed }: { group?: Group; onRenamed: () => void 
   // Somebody else's team is shown, not edited. The server refuses
   // either way; this just stops the console offering a click that
   // only ever produces an error.
-  if (!group.mine) return <h1 title={`Owned by ${group.owner}`}>{group.name}</h1>;
+  if (!group.mine) return <h1 title={`Owned by ${personName(group.owner, session?.user_id, session?.display_name)}`}>{group.name}</h1>;
 
   function save() {
     run(saveName);

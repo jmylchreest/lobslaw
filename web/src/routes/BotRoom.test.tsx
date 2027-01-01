@@ -2,11 +2,12 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UploadsProvider } from "../components/Uploads";
 import { api } from "../api";
 import { CONTINUE_INTERRUPTED } from "../components/ChatSessions";
 import { BotRoom, composerCommands, modelRolePatch, useStoredConversation, type ConversationPresentation } from "./BotRoom";
 
-const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], layout: [] as (() => void | (() => void))[], resize: undefined as (() => void) | undefined, loadIndex: 0 }));
+const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], layout: [] as (() => void | (() => void))[], resize: undefined as (() => void) | undefined, work: [] as unknown[], loadIndex: 0 }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
   useEffect: (effect: () => void | (() => void)) => { hooks.effects.push(effect); },
@@ -15,7 +16,7 @@ vi.mock("react", async original => ({
 }));
 vi.mock("../components/ui", async original => ({
   ...await original<typeof import("../components/ui")>(),
-  useLoad: () => ({ data: hooks.loadIndex++ % 4 === 0 ? { id: "bracken", display_name: "Bracken", enabled: true } : [], loading: false }),
+  useLoad: () => ({ data: [{ id: "bracken", display_name: "Bracken", enabled: true }, hooks.work, [], [{ id: "chief", display_name: "Bracken" }]][hooks.loadIndex++ % 4], loading: false }),
 }));
 // Only useBotChat is faked; the real module still loads, so CONTINUE_INTERRUPTED
 // below is the shipped constant, not a copy the test could drift from.
@@ -204,4 +205,28 @@ describe("interrupted replies", () => {
     expect(findButton(tree!, "Continue")).toBeUndefined();
     expect(findButton(tree!, "Use last message again")).toBeDefined();
   });
+});
+
+it.each([
+  ["notify:chief:1798649436", "Scheduled work"],
+  ["user:8805536611", "asked by 8805536611"],
+  ["bot:chief", "asked by Bracken"],
+  ["operator", "you asked for this"],
+])("N2 names or tidies sender %s in job card labels", (sender, label) => {
+  hooks.work = [{ id: "reminder", recipient: "bracken", sender, kind: "task", subject: "Water the plants", status: "done", created_at: "2026-12-31T13:14:00Z", attempts: 1 }];
+  try {
+    const html = renderToStaticMarkup(<MemoryRouter><UploadsProvider><BotRoom conversationId="bracken" onChanged={() => {}} /></UploadsProvider></MemoryRouter>);
+    expect(html).toContain(label);
+    expect(html).not.toMatch(/notify:|user:|1798649436/);
+  } finally { hooks.work = []; }
+});
+
+it("uses the session display name for the owner of a chat job card", () => {
+  hooks.work = [{ id: "reminder", recipient: "bracken", sender: "user:8805536611", kind: "task", subject: "Water the plants", status: "done", created_at: "2026-12-31T13:14:00Z", attempts: 1 }];
+  try {
+    const presentation = { user: "user:8805536611", you: "Stephen", publications: [] } as unknown as ConversationPresentation;
+    const html = renderToStaticMarkup(<MemoryRouter><UploadsProvider><BotRoom conversationId="bracken" onChanged={() => {}} presentation={presentation} /></UploadsProvider></MemoryRouter>);
+    expect(html).toContain("asked by Stephen");
+    expect(html).not.toMatch(/user:|8805536611/);
+  } finally { hooks.work = []; }
 });

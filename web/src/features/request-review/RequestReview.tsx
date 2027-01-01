@@ -1,3 +1,4 @@
+import { personName } from "../../lib/personName";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { TaskApproval } from "../../api";
 import { Disclosure } from "../../components/Motion";
@@ -82,6 +83,7 @@ export function unconfirmed(decision: Decision, task: TaskApproval, read: boolea
 export interface RequestReviewProps {
   task: TaskApproval;
   name: string;
+  personOf?: typeof personName;
   bot?: string;
   /** The job this request pauses, where there is one. */
   job?: Pick<Job, "id" | "title">;
@@ -94,7 +96,7 @@ export interface RequestReviewProps {
 }
 
 /** One request in full, with every choice it allows. */
-export function RequestReview({ task, name, bot, job, stale, reload, onAccepted, nextTo }: RequestReviewProps) {
+export function RequestReview({ task, name, bot, job, stale, reload, onAccepted, nextTo, personOf = personName }: RequestReviewProps) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const said = useRef<HTMLParagraphElement>(null);
@@ -273,7 +275,7 @@ export function RequestReview({ task, name, bot, job, stale, reload, onAccepted,
       <div className="hb-review-records">
         <TaskEvidence transcript={task.transcript} receipts={task.receipts} />
         {task.restarts?.map((attempt, index) => <Disclosure key={index} title={`Retry ${index + 1} history`}>
-          <p>Restart requested by {attempt.owner} at {attempt.restartedAt}.</p>
+          <p>Restart requested by {personOf(attempt.owner)} at {attempt.restartedAt}.</p>
           {attempt.result && <Markdown>{attempt.result}</Markdown>}
           <TaskEvidence receipts={attempt.receipts} />
         </Disclosure>)}

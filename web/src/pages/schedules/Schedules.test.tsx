@@ -11,7 +11,7 @@ vi.mock("react", async original => {
 });
 vi.mock("../../frame/WorkspaceHeader", () => ({ usePhoneLayout: () => fixture.phone }));
 vi.mock("../../frame/DeskProvider", () => ({
-  useDesk: () => ({ state: fixture.state, bots: [], team: { id: "ours" }, mutate: vi.fn(), setMessage: vi.fn() }),
+  useDesk: () => ({ state: fixture.state, bots: [], team: { id: "ours" }, mutate: vi.fn(), setMessage: vi.fn(), user: "user:8805536611", userName: "Stephen" }),
 }));
 
 const base = { prefs: { timezone: "UTC" }, schedules: [], monitors: [], jobs: [], last: "2026-12-26T09:00:00Z" };
@@ -35,7 +35,7 @@ it("lists owner-authorised bot routines, their next run and their history", () =
       { at: "2026-12-24T09:00:00Z", outcome: "dispatch failed", delivery: "unknown" },
     ],
   }]);
-  for (const words of ["Bot routines", "Daily at 09:00", "Europe/London", "user:alice", "Next run", "Run history", "Approval: pending", "Execution: waiting", "Delivery: unknown", "Inbox item item", "dispatch failed"]) expect(html).toContain(words);
+  for (const words of ["Bot routines", "Daily at 09:00", "Europe/London", "Alice", "Next run", "Run history", "Approval: pending", "Execution: waiting", "Delivery: unknown", "Inbox item item", "dispatch failed"]) expect(html).toContain(words);
   expect(html).toContain('href="/approvals/task"');
   expect(html).not.toContain("No upcoming runs");
   expect(html.indexOf("queued")).toBeLessThan(html.indexOf("skipped"));
@@ -170,4 +170,17 @@ it("shows a pause at once, on the switch and in the week", () => {
   expect(back).not.toContain('aria-checked="false"');
   expect(back).not.toContain("Paused");
   fixture.sending = undefined;
+});
+
+it.each([false, true])("N1 names owners in both expanded schedule types (phone %s)", phone => {
+  fixture.phone = phone;
+  const html = render({ schedules: [schedule] }, [
+    { ...botRoutine, owner: "user:8805536611" },
+    { ...botRoutine, id: "s", source: "hearth", owner: "user:8805536611" },
+    { ...botRoutine, id: "other", owner: "user:unknown" },
+  ]);
+  expect(html).toContain("Hearth schedule · Stephen");
+  expect(html).toMatch(/fern · Stephen/);
+  expect(html).toContain("Unknown");
+  expect(html).not.toMatch(/user:|8805536611/);
 });

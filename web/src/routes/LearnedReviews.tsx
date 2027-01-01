@@ -1,3 +1,4 @@
+import { personName } from "../lib/personName";
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { api, type LearnedChange, type LearnedReview } from "../api";
@@ -22,6 +23,9 @@ export function LearnedReviewNotice() {
 }
 
 export function LearnedReviews() {
+  const { data: session } = useLoad(api.session);
+  const { data: bots } = useLoad(api.listBots);
+  const nameOf = (id: string) => personName(id, session?.user_id, session?.display_name, bots ?? []);
   const { data, loading, error, reload } = useLoad(api.learnedReviews);
   const [selected, setSelected] = useState("");
   const [receipt, setReceipt] = useState("");
@@ -40,9 +44,9 @@ export function LearnedReviews() {
     {!error && (data ?? []).map((row) => <p key={row.id}>
       <button className="btn" onClick={() => { setSelected(row.id); setReceipt(""); }}>Inspect {row.name}</button>
       {row.pending ? " · amendment" : " · new proposal"}
-      {row.author && ` · by ${row.author}`}
+      {row.author && ` · by ${nameOf(row.author)}`}
     </p>)}
-    {selected && <ReviewInspector key={selected} id={selected} onDecided={decided} />}
+    {selected && <ReviewInspector key={selected} id={selected} nameOf={nameOf} onDecided={decided} />}
   </div>;
 }
 
@@ -52,7 +56,7 @@ export function ReviewWarnings({ review }: { review: Pick<LearnedReview, "warnin
   return found.length > 0 && <div role="note"><h3>Before you choose</h3><ul>{found.map(text => <li key={text}>{text}</li>)}</ul></div>;
 }
 
-function ReviewInspector({ id, onDecided }: { id: string; onDecided: (message: string) => void }) {
+function ReviewInspector({ id, nameOf, onDecided }: { id: string; nameOf: (id: string) => string; onDecided: (message: string) => void }) {
   const { data, loading, error, reload } = useLoad(() => api.learnedReview(id), [id]);
   const [inspected, setInspected] = useState(false);
   const { pending: busy, run } = useAsyncAction();
@@ -89,7 +93,7 @@ function ReviewInspector({ id, onDecided }: { id: string; onDecided: (message: s
   return (
     <section className="pad" aria-label="Proposal inspection">
       <h2>{data.name}</h2>
-      <p>Author: {data.author || "not recorded"}</p>
+      <p>Author: {data.author ? nameOf(data.author) : "not recorded"}</p>
       <p>
         Revision {data.revision} · <code>{data.digest}</code>
       </p>

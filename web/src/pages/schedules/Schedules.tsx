@@ -1,3 +1,4 @@
+import { personName } from "../../lib/personName";
 import { useMemo, useRef, useState } from "react";
 import { Switch } from "../../components/ui";
 import { CheckHistory, RunHistory } from "../../features/run-history";
@@ -27,7 +28,7 @@ const nothingDue = { read: "No upcoming runs", loading: "Checking for upcoming r
 const dueLater = { read: "Nothing in the next seven days. Next run", loading: "Checking for upcoming runs… Next known run", failed: "Next known run" };
 
 export function Schedules() {
-  const { state, team, bots, mutate, setMessage } = useDesk();
+  const { state, team, bots, mutate, setMessage, user, userName } = useDesk();
   const phone = usePhoneLayout();
   const zone = scheduleZone(state.prefs.timezone);
   const { histories, history } = useRoutineHistories();
@@ -127,7 +128,7 @@ export function Schedules() {
             const detail = [done ? "Finished" : a.paused && "Paused", routineFrequency(a, zone), a.status !== "Queued" && a.status].filter(Boolean).join(" · ");
             return <Row key={a.id} lead={<HobPortrait bot={a.bot} size={38} />} title={a.title} detail={detail}
               end={!done && <Switch aria-label={a.title} aria-disabled={waiting || undefined} checked={!a.paused} onChange={on => acts("schedules", a.id, on ? "resume" : "pause")} />}>
-              <p>{botName(bots, a.bot)} · Hearth schedule{history?.owner && ` · ${history.owner}`} · {(a.formats || []).map(f => f.toUpperCase()).join(" / ") || "Note in Files"}</p>
+              <p>{botName(bots, a.bot)} · Hearth schedule{history?.owner && ` · ${personName(history.owner, user, userName, bots)}`} · {(a.formats || []).map(f => f.toUpperCase()).join(" / ") || "Note in Files"}</p>
               {!a.paused && !done && <p>{due(a.next) ? "Due now" : `Next run ${date(a.next, zone)}`}</p>}
               <RowActions>
                 <Button busy={waiting} onClick={() => acts("schedules", a.id, "run")}>Run now</Button>
@@ -146,7 +147,7 @@ export function Schedules() {
           <RowList>
             {botRoutines.map(row => <Row key={row.id} lead={<HobPortrait bot={row.bot} size={38} />} title={row.title}
               detail={[row.paused && "Paused", receiptCadence(row.schedule).label, row.timezone !== "unknown" && row.timezone].filter(Boolean).join(" · ")}>
-              <p>{botName(bots, row.bot)} · {row.owner}</p>
+              <p>{botName(bots, row.bot)} · {personName(row.owner, user, userName, bots)}</p>
               {!row.paused && row.nextRun && <p>{due(row.nextRun) ? "Due now" : `Next run ${date(row.nextRun, zone)}`}</p>}
               <RowActions><ButtonLink to={`/bots/${encodeURIComponent(row.bot)}`}>Open hob</ButtonLink></RowActions>
               <RunHistory history={row.history} keptJobs={keptJobs} zone={zone} />

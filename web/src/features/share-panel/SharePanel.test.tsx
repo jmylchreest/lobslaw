@@ -9,7 +9,7 @@ const props: SharePanelProps = {
 
 it("offers access, lists who has it and gives the link", () => {
   const html = renderToStaticMarkup(<SharePanel {...props} />);
-  for (const words of ["Share version 2", "Their Hob account", "Give access", "amira", "Stop sharing", "https://hob.test/shared/brief", "Copy link"]) expect(html).toContain(words);
+  for (const words of ["Share version 2", "Their Hob account", "Give access", "Amira", "Stop sharing", "https://hob.test/shared/brief", "Copy link"]) expect(html).toContain(words);
 });
 
 it("asks for a kept version before sharing, and hides the link from nobody", () => {

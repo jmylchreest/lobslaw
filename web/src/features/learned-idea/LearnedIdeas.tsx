@@ -1,3 +1,4 @@
+import { personName } from "../../lib/personName";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api, ApiError, type LearnedChange, type LearnedReview } from "../../api";
 import { useLoad } from "../../components/ui";
@@ -18,7 +19,7 @@ import "./learned-idea.css";
 type HobOf = (author: string | undefined) => string | undefined;
 
 /** One proposal at a time, with a way to the others. */
-export function LearnedIdeas({ queue, hobOf }: { queue: LearnedQueue; hobOf: HobOf }) {
+export function LearnedIdeas({ queue, hobOf, personOf = personName }: { queue: LearnedQueue; hobOf: HobOf; personOf?: typeof personName }) {
   const { rows, current, news, reading } = queue;
   const card = useRef<HTMLDivElement>(null);
   const shown = useRef("");
@@ -56,14 +57,14 @@ export function LearnedIdeas({ queue, hobOf }: { queue: LearnedQueue; hobOf: Hob
             </> : <p>One proposal waiting</p>}
             <Button onClick={then(queue.reload)}>Read it again</Button>
           </div>
-          <Idea key={reading} reading={reading} row={current} queue={queue} hobOf={hobOf} card={card} />
+          <Idea key={reading} reading={reading} row={current} queue={queue} hobOf={hobOf} personOf={personOf} card={card} />
         </>}
     </div>
   </div>;
 }
 
-function Idea({ reading, row, queue, hobOf, card }: {
-  reading: string; row: LearnedReview; queue: LearnedQueue; hobOf: HobOf; card: RefObject<HTMLDivElement | null>;
+function Idea({ reading, row, queue, hobOf, personOf, card }: {
+  reading: string; row: LearnedReview; queue: LearnedQueue; hobOf: HobOf; personOf: typeof personName; card: RefObject<HTMLDivElement | null>;
 }) {
   const { id } = row;
   const { data, error, reload } = useLoad(() => api.learnedReview(id, inTime()), [id]);
@@ -75,7 +76,7 @@ function Idea({ reading, row, queue, hobOf, card }: {
   if (gone) return <Notice>This one has already been decided, or has changed.</Notice>;
   if (error) return <Notice action={<Button onClick={() => { moveFocus(document.activeElement, card.current); void reload(); }}>Try again</Button>}>This one could not be read. {whyNot(error)}</Notice>;
   if (!data) return <p role="status">Opening the proposal…</p>;
-  return <Proposal review={data} hob={hobOf(data.author)} answer={queue.answers[versionOf(data)]} onDecide={queue.decide} onCheck={() => { moveFocus(document.activeElement, card.current); void queue.reload(); }} />;
+  return <Proposal review={data} hob={hobOf(data.author)} authorName={data.author && personOf(data.author)} answer={queue.answers[versionOf(data)]} onDecide={queue.decide} onCheck={() => { moveFocus(document.activeElement, card.current); void queue.reload(); }} />;
 }
 
 const choice = (approve: boolean) => approve ? "Good idea, keep it" : "No thanks";
@@ -93,8 +94,8 @@ function compare(now: LearnedReview, next: LearnedChange) {
   return found;
 }
 
-export function Proposal({ review, hob, answer, onDecide, onCheck }: {
-  review: LearnedReview; hob?: string; answer?: Answer; onDecide: (review: LearnedReview, approve: boolean) => void; onCheck?: () => void;
+export function Proposal({ review, hob, authorName, answer, onDecide, onCheck }: {
+  review: LearnedReview; hob?: string; authorName?: string; answer?: Answer; onDecide: (review: LearnedReview, approve: boolean) => void; onCheck?: () => void;
 }) {
   const [read, setRead] = useState(false);
   const why = useId(), warned = useId(), base = useId();
@@ -130,7 +131,7 @@ export function Proposal({ review, hob, answer, onDecide, onCheck }: {
     <details className="hb-learned-record">
       <summary>Record details</summary>
       <dl>
-        <dt>Belongs to</dt><dd>{oneLine(review.author || "not recorded")}</dd>
+        <dt>Belongs to</dt><dd>{oneLine(hob || authorName || (review.author ? personName(review.author) : "not recorded"))}</dd>
         <dt>Revision</dt><dd>{review.revision}</dd>
         <dt>Digest</dt><dd>{review.digest}</dd>
         <dt>Outside content</dt><dd>{review.outsideContent ? "Yes" : "Not known"}</dd>
