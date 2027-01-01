@@ -27,7 +27,9 @@ func commitmentReceipt(c *pb.AgentCommitment) console.ScheduleReceipt {
 		row.Title = "One-time task"
 	}
 	// Only a reminder records how delivery went; another one-off task is known only to have started.
-	if row.Status == "done" {
+	if row.Status == "done" && c.Params["last_run_outcome"] == scheduler.OutcomeNeedsApproval {
+		row.Status = scheduler.OutcomeNeedsApproval
+	} else if row.Status == "done" {
 		switch c.Params["reminder_outcome"] {
 		case "done", "failed":
 			row.Status = c.Params["reminder_outcome"]
@@ -37,9 +39,6 @@ func commitmentReceipt(c *pb.AgentCommitment) console.ScheduleReceipt {
 	}
 	if row.Status == "pending" && memory.CommitmentClaimLive(c, time.Now()) {
 		row.Status = "dispatching"
-	}
-	if row.Status == "done" && c.Params["last_run_outcome"] == scheduler.OutcomeNeedsApproval {
-		row.Status = scheduler.OutcomeNeedsApproval
 	}
 	return row
 }

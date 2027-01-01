@@ -27,7 +27,7 @@ func (n *Node) reportScheduledApproval(ctx context.Context, c *pb.AgentCommitmen
 	}
 	text := fmt.Sprintf("%s %s %s didn't run: it needed your approval, and scheduled work can't ask yet.", name, at.In(loc).Format("15:04"), kind)
 	if n.hearth != nil && c.Params["channel"] == "bot" {
-		if err := n.deliverHearthReminder(ctx, c, text, localOnly); err != nil {
+		if err := n.deliverHearthReminder(ctx, c, text, localOnly, false); err != nil {
 			n.log.Error("scheduler: approval note could not reach Hob conversation", "id", c.Id, "err", err)
 		}
 	}
