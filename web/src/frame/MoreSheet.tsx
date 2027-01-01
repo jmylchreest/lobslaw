@@ -17,6 +17,7 @@ export function MoreTab({ page, places, ...rest }: Props) {
   const elsewhere = places.some(place => place.path === litPath(page));
   return <>
     <button type="button" className={elsewhere ? "active" : undefined} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      <Icon name="more" size={22} />
       <span>More</span>
     </button>
     {open && <MoreSheet {...rest} places={places} page={page} onClose={() => setOpen(false)} />}
