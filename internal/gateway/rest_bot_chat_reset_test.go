@@ -158,3 +158,29 @@ func TestBotChatResetWaitsForRunningReply(t *testing.T) {
 		t.Fatalf("reset after the reply = %d, want 200", code)
 	}
 }
+
+// TestClearedConversationHidesJournalTurns verifies a reload after New chat on
+// another server does not bring back the last exchange that server's journal holds.
+func TestClearedConversationHidesJournalTurns(t *testing.T) {
+	t.Parallel()
+	store := newFakeSessionStore()
+	srv := startWebREST(t, &captureRunner{}, func(c *RESTConfig) { c.Sessions = store })
+	ref := SessionRef{Channel: botChannel, ChannelID: "coordinator", UserID: "user:alice"}
+	if !srv.conversationCleared(t.Context(), ref) {
+		t.Fatal("empty conversation not treated as cleared")
+	}
+	if _, err := store.Append(context.Background(), ref, "turn-1", []turn.Message{{Role: "user", Content: "hi"}}); err != nil {
+		t.Fatal(err)
+	}
+	if srv.conversationCleared(t.Context(), ref) {
+		t.Fatal("conversation with messages treated as cleared")
+	}
+	done := chatDiscovery{Turn: &chatTurn{State: "completed"}, ReplyID: "r", ReplyDurableID: "d"}
+	if got := clearedDiscovery(done); got.Turn != nil || got.ReplyID != "" {
+		t.Fatalf("finished turn survived the reset: %+v", got)
+	}
+	running := chatDiscovery{Turn: &chatTurn{State: "running"}}
+	if got := clearedDiscovery(running); got.Turn == nil {
+		t.Fatal("running turn hidden")
+	}
+}
