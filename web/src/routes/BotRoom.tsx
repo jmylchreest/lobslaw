@@ -149,7 +149,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   // Marketing" is a sentence about a colleague, and the whole point of
   // this screen is that these read as people.
   const { data: roster } = useLoad(() => api.listBots(), []);
-  const { session, send: sendMessage, resume: resumeTurn, stop, history, answered, draft: saveDraft, showsReplies } = useBotChat(botId);
+  const { session, send: sendMessage, resume: resumeTurn, stop, history, cleared, answered, draft: saveDraft, showsReplies } = useBotChat(botId);
   const { messages: said, draft, busy, working, partial, notice, error: sendErr, ask, liveReply, reconnecting, ahead, interrupted, resumable } = session;
   const setDraft = (value: string) => saveDraft(botId, value);
   // The company view's "Ask for a briefing" arrives as a query
@@ -294,15 +294,16 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   const startNewChat = async () => {
     try {
       await api.resetBotChat(botId);
-      history(botId, []);
+      cleared(botId);
       notify(`Started a new chat with ${bot?.display_name || botId}`);
-    } catch {
-      notify("Could not start a new chat");
+    } catch (e) {
+      notify(e instanceof ApiError && e.status === 409 ? "Wait for the reply to finish, then start a new chat" : "Could not start a new chat");
     }
   };
 
   const send = (ids: string[] = [], files: MessageFile[] = []) => {
     if (!ids.length && draft.trim() === "/new") {
+      if (busy) return void notify("Wait for the reply to finish, then start a new chat");
       void startNewChat();
       setDraft("");
       return;
@@ -380,7 +381,7 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
 
   const actions = <div className="room-actions">
     {presentation?.headerActions}
-    {!presentation?.demo && <button className={presentation ? "hb-btn hb-head-btn" : "btn ghost sm"} title="Start a new conversation with this hob. Past messages stay in the room; the hob only forgets what the conversation has said." onClick={() => { void startNewChat(); }}>
+    {!presentation?.demo && <button className={presentation ? "hb-btn hb-head-btn" : "btn ghost sm"} title="Start a new conversation with this hob. This clears your conversation with it, including its history." disabled={busy} onClick={() => { void startNewChat(); }}>
       New chat
     </button>}
     {!presentation?.demo && <button className={presentation ? "hb-btn hb-head-btn" : "btn ghost sm"} aria-expanded={settings} aria-controls="bot-settings" onClick={() => {

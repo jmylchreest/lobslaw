@@ -11,7 +11,9 @@ const (
 	DefaultTelegramEditWindow      = 15 * time.Minute
 	continuationLeaseRetryInterval = time.Second
 	// DefaultPromptTTL bounds unanswered confirmations across all channels.
-	DefaultPromptTTL            time.Duration = 5 * time.Minute
+	DefaultPromptTTL time.Duration = 5 * time.Minute
+	// resetLeaseWait is how long New chat waits for a running reply before refusing.
+	resetLeaseWait              time.Duration = time.Second
 	promptIDBytes               int           = 16
 	restStatusNeedsConfirmation               = "needs_confirmation"
 	restReadTimeout             time.Duration = 30 * time.Second

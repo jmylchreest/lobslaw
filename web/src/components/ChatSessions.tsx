@@ -102,6 +102,7 @@ const ChatContext = createContext<{
   stop: (botId: string) => void;
   recover: (botId: string, name: string) => Promise<void>;
   history: (botId: string, messages: ChatMessage[]) => void;
+  cleared: (botId: string) => void;
   answered: (botId: string, promptId: string) => void;
   draft: (botId: string, value: string) => void;
   viewing: (botId: string) => () => void;
@@ -668,6 +669,8 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       void recover(botId, botId);
     }
   }, [recover, update]);
+  // After New chat the server holds no transcript, so the room starts empty with nothing left to resume.
+  const cleared = useCallback((botId: string) => update(botId, (s) => ({ ...empty, historyLoaded: true, draft: s.draft })), [update]);
   const answered = useCallback((botId: string, promptId: string) => update(botId, (s) => ({ ...s, ask: acknowledgePrompt(s.ask, promptId) })), [update]);
   const draft = useCallback((botId: string, value: string) => update(botId, (s) => ({ ...s, draft: value })), [update]);
   const aside = useCallback((botId: string, key: string, text: string) => update(botId, (s) => ({ ...s, asides: { ...s.asides, [key]: { text } } })), [update]);
@@ -677,7 +680,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
   const waiting = JSON.stringify(Object.entries(sessions).flatMap(([id, { ask }]) => ask ? [[id, ask]] : []));
   const asks = useMemo(() => Object.fromEntries((JSON.parse(waiting) as [string, ChatSession["ask"]][]).map(([id, ask]) => [id, { ask }])), [waiting]);
   return (
-    <ChatContext value={{ sessions, send, resume, stop, recover, history, answered, draft, aside, viewing }}>
+    <ChatContext value={{ sessions, send, resume, stop, recover, history, cleared, answered, draft, aside, viewing }}>
       <AskContext value={asks}><ReportContext value={reports}>{children}</ReportContext></AskContext>
     </ChatContext>
   );
