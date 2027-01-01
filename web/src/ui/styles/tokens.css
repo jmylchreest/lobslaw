@@ -61,6 +61,12 @@
   --hb-shadow-float: 0 18px 44px rgba(14, 30, 46, .24);
   /* Small, so the header never darkens the card below. */
   --hb-shadow-bar: 0 4px 12px rgba(14, 30, 46, .16);
+  /* Phone bar: Ask glows like the fire in the logo; the current tab takes an ember tint. */
+  --hb-bar: #ffffff;
+  --hb-bar-active: #fff0d2;
+  --hb-bar-active-ink: #8a4a00;
+  --hb-ask: #f0a94a;
+  --hb-ask-ink: #2a1c00;
   --hb-radius-bar: 4px;
   --hb-radius-xs: 8px;
   --hb-radius-sm: 8px;
@@ -180,4 +186,10 @@
   --hb-shadow-card: 0 18px 44px rgba(0, 0, 0, .4);
   --hb-shadow-float: 0 18px 44px rgba(0, 0, 0, .4);
   --hb-shadow-bar: 0 4px 12px rgba(0, 0, 0, .3);
+  /* A step lighter than the cards, so the bar stands off the page. */
+  --hb-bar: #223140;
+  --hb-bar-active: #2f4253;
+  --hb-bar-active-ink: #ffc978;
+  --hb-ask: #ffc978;
+  --hb-ask-ink: #2a1c00;
 }
