@@ -145,7 +145,7 @@ export function Schedules() {
         <KeepFocus>{!!botRoutines.length && <Section title="Bot routines">
           <RowList>
             {botRoutines.map(row => <Row key={row.id} lead={<HobPortrait bot={row.bot} size={38} />} title={row.title}
-              detail={[row.paused && "Paused", receiptCadence(row.schedule).label, row.timezone !== "unknown" && row.timezone].filter(Boolean).join(" · ")}>
+              detail={[row.paused && "Paused", `${receiptCadence(row.schedule).label}${row.timezone !== "unknown" && row.timezone ? ` (${row.timezone})` : ""}`].filter(Boolean).join(" · ")}>
               <p>{botName(bots, row.bot)} · {row.owner}</p>
               {!row.paused && row.nextRun && <p>{due(row.nextRun) ? "Due now" : `Next run ${date(row.nextRun, zone)}`}</p>}
               <RowActions><ButtonLink to={`/bots/${encodeURIComponent(row.bot)}`}>Open hob</ButtonLink></RowActions>
