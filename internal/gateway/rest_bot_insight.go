@@ -23,6 +23,10 @@ type MemoryRecordView = console.MemoryRecordView
 // one bot's routines cannot be listed by asking for another's.
 func (s *Server) handleBotRoutines(w http.ResponseWriter, r *http.Request, botID string) {
 	if r.Method == http.MethodPut || r.Method == http.MethodDelete {
+		if !authenticatedUploadClaims(s.consoleClaims(r)) {
+			s.jsonErr(w, http.StatusUnauthorized, "sign in to manage routines")
+			return
+		}
 		var body struct {
 			ID string `json:"id"`
 			console.RoutineEdit

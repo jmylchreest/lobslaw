@@ -18,6 +18,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/internal/scheduler"
 	"github.com/jmylchreest/lobslaw/internal/tools"
+	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/config"
 	lobslawv1 "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -143,24 +144,45 @@ func (a *routineAdapter) SetRoutineEnabled(ctx context.Context, owner, bot, id s
 			return err
 		}
 		if attempt < 2 {
-			// Give a follower time to apply the winning revision before rereading.
-			timer := time.NewTimer(50 * time.Millisecond)
-			select {
-			case <-timer.C:
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
+			if err := awaitReplica(ctx); err != nil {
+				return err
 			}
 		}
 	}
 	return console.ErrConflict
 }
 
+// awaitReplica gives a follower time to apply the winning revision before rereading.
+func awaitReplica(ctx context.Context) error {
+	timer := time.NewTimer(50 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// zonedSchedule reports whether a schedule names a real time zone, so it never runs on the server's clock.
+func zonedSchedule(schedule string) bool {
+	head, _, _ := strings.Cut(schedule, " ")
+	name, ok := strings.CutPrefix(head, "CRON_TZ=")
+	if !ok {
+		name, ok = strings.CutPrefix(head, "TZ=")
+	}
+	if !ok || name == "" || name == "Local" {
+		return false
+	}
+	_, err := time.LoadLocation(name)
+	return err == nil
+}
+
 func (a *routineAdapter) EditRoutine(ctx context.Context, owner, bot, id string, in console.RoutineEdit, remove bool) error {
 	if a.apply == nil {
 		return console.ErrUnavailable
 	}
-	for range 3 {
+	for attempt := range 3 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -185,7 +207,13 @@ func (a *routineAdapter) EditRoutine(ctx context.Context, owner, bot, id string,
 				return console.ErrInvalid
 			}
 			if rec.Schedule != in.Schedule {
+				if !zonedSchedule(in.Schedule) {
+					return console.ErrInvalid
+				}
 				rec.NextRun = timestamppb.New(parsed.Next(time.Now()))
+			}
+			if in.Bot != bot {
+				moveRoutineChat(&rec)
 			}
 			rec.Name, rec.Schedule, rec.Owner = in.Name, in.Schedule, "bot:"+in.Bot
 			if rec.Params == nil {
@@ -205,8 +233,21 @@ func (a *routineAdapter) EditRoutine(ctx context.Context, owner, bot, id string,
 		if !errors.Is(err, memory.ErrClaimConflict) {
 			return err
 		}
+		if attempt < 2 {
+			if err := awaitReplica(ctx); err != nil {
+				return err
+			}
+		}
 	}
 	return console.ErrConflict
+}
+
+// moveRoutineChat drops the chat a routine was made in, as that turn lives in the old hob's conversation, and keeps its audience as it was.
+func moveRoutineChat(rec *lobslawv1.ScheduledTaskRecord) {
+	if rec.SharedConversation == nil {
+		rec.SharedConversation = new(turn.RestoreSharedConversation(nil, rec.Params[turn.ChatScheduleTurnParam] != ""))
+	}
+	delete(rec.Params, turn.ChatScheduleTurnParam)
 }
 
 func (a *routineAdapter) TasksForOwner(owner string) ([]*lobslawv1.ScheduledTaskRecord, error) {
