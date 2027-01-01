@@ -1,5 +1,5 @@
 // "listed" is an older list than the ideas themselves.
-export const proposal = (id, over = {}) => ({ id: `skill:${id}`, name: id, author: "bot:pip", revision: "9007199254740993", digest: `digest-${id}`,
+export const proposal = (id, over = {}) => ({ id: `skill:${id}`, name: id, author: "bot:quill", revision: "9007199254740993", digest: `digest-${id}`,
   active: false, origin: "review", description: `How to ${id}.`, body: `Steps for ${id}.`, files: {}, turnId: "turn-1", ...over });
 export const workshopOf = (browser, origin) => async (rows, options = {}) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block", timezoneId: "UTC", ...options });

@@ -100,7 +100,7 @@ await workshop(async ({ browser, origin }) => {
     await field("What needs doing?").fill("Summarise the support queue for the team.");
     await scheduler.getByText("Name, files and links", { exact: true }).click();
     await field("Job title (optional)").fill("Custom day digest");
-    await when("Fern").check();
+    await when("Hazel").check();
     await when("Custom").check();
     await summary.getByText("Choose at least one day.", { exact: true }).waitFor();
     for (const name of ["Monday", "Thursday"]) await day(name).click();

@@ -3,7 +3,7 @@ import { HobPortrait, PortraitSlots } from "../hob-portrait";
 import type { SentencePart } from "../../lib/schedule";
 import "./job-summary.css";
 
-// In the order of the drawn hobs: Bracken, Fern, Pip.
+// In the order of the drawn hobs: Bracken, Hazel, Quill.
 const TINTS = ["green", "peach", "blue"];
 
 export function JobSummary({ bot, sentence, runs, status, statusId, sending, note, children }: {

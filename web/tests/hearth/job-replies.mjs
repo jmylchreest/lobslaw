@@ -10,8 +10,8 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   };
   const main = page => page.getByRole("main");
   const talk = page => main(page).locator(".hb-job-talk");
-  const box = page => main(page).getByRole("textbox", { name: "Message Fern about this job", exact: true });
-  const { id } = await post("/v1/hearth/jobs", { request: "job-page-once", title: "Window quote", outcome: "Get a quote", bot: "fern", team: "hollow", context: "", formats: [] });
+  const box = page => main(page).getByRole("textbox", { name: "Message Hazel about this job", exact: true });
+  const { id } = await post("/v1/hearth/jobs", { request: "job-page-once", title: "Window quote", outcome: "Get a quote", bot: "hazel", team: "hollow", context: "", formats: [] });
   await expect.poll(async () => (await snapshot()).jobs.find(j => j.id === id).state, { timeout: 30_000 }).toBe("delivered");
 
   // The server takes the message, but nothing about it gets back.
@@ -47,7 +47,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(unsure(page)).toHaveCount(0);
     await expect(talk(page).locator(".msg.me").filter({ hasText: "Only say this once" })).toHaveCount(1);
     assert.equal((await snapshot()).jobs.find(j => j.id === id).replies.length, 1);
-    // Fern takes one message at a time, so let this reply finish.
+    // Hazel takes one message at a time, so let this reply finish.
     await talk(page).locator(".msg:not(.me)").filter({ hasText: "scripted preview" }).waitFor({ timeout: 30_000 });
     await context.close();
   });
@@ -55,7 +55,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   const inChat = step("the main chat follows the same rule, and keeps newer words", async () => {
     const { context, page } = await open();
     const lost = await losing(page);
-    await page.goto(`${origin}/bots/pip`);
+    await page.goto(`${origin}/bots/quill`);
     const chat = page.getByRole("textbox", { name: "Message", exact: true });
     await chat.fill("One for the chat");
     await main(page).getByRole("button", { name: "Send", exact: true }).click();

@@ -18,7 +18,7 @@ func TestSampleExampleReportsProgressOnItsTurn(t *testing.T) {
 	for _, tc := range []struct {
 		at      time.Duration
 		percent int
-	}{{0, 30}, {sampleFernFinishes, 70}} {
+	}{{0, 30}, {sampleHazelFinishes, 70}} {
 		s.reportSampleProgress(testOwner, v, start.Add(tc.at))
 		got := s.snapshot(testOwner).Progress
 		if len(got) != 1 || got[0].Turn != v.ID || got[0].Task != "" || got[0].Bot != "bracken" || got[0].Percent == nil || *got[0].Percent != tc.percent || !validProgressStep(got[0].Step) {

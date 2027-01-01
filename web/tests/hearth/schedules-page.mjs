@@ -3,7 +3,7 @@ import { expect } from "playwright/test";
 import { assertHobAccessibility, assertNoBreadcrumb, assertTapArea, workshop } from "./workshop.mjs";
 
 await workshop(async ({ browser, origin, post, snapshot }) => {
-  const hob = { fern: { bot: "fern", team: "hollow" }, pip: { bot: "pip", team: "hollow" } };
+  const hob = { hazel: { bot: "hazel", team: "hollow" }, quill: { bot: "quill", team: "hollow" } };
   const job = (title, who) => ({ title, outcome: title, ...hob[who], context: "", formats: [] });
   const open = async (width, height, colorScheme = "light") => {
     const phone = width <= 660;
@@ -27,10 +27,10 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await assertHobAccessibility(page);
   await page.context().close();
 
-  await post("/v1/hearth/schedules", { ...job("Morning brief", "pip"), cadence: "daily", time: "06:30", timezone: "UTC" });
-  await post("/v1/hearth/schedules", { ...job("Tokyo digest", "fern"), cadence: "daily", time: "08:00", timezone: "Asia/Tokyo" });
+  await post("/v1/hearth/schedules", { ...job("Morning brief", "quill"), cadence: "daily", time: "06:30", timezone: "UTC" });
+  await post("/v1/hearth/schedules", { ...job("Tokyo digest", "hazel"), cadence: "daily", time: "08:00", timezone: "Asia/Tokyo" });
   for (const name of ["Alpha watch", "Status page"]) {
-    await post("/v1/hearth/monitors", { name, ...hob.fern, url: "sample://status", field: "status", match: "failure", interval: 15, header: "", key: "", identifier: "", fixUrl: "", fixBody: "", investigation: "" });
+    await post("/v1/hearth/monitors", { name, ...hob.hazel, url: "sample://status", field: "status", match: "failure", interval: 15, header: "", key: "", identifier: "", fixUrl: "", fixBody: "", investigation: "" });
   }
 
   page = await open(1440, 950);
@@ -197,7 +197,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
 
   // Removing a watch goes to the next row, else the heading.
   const watchRow = name => page.getByRole("button", { name: new RegExp(`^${name}`) });
-  const watchFields = name => ({ name, ...hob.fern, url: "sample://status", field: "status", match: "failure", interval: 1, header: "", key: "", identifier: "", fixUrl: "", fixBody: "", investigation: "" });
+  const watchFields = name => ({ name, ...hob.hazel, url: "sample://status", field: "status", match: "failure", interval: 1, header: "", key: "", identifier: "", fixUrl: "", fixBody: "", investigation: "" });
   await post("/v1/hearth/monitors", watchFields("Beta watch"));
   await post("/v1/hearth/monitors", watchFields("Gamma watch"));
   for (const m of (await snapshot()).monitors.filter(m => m.name === "Status page")) await post(`/v1/hearth/monitors/${m.id}`, { action: "delete" });
@@ -237,8 +237,8 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await page.context().close();
 
   // Timings the browser can't read never blank the page.
-  await post("/v1/hearth/schedules", { ...job("Short clock", "pip"), cadence: "daily", time: "9:00", timezone: "UTC" });
-  await post("/v1/hearth/schedules", { ...job("Odd zone", "pip"), cadence: "daily", time: "09:00", timezone: "posixrules" });
+  await post("/v1/hearth/schedules", { ...job("Short clock", "quill"), cadence: "daily", time: "9:00", timezone: "UTC" });
+  await post("/v1/hearth/schedules", { ...job("Odd zone", "quill"), cadence: "daily", time: "09:00", timezone: "posixrules" });
   page = await open(1440, 950);
   await page.getByRole("switch", { name: "Odd zone" }).waitFor();
   await page.getByText(/zones this browser can’t read show their next run only\./).waitFor();
@@ -265,7 +265,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   {
     const id = {};
     for (const name of ["C", "D", "E", "F", "G"]) {
-      await post("/v1/hearth/schedules", { ...job(`Noon ${name}`, "pip"), cadence: "daily", time: "12:00", timezone: "UTC" });
+      await post("/v1/hearth/schedules", { ...job(`Noon ${name}`, "quill"), cadence: "daily", time: "12:00", timezone: "UTC" });
       id[name] = (await stored(`Noon ${name}`)).id;
     }
     page = await open(1440, 950);

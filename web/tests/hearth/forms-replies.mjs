@@ -244,15 +244,15 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
 
   await check("T a hob chosen after a link stays chosen on Back", async ({ page, nav }) => {
     const name = page.getByLabel("Name for this watch"), hob = page.getByRole("combobox", { name: "Hob", exact: true });
-    await page.goto(origin + "/schedules/monitor?bot=fern");
-    await expect(hob).toHaveValue("fern");
-    await hob.selectOption("pip");
-    await name.fill("For Pip");
+    await page.goto(origin + "/schedules/monitor?bot=hazel");
+    await expect(hob).toHaveValue("hazel");
+    await hob.selectOption("quill");
+    await name.fill("For Quill");
     await nav("Files").click();
     await expect(name).toHaveCount(0);
     await page.goBack();
-    await expect(name).toHaveValue("For Pip");
-    await expect(hob).toHaveValue("pip");
+    await expect(name).toHaveValue("For Quill");
+    await expect(hob).toHaveValue("quill");
   });
 
   await check("U a page left open while the node goes back a version says to reload", async ({ page, text, button }) => {

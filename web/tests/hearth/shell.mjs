@@ -117,12 +117,12 @@ await workshop(async ({ browser, origin }) => {
     const fitPage = await fitContext.newPage();
     const fitSections = fitPage.getByRole("navigation", { name: "Sections", exact: true });
     // Only full chats list the hobs; other pages fill the width.
-    for (const [tab, path, heading, hobs] of [["Home", "/", /\.$/, 0], ["Jobs", "/jobs", "Jobs", 0], ["Jobs", "/jobs/pricing-scan", "Competitor pricing scan", 0], ["Jobs", "/jobs/new", "New job", 0], ["Files", "/inbox/morning-note", "Your morning brief", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Schedules", "/schedules/monitor", "Watch for a change", 0], ["Files", "/artifacts", "Files", 0], ["Hobs", "/hobs", "Three hobs live here", 0], ["Hobs", "/hobs/fern", "Fern", 0]]) {
+    for (const [tab, path, heading, hobs] of [["Home", "/", /\.$/, 0], ["Jobs", "/jobs", "Jobs", 0], ["Jobs", "/jobs/pricing-scan", "Competitor pricing scan", 0], ["Jobs", "/jobs/new", "New job", 0], ["Files", "/inbox/morning-note", "Your morning brief", 0], ["Schedules", "/schedules", "The week ahead", 0], ["Schedules", "/schedules/monitor", "Watch for a change", 0], ["Files", "/artifacts", "Files", 0], ["Hobs", "/hobs", "Three hobs live here", 0], ["Hobs", "/hobs/hazel", "Hazel", 0]]) {
       await fitPage.setViewportSize({ width: 1440, height: 950 });
       await fitPage.goto(origin + path);
       await fitPage.getByRole("main").getByRole("heading", { name: heading, level: 1, exact: true }).waitFor();
       // A page inside a section lights its tab without being it.
-      const lit = ["/inbox/morning-note", "/hobs/fern", "/jobs/pricing-scan", "/jobs/new", "/schedules/monitor"].includes(path) ? "true" : "page";
+      const lit = ["/inbox/morning-note", "/hobs/hazel", "/jobs/pricing-scan", "/jobs/new", "/schedules/monitor"].includes(path) ? "true" : "page";
       await fitSections.getByRole("link", { name: tab, exact: true }).and(fitPage.locator(`.active[aria-current="${lit}"]`)).waitFor();
       const wide = await shellFit(fitPage);
       assert.deepEqual(wide.problems, [], `the shell overflowed on ${path} at 1440px`);
@@ -150,7 +150,7 @@ await workshop(async ({ browser, origin }) => {
     await twoPage.route(url => url.pathname === "/v1/bots", async route => {
       const response = await route.fetch();
       const original = await response.json();
-      await route.fulfill({ response, json: { bots: original.bots.map(b => b.id === "pip" ? { ...b, group_id: "other" } : b) } });
+      await route.fulfill({ response, json: { bots: original.bots.map(b => b.id === "quill" ? { ...b, group_id: "other" } : b) } });
     });
     const banner = twoPage.getByRole("banner");
     const headerSwitcher = banner.locator(".hb-brand").getByRole("combobox", { name: "Workshop", exact: true });
@@ -165,7 +165,7 @@ await workshop(async ({ browser, origin }) => {
     };
     const workshops = ["Hollow Lane workshop", "Other workshop"];
     await twoPage.goto(origin + "/bots/bracken");
-    await shows("Bracken", ["Bracken", "Fern"]);
+    await shows("Bracken", ["Bracken", "Hazel"]);
     await expect(headerSwitcher).toBeVisible();
     assert.deepEqual(await headerSwitcher.getByRole("option").allTextContents(), workshops);
     await toggle.click();
@@ -173,7 +173,7 @@ await workshop(async ({ browser, origin }) => {
     await expect(menuSwitcher).toBeHidden();
     await twoPage.keyboard.press("Escape");
     await menu.waitFor({ state: "detached" });
-    for (const [width, choice, coordinator, hobs] of [[900, "other", "Pip", ["Pip"]], [661, "hollow", "Bracken", ["Bracken", "Fern"]]]) {
+    for (const [width, choice, coordinator, hobs] of [[900, "other", "Quill", ["Quill"]], [661, "hollow", "Bracken", ["Bracken", "Hazel"]]]) {
       await twoPage.setViewportSize({ width, height: 950 });
       await expect(headerSwitcher).toBeHidden();
       await toggle.click();
@@ -186,7 +186,7 @@ await workshop(async ({ browser, origin }) => {
     }
     await twoPage.setViewportSize({ width: 1440, height: 950 });
     await headerSwitcher.selectOption("other");
-    await shows("Pip", ["Pip"]);
+    await shows("Quill", ["Quill"]);
     await expect(headerSwitcher).toHaveValue("other");
     await twoContext.close();
   }
@@ -211,10 +211,10 @@ await workshop(async ({ browser, origin }) => {
   })).map(row => ({ ...row, name: row.label.split(", ")[0], status: row.label.split(", ")[1] })));
   assert.deepEqual(railRows, [
     { label: "Bracken, available, lead", ring: "available", count: "", role: "lead", name: "Bracken", status: "available" },
-    { label: "Fern, needs you, 1 request", ring: "attention", count: "1", role: "", name: "Fern", status: "needs you" },
-    { label: "Pip, available", ring: "available", count: "", role: "", name: "Pip", status: "available" },
+    { label: "Hazel, needs you, 1 request", ring: "attention", count: "1", role: "", name: "Hazel", status: "needs you" },
+    { label: "Quill, available", ring: "available", count: "", role: "", name: "Quill", status: "available" },
   ]);
-  await expect(channels.getByRole("link", { name: "Fern, needs you, 1 request", exact: true })).toBeVisible();
+  await expect(channels.getByRole("link", { name: "Hazel, needs you, 1 request", exact: true })).toBeVisible();
   // Under the hobs each job has a thread: its number in its state's colour, its title, and its state in words for screen readers.
   const jobThreadRows = channels.getByRole("group", { name: "Job threads", exact: true });
   assert.deepEqual(await jobThreadRows.locator(".hb-thread-row").evaluateAll(rows => rows.map(row => [row.className, row.querySelector(".hb-thread-number").textContent,
@@ -249,7 +249,7 @@ await workshop(async ({ browser, origin }) => {
   const workspace = page.getByRole("navigation", { name: "Sections", exact: true });
   const conversations = page.getByRole("navigation", { name: "Conversations", exact: true });
   const roster = await conversations.getByRole("link").allTextContents();
-  assert.deepEqual(await conversations.locator(".hb-channel-name").evaluateAll(names => names.map(name => name.firstChild.textContent)), ["Bracken", "Fern", "Pip"]);
+  assert.deepEqual(await conversations.locator(".hb-channel-name").evaluateAll(names => names.map(name => name.firstChild.textContent)), ["Bracken", "Hazel", "Quill"]);
   const originalRail = await rail.elementHandle();
   const originalBox = await rail.boundingBox();
   // Desktop reaches Settings from the account menu in the header, not the section tabs.
@@ -261,8 +261,8 @@ await workshop(async ({ browser, origin }) => {
     assert.deepEqual([x, width], [originalBox.x, originalBox.width]);
   };
   // Chats share the hob list, which stays put between them.
-  await conversations.getByRole("link", { name: /^Fern, / }).click();
-  await page.waitForURL(origin + "/bots/fern");
+  await conversations.getByRole("link", { name: /^Hazel, / }).click();
+  await page.waitForURL(origin + "/bots/hazel");
   await keepsChannels();
   await conversations.getByRole("link", { name: /^Bracken, / }).click();
   await page.waitForURL(origin + "/bots/bracken");

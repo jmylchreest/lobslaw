@@ -4,7 +4,7 @@ import { hobStarters } from "../../lib/hobStarters";
 
 export const workshopCapacity = 10;
 export const PortraitSlots = createContext<ReadonlyMap<string, number>>(new Map());
-const names = ["bracken", "fern", "pip"];
+const names = ["bracken", "hazel", "quill"];
 const family = (id: string) => names.indexOf(id.split("-").at(-1) ?? "");
 
 export function workshopPortraits(bots: Bot[]) {
@@ -29,8 +29,12 @@ type Portrait = "bracken" | "custom" | (typeof hobStarters)[number]["portrait"];
 export const PortraitFaces = createContext<ReadonlyMap<string, Portrait>>(new Map());
 const sparePortraits: readonly Portrait[] = ["clover", "custom", ...hobStarters.map(starter => starter.portrait).filter(portrait => portrait !== "clover"), "bracken"];
 
+const familyPortraits: readonly Portrait[] = ["bracken", "researcher", "writer"];
+
 function rolePortrait(bot: Bot): Portrait {
   if (bot.is_coordinator) return "bracken";
+  const sample = familyPortraits[family(bot.id)];
+  if (sample) return sample;
   const starter = hobStarters.find(starter => starter.job === bot.description)
     ?? hobStarters.find(starter => starter.name === bot.display_name);
   return starter?.portrait ?? "custom";
@@ -70,7 +74,7 @@ export function HobPortrait({ bot, state, size = 45, portrait }: {
   portrait?: Portrait;
 }) {
   const faces = use(PortraitFaces);
-  const art = portrait ?? faces.get(bot) ?? (family(bot) === 0 ? "bracken" : "custom");
+  const art = portrait ?? faces.get(bot) ?? (familyPortraits[family(bot)] ?? "custom");
   return <img className={`hb-portrait ${state || ""}`} src={`/hob/portrait-${art}.webp`} alt="" width={size} height={size} loading="lazy" decoding="async" />;
 }
 

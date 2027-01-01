@@ -1,5 +1,5 @@
 // A stand-in roster: the sample workshop cannot change hobs.
-export const family = [["bracken", "Bracken", "Briefs & triage"], ["fern", "Fern", "Research"], ["pip", "Pip", "Reports & summaries"]];
+export const family = [["bracken", "Bracken", "Plans, hands off and brings answers back"], ["hazel", "Hazel", "Finds and checks sources"], ["quill", "Quill", "Turns notes into reports"]];
 const hob = ([id, display_name, description], i, group_id = "hollow") => ({
   id, display_name, description, group_id, enabled: true, is_coordinator: i === 0, instructions: "", tools: [], may_message: [], revision: 1,
   created_at: `2026-01-${String(i + 1).padStart(2, "0")}T00:00:00Z`,

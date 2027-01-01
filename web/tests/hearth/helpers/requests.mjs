@@ -3,7 +3,7 @@ import { expect } from "playwright/test";
 
 const STATE = "TASK_APPROVAL_STATE_";
 export const operation = { action: "tool:web_fetch", resource: "https://example.com/prices", summary: "Open the pricing page", grantable: true, labels: ["reads"], parameters: { url: "https://example.com/prices" } };
-export const request = (id, { state = "WAITING", ...fields } = {}) => ({ id, actor: "bot:pip", revision: "1", state: STATE + state, createdAt: "2026-12-09T11:00:00Z", operation, ...fields });
+export const request = (id, { state = "WAITING", ...fields } = {}) => ({ id, actor: "bot:quill", revision: "1", state: STATE + state, createdAt: "2026-12-09T11:00:00Z", operation, ...fields });
 /** Only for showing that something does not happen. */
 export const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 /** A request ignores presses until its choices say otherwise. */

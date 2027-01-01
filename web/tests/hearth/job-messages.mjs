@@ -11,8 +11,8 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   const main = page => page.getByRole("main");
   const h1 = page => page.getByRole("heading", { level: 1 });
   const talk = page => main(page).locator(".hb-job-talk");
-  const box = page => main(page).getByRole("textbox", { name: "Message Fern about this job", exact: true });
-  const add = async (request, title, outcome) => (await post("/v1/hearth/jobs", { request, title, outcome, bot: "fern", team: "hollow", context: "", formats: [] })).id;
+  const box = page => main(page).getByRole("textbox", { name: "Message Hazel about this job", exact: true });
+  const add = async (request, title, outcome) => (await post("/v1/hearth/jobs", { request, title, outcome, bot: "hazel", team: "hollow", context: "", formats: [] })).id;
   const reaches = (id, state) => expect.poll(async () => (await snapshot()).jobs.find(j => j.id === id).state, { timeout: 30_000 }).toBe(state);
   const long = await add("job-page-long", "Compare every energy tariff we were offered this winter and say which one is cheapest", "# Tariffs\nCompare them [sample approval]");
   await reaches(long, "waiting");
@@ -76,7 +76,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await step("sending from a job leaves the main chat's draft", async () => {
     const { context, page } = await open();
     await page.goto(`${origin}/jobs/${plain}`);
-    await main(page).getByRole("link", { name: "Chat with Fern", exact: true }).click();
+    await main(page).getByRole("link", { name: "Chat with Hazel", exact: true }).click();
     const chat = page.getByRole("textbox", { name: "Message", exact: true });
     await chat.fill("Half a thought");
     await page.goBack();
@@ -84,7 +84,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await talk(page).getByRole("button", { name: "Send", exact: true }).click();
     await talk(page).locator(".msg:not(.me)").filter({ hasText: "scripted preview" }).waitFor({ timeout: 30_000 });
     await expect(box(page)).toHaveValue("");
-    await main(page).getByRole("link", { name: "Chat with Fern", exact: true }).click();
+    await main(page).getByRole("link", { name: "Chat with Hazel", exact: true }).click();
     await expect(chat).toHaveValue("Half a thought");
     await context.close();
   });
@@ -116,7 +116,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     const { context, page } = await open();
     await shaped(page, job => { job.replies = [{ id: "elsewhere", turn: "elsewhere", at: new Date().toISOString() }]; });
     await page.goto(`${origin}/jobs/${plain}`);
-    const link = talk(page).getByRole("link", { name: "your chat with Fern", exact: true });
+    const link = talk(page).getByRole("link", { name: "your chat with Hazel", exact: true });
     await expect(link).toHaveCSS("text-decoration-line", "underline");
     await assertHobAccessibility(page);
     await context.close();

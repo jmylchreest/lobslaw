@@ -21,11 +21,11 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   const section = (page, name) => page.getByRole("region", { name: new RegExp(`^${name}(, \\d+)?$`) });
   const hrefs = (page, name) => section(page, name).getByRole("link").evaluateAll(links => links.map(link => link.getAttribute("href")).filter(href => href.startsWith("/threads/")));
   const HEADING = { waiting: "Waiting for you", uncertain: "Waiting for you", queued: "Running", admitted: "Running", working: "Running", delivered: "Finished", failed: "Finished", cancelled: "Finished", denied: "Finished" };
-  const give = (request, title, extra = {}) => post("/v1/hearth/jobs", { request, title, outcome: "Check it [sample approval]", bot: "fern", team: "hollow", context: "", formats: [], ...extra });
+  const give = (request, title, extra = {}) => post("/v1/hearth/jobs", { request, title, outcome: "Check it [sample approval]", bot: "hazel", team: "hollow", context: "", formats: [], ...extra });
 
   const stopped = await give("stop-me", "Old broken link check");
   await post(`/v1/hearth/jobs/${stopped.id}`, { action: "cancel" });
-  const denied = await give("deny-me", "Renewal reminders", { bot: "pip" });
+  const denied = await give("deny-me", "Renewal reminders", { bot: "quill" });
   const state = async id => (await snapshot()).jobs.find(job => job.id === id).state;
   await expect.poll(() => state(denied.id), { timeout: 30_000 }).toBe("waiting");
   await post(`/v1/hearth/jobs/${denied.id}`, { action: "deny" });
@@ -47,7 +47,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   }
   const row = id => desk.locator(`a[href="/threads/${id}"]`).filter({ has: desk.locator("strong") }).and(desk.getByRole("main").getByRole("link"));
   await expect(row("pricing-scan")).toContainText("HOB-");
-  await expect(row("pricing-scan")).toContainText("Fern wants to open Sample notebook");
+  await expect(row("pricing-scan")).toContainText("Hazel wants to open Sample notebook");
   await expect(row("pricing-scan")).toHaveAccessibleName("Competitor pricing scan");
   await expect(row("support-report")).toContainText(/Done · Report, /);
   await expect(row(stopped.id)).toContainText("Stopped");
@@ -85,18 +85,18 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await add.waitFor();
 
   const hob = desk.getByRole("combobox", { name: "Hob", exact: true });
-  await hob.selectOption("pip");
-  await expect.poll(() => at(desk)).toBe("/jobs?hob=pip");
+  await hob.selectOption("quill");
+  await expect.poll(() => at(desk)).toBe("/jobs?hob=quill");
   await expect(row("pricing-scan")).toHaveCount(0);
-  await expect(section(desk, "Waiting for you")).toContainText("Nothing from Pip is waiting on you.");
-  await expect(section(desk, "Coming up")).toContainText("Nothing is scheduled for Pip.");
+  await expect(section(desk, "Waiting for you")).toContainText("Nothing from Quill is waiting on you.");
+  await expect(section(desk, "Coming up")).toContainText("Nothing is scheduled for Quill.");
   await desk.getByRole("combobox", { name: "Time", exact: true }).selectOption("all");
-  await expect.poll(() => at(desk)).toBe("/jobs?hob=pip&time=all");
+  await expect.poll(() => at(desk)).toBe("/jobs?hob=quill&time=all");
   await row("support-report").focus();
   await desk.keyboard.press("Enter");
   await desk.waitForURL(`${origin}/threads/support-report`);
   await desk.goBack();
-  await expect(hob).toHaveValue("pip");
+  await expect(hob).toHaveValue("quill");
   await hob.selectOption("");
   await expect(row("pricing-scan")).toBeVisible();
   // A hob from another workshop, or nonsense, filters nothing.
@@ -120,11 +120,11 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await desk.keyboard.press("Escape");
 
   // States the sample can't hold still, including long words and many.
-  const made = (id, state, extra = {}) => ({ id, title: `Job ${id}`, outcome: "", context: "", bot: "pip", team: "hollow", formats: [], created: new Date(Date.now() - 600_000).toISOString(), state, ...extra });
+  const made = (id, state, extra = {}) => ({ id, title: `Job ${id}`, outcome: "", context: "", bot: "quill", team: "hollow", formats: [], created: new Date(Date.now() - 600_000).toISOString(), state, ...extra });
   const busy = await open("/jobs", { inject: data => ({ ...data,
     jobs: [...data.jobs, made("run", "working", { number: 90 }), made("wait", "queued"), made("bad", "failed", { ended: new Date().toISOString(), error: "The site did not answer" }),
       made("long", "working", { title: "Antidisestablishmentarianism".repeat(5) })],
-    progress: [{ job: "run", bot: "pip", team: "hollow", step: "Grouping tickets by theme", percent: 62, updated: new Date().toISOString() }] }) });
+    progress: [{ job: "run", bot: "quill", team: "hollow", step: "Grouping tickets by theme", percent: 62, updated: new Date().toISOString() }] }) });
   await expect(section(busy, "Running").getByRole("link", { name: "Job run" })).toContainText(/HOB-90 · Grouping tickets by theme · (now|\d+s ago)62%/);
   await expect(section(busy, "Running").getByRole("link", { name: "Job wait" })).toContainText("Queued");
   await expect(section(busy, "Finished").getByRole("link", { name: "Job bad" })).toContainText("The site did not answer");

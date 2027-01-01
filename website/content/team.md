@@ -4,4 +4,4 @@ type: team
 slug: team
 ---
 
-Meet the members of the sample workshop.
+Meet the hobs and find a role for the work you do.

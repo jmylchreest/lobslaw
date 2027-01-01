@@ -4,7 +4,7 @@ import { expect } from "playwright/test";
 import { assertHobAccessibility, assertTapArea, workshop } from "./workshop.mjs";
 
 await workshop(async ({ browser, origin, post, snapshot }) => {
-  const asked = await post("/v1/hearth/jobs", { request: "job-page-wait", title: "Tariff scan", outcome: "Compare the tariffs [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] });
+  const asked = await post("/v1/hearth/jobs", { request: "job-page-wait", title: "Tariff scan", outcome: "Compare the tariffs [sample approval]", bot: "hazel", team: "hollow", context: "", formats: [] });
   await expect.poll(async () => (await snapshot()).jobs.find(j => j.id === asked.id).state, { timeout: 30_000 }).toBe("waiting");
 
   const open = async (options = {}) => {
@@ -29,22 +29,22 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       await expect(h1(page)).toHaveText("Tariff scan");
       await expect(h1(page)).toHaveCount(1);
       await main(page).getByText("Waiting for you.", { exact: true }).waitFor();
-      await box(page, "Fern").waitFor();
-      await main(page).getByRole("heading", { name: "What Fern has done", exact: true }).waitFor();
+      await box(page, "Hazel").waitFor();
+      await main(page).getByRole("heading", { name: "What Hazel has done", exact: true }).waitFor();
       await main(page).getByRole("heading", { name: "You asked", exact: true }).waitFor();
       await expect(page).toHaveTitle(/Tariff scan/);
       await fits(page, `${path} at ${width}`);
     }
     await assertHobAccessibility(page);
     if (width < 500) {
-      for (const name of ["Message Fern about this job", "Stop this job"]) await assertTapArea(name, main(page).getByRole("button", { name, exact: true }));
+      for (const name of ["Message Hazel about this job", "Stop this job"]) await assertTapArea(name, main(page).getByRole("button", { name, exact: true }));
       // On phones the reply box is last, one tap from request.
       const [record, talk] = await Promise.all([main(page).locator(".hb-job-board-record").boundingBox(), main(page).locator(".hb-job-board-talk").boundingBox()]);
       assert.ok(record.y < talk.y, "the reply box is not last on a phone");
     }
-    await main(page).getByRole("button", { name: "Message Fern about this job", exact: true }).click();
-    await expect(box(page, "Fern")).toBeFocused();
-    await expect(box(page, "Fern")).toBeInViewport();
+    await main(page).getByRole("button", { name: "Message Hazel about this job", exact: true }).click();
+    await expect(box(page, "Hazel")).toBeFocused();
+    await expect(box(page, "Hazel")).toBeInViewport();
     await context.close();
   }
 
@@ -59,13 +59,13 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       await route.fulfill({ response, json: body });
     });
     const states = [
-      ["queued", "Queued. Fern hasn’t started yet.", ["Stop this job"]],
-      ["admitted", "Queued. Fern hasn’t started yet.", ["Stop this job"]],
-      ["working", "Fern is working on it.", ["Stop this job"]],
+      ["queued", "Queued. Hazel hasn’t started yet.", ["Stop this job"]],
+      ["admitted", "Queued. Hazel hasn’t started yet.", ["Stop this job"]],
+      ["working", "Hazel is working on it.", ["Stop this job"]],
       ["waiting", "Waiting for you.", ["Stop this job"]],
-      ["uncertain", "Fern needs you to check a step.", []],
-      ["delivered", /^Fern finished this/, []],
-      ["failed", "Fern couldn’t finish this.", ["Start again"]],
+      ["uncertain", "Hazel needs you to check a step.", []],
+      ["delivered", /^Hazel finished this/, []],
+      ["failed", "Hazel couldn’t finish this.", ["Start again"]],
       ["cancelled", "Stopped.", ["Start again"]],
       ["denied", "Stopped. Permission was denied.", ["Start again"]],
     ];
@@ -79,7 +79,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       if (state === "waiting") {
         // A real request is reviewed, never answered in one click.
         await main(page).getByRole("link", { name: "Review", exact: true }).waitFor();
-        await main(page).getByRole("button", { name: "Ask Fern why", exact: true }).waitFor();
+        await main(page).getByRole("button", { name: "Ask Hazel why", exact: true }).waitFor();
         await expect(main(page).getByRole("button", { name: /Approve|Deny|Allow/ })).toHaveCount(0);
         await main(page).getByRole("link", { name: "Open task evidence", exact: true }).waitFor();
       }
@@ -146,7 +146,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
 async function keepsWhatWasTyped({ origin, post, snapshot, open }) {
   const main = page => page.getByRole("main");
   const h1 = page => page.getByRole("heading", { level: 1 });
-  const add = async (request, title, outcome) => (await post("/v1/hearth/jobs", { request, title, outcome, bot: "fern", team: "hollow", context: "", formats: [] })).id;
+  const add = async (request, title, outcome) => (await post("/v1/hearth/jobs", { request, title, outcome, bot: "hazel", team: "hollow", context: "", formats: [] })).id;
   const reaches = (id, state) => expect.poll(async () => (await snapshot()).jobs.find(j => j.id === id).state, { timeout: 30_000 }).toBe(state);
   const plain = await add("job-page-plain", "Boiler service", "Find someone to service the boiler");
   await reaches(plain, "delivered");

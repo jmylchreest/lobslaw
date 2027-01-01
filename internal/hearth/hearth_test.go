@@ -43,7 +43,8 @@ func TestChatReportKeepsOwnerAuthorAndVersion(t *testing.T) {
 
 func TestDeliveryAttachmentSurvivesRestartAndNeedsGrant(t *testing.T) {
 	dir := t.TempDir()
-	s, err := Open(dir, SampleOptions())
+	opts := Options{ShareAccount: func(owner string) bool { return owner == "user:reviewer" }}
+	s, err := Open(dir, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestDeliveryAttachmentSurvivesRestartAndNeedsGrant(t *testing.T) {
 	if err != nil || strings.Contains(string(stored), want) || strings.Contains(string(stored), "turn-test") {
 		t.Fatalf("workspace not encrypted: %v", err)
 	}
-	s, err = Open(dir, SampleOptions())
+	s, err = Open(dir, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestDeliveryAttachmentSurvivesRestartAndNeedsGrant(t *testing.T) {
 }
 
 func TestMonitorOncePerObservationAndQuietHours(t *testing.T) {
-	s, e := Open(t.TempDir(), SampleOptions())
+	s, e := Open(t.TempDir(), Options{Sample: true, MonitorWrites: true})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -132,7 +133,7 @@ func TestMonitorOncePerObservationAndQuietHours(t *testing.T) {
 }
 
 func TestDeliveryGroupUpdatesAllVersionsOrNone(t *testing.T) {
-	s, err := Open(t.TempDir(), SampleOptions())
+	s, err := Open(t.TempDir(), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

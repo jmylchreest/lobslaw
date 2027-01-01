@@ -197,17 +197,17 @@ export async function openSettings(page) {
 export const assertNoBreadcrumb = async (page, section) =>
   assert.equal(await page.locator('nav[aria-label="Breadcrumb"]').count(), 0, `${section} shows a breadcrumb`);
 
-export async function pipsWork({ post, snapshot }) {
-  const asPip = { bot: "pip", team: "hollow", context: "" };
-  const report = await post("/v1/hearth/jobs", { ...asPip, request: "inbox-reading", title: "Inbox reading check", outcome: "Summarise the reading pane", formats: ["pdf", "csv"] });
+export async function quillsWork({ post, snapshot }) {
+  const asQuill = { bot: "quill", team: "hollow", context: "" };
+  const report = await post("/v1/hearth/jobs", { ...asQuill, request: "inbox-reading", title: "Inbox reading check", outcome: "Summarise the reading pane", formats: ["pdf", "csv"] });
   const reportVersions = () => snapshot().then(s => s.artifacts?.find(a => a.id === report.id)?.versions.length ?? 0);
-  await expect.poll(reportVersions, { timeout: 30_000, message: "Pip's report was not delivered" }).toBe(1);
+  await expect.poll(reportVersions, { timeout: 30_000, message: "Quill's report was not delivered" }).toBe(1);
   // A revision comes back as two ## headings, which the reading pane numbers.
   await post(`/v1/hearth/artifacts/${encodeURIComponent(report.id)}`, { action: "revise", version: 1, expected: 0, text: "Number the findings" });
-  await expect.poll(reportVersions, { timeout: 30_000, message: "Pip's revision was not delivered" }).toBe(2);
+  await expect.poll(reportVersions, { timeout: 30_000, message: "Quill's revision was not delivered" }).toBe(2);
   const deliveries = (await snapshot()).deliveries.filter(d => d.artifact === report.id).sort((a, b) => a.version - b.version);
   assert.deepEqual(deliveries.map(d => d.version), [1, 2]);
-  const request = await post("/v1/hearth/jobs", { ...asPip, request: "inbox-request", title: "Inbox notebook check", outcome: "Check the inbox source [sample approval]", formats: [] });
+  const request = await post("/v1/hearth/jobs", { ...asQuill, request: "inbox-request", title: "Inbox notebook check", outcome: "Check the inbox source [sample approval]", formats: [] });
   return { report, request, deliveries };
 }
 

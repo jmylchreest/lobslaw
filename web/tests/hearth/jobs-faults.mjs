@@ -9,7 +9,7 @@ const DAY = 86_400_000;
 await workshop(async ({ browser, origin }) => {
   const ago = ms => new Date(Date.now() - ms).toISOString();
   const soon = ms => new Date(Date.now() + ms).toISOString();
-  const job = (id, extra) => ({ id, number: 40, title: id, outcome: "Check", context: "", formats: [], bot: "fern", team: "hollow", created: ago(10 * DAY), state: "working", ...extra });
+  const job = (id, extra) => ({ id, number: 40, title: id, outcome: "Check", context: "", formats: [], bot: "hazel", team: "hollow", created: ago(10 * DAY), state: "working", ...extra });
   const open = async (path = "/jobs", { width = 1440, state, approvals = [], activity = [], routines, ...options } = {}) => {
     const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", timezoneId: "America/New_York", ...options });
     const page = await context.newPage();
@@ -36,8 +36,8 @@ await workshop(async ({ browser, origin }) => {
     finally { for (const context of browser.contexts()) await context.close(); }
   };
 
-  const schedule = (id, next, extra) => ({ id, title: id, outcome: "", context: "", formats: [], bot: "fern", team: "hollow", cadence: "daily", time: "06:30", timezone: "UTC", paused: false, next, ...extra });
-  const routine = { id: "digest", source: "bot", owner: "me", bot: "pip", team: "hollow", title: "Bot digest", timezone: "UTC", schedule: "", nextRun: soon(2 * DAY), paused: false, history: [] };
+  const schedule = (id, next, extra) => ({ id, title: id, outcome: "", context: "", formats: [], bot: "hazel", team: "hollow", cadence: "daily", time: "06:30", timezone: "UTC", paused: false, next, ...extra });
+  const routine = { id: "digest", source: "bot", owner: "me", bot: "quill", team: "hollow", title: "Bot digest", timezone: "UTC", schedule: "", nextRun: soon(2 * DAY), paused: false, history: [] };
 
   await step("1, 5 and 7: coming up lists what will run, bot routines included, dated when far off", async () => {
     const page = await open("/jobs", { state: data => ({ ...data, schedules: [schedule("Ran last month", ago(20 * DAY), { cadence: "once", completed: ago(20 * DAY) }), schedule("Far off", soon(20 * DAY))] }), routines: [routine] });
@@ -67,28 +67,28 @@ await workshop(async ({ browser, origin }) => {
     await expect(coming.getByRole("link", { name: "Known run" })).toBeVisible();
     await expect(coming).toContainText("Checking bot routines.");
     await expect(coming).toContainText("Bot routines could not be read.");
-    await page.getByRole("combobox", { name: "Hob" }).selectOption("pip");
-    await expect(coming).toContainText("No known schedule is due for Pip, but bot routines could not be read.");
+    await page.getByRole("combobox", { name: "Hob" }).selectOption("quill");
+    await expect(coming).toContainText("No known schedule is due for Quill, but bot routines could not be read.");
   });
 
   await step("a filter in the address holds while hobs load, and an unread group has no number", async () => {
-    const page = await open("/jobs", { state: data => ({ ...data, jobs: [job("ferns"), job("pips", { bot: "pip" })] }) });
+    const page = await open("/jobs", { state: data => ({ ...data, jobs: [job("hazels"), job("quills", { bot: "quill" })] }) });
     let release;
     const held = new Promise(resolve => { release = resolve; });
     await page.route(url => url.pathname === "/v1/bots", async route => { await held; await route.continue(); });
-    await page.goto(origin + "/jobs?hob=pip&time=all");
-    await expect(page.locator('a[href="/threads/pips"]')).toBeVisible();
-    await expect(page.locator('a[href="/threads/ferns"]')).toHaveCount(0);
+    await page.goto(origin + "/jobs?hob=quill&time=all");
+    await expect(page.locator('a[href="/threads/quills"]')).toBeVisible();
+    await expect(page.locator('a[href="/threads/hazels"]')).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Waiting for you", exact: true })).toContainText("Checking");
     release();
-    await expect(page.getByRole("combobox", { name: "Hob" })).toHaveValue("pip");
+    await expect(page.getByRole("combobox", { name: "Hob" })).toHaveValue("quill");
     await expect(page.getByRole("region", { name: "Waiting for you, 0" })).toBeVisible();
   });
 
   await step("8 and 10: one 24-hour clock in the workspace's zone, and a Note is a Note", async () => {
     const ended = ago(1000);
     const page = await open("/jobs", { state: data => ({ ...data, jobs: [job("noted", { state: "delivered", ended, delivery: "n" })],
-      deliveries: [{ id: "n", title: "noted", kind: "result", text: "", bot: "fern", team: "hollow", date: ended, read: true, archived: false }] }) });
+      deliveries: [{ id: "n", title: "noted", kind: "result", text: "", bot: "hazel", team: "hollow", date: ended, read: true, archived: false }] }) });
     const row = page.locator('a[href="/threads/noted"]');
     await expect(row.locator(".hb-job-end")).toHaveText(ended.slice(11, 16));
     await expect(row).toContainText("Done · Note");
@@ -117,23 +117,23 @@ await workshop(async ({ browser, origin }) => {
 
   await step("3: a hob filter says what waits and runs elsewhere", async () => {
     const jobs = [job("asks", { state: "uncertain" }), job("runs", {})];
-    const state = data => ({ ...data, jobs, schedules: [schedule("Fern's run", soon(DAY))] });
-    const page = await open("/jobs?hob=pip", { state, routines: [] });
-    for (const [name, empty, hidden] of [["Waiting for you", "Nothing from Pip is waiting on you.", "Other hobs have 1 waiting."], ["Running", "Pip has no jobs running.", "Other hobs have 1 running."], ["Coming up", "Nothing is scheduled for Pip.", "Other hobs have 1 scheduled."]]) {
+    const state = data => ({ ...data, jobs, schedules: [schedule("Hazel's run", soon(DAY))] });
+    const page = await open("/jobs?hob=quill", { state, routines: [] });
+    for (const [name, empty, hidden] of [["Waiting for you", "Nothing from Quill is waiting on you.", "Other hobs have 1 waiting."], ["Running", "Quill has no jobs running.", "Other hobs have 1 running."], ["Coming up", "Nothing is scheduled for Quill.", "Other hobs have 1 scheduled."]]) {
       await expect(section(page, name)).toContainText(empty);
       await expect(section(page, name)).toContainText(hidden);
     }
     await section(page, "Waiting for you").getByRole("link", { name: "Show all hobs" }).click();
     await expect.poll(() => at(page)).toBe("/jobs");
     await expect(page.locator('a[href="/threads/asks"]')).toBeVisible();
-    const phone = await open("/jobs?hob=pip", { state, width: 390, hasTouch: true, isMobile: true });
+    const phone = await open("/jobs?hob=quill", { state, width: 390, hasTouch: true, isMobile: true });
     await expect(phone.getByRole("group", { name: "Show" }).getByRole("button", { name: "Waiting 1" })).toBeVisible();
   });
 
   const approval = (id, actor, state = "TASK_APPROVAL_STATE_WAITING", summary = "Send the email") => ({ id, actor, state, revision: "1", createdAt: ago(3 * DAY), operation: { summary } });
 
   await step("6: a request with no job waits here, linked as Home links it", async () => {
-    const page = await open("/jobs", { state: data => ({ ...data, jobs: [] }), approvals: [approval("loose", "bot:fern")] });
+    const page = await open("/jobs", { state: data => ({ ...data, jobs: [] }), approvals: [approval("loose", "bot:hazel")] });
     const waiting = section(page, "Waiting for you");
     await expect(waiting).not.toContainText("Nothing is waiting on you.");
     await expect(waiting.locator("a.hb-nothing, a").first()).toHaveAttribute("href", "/approvals/loose");
@@ -156,7 +156,7 @@ await workshop(async ({ browser, origin }) => {
   });
 
   await step("a full page of hob activity may have left out something just finished", async () => {
-    const old = Array.from({ length: 200 }, (_, i) => ({ ...step2(`old${i}`, "fern", "", "done"), created_at: ago((i < 199 ? 1 : 9) * DAY), origin_turn_id: undefined }));
+    const old = Array.from({ length: 200 }, (_, i) => ({ ...step2(`old${i}`, "hazel", "", "done"), created_at: ago((i < 199 ? 1 : 9) * DAY), origin_turn_id: undefined }));
     const page = await open("/jobs", { state: data => ({ ...data, jobs: [job("known", { state: "delivered", ended: ago(1000) })] }) });
     await page.route(url => url.pathname === "/v1/activity", route => route.fulfill({ json: { items: old } }));
     await page.reload();
@@ -167,17 +167,17 @@ await workshop(async ({ browser, origin }) => {
   });
 
   await step("4: shared work is described by its uncertain step and that step's hob", async () => {
-    const page = await open("/jobs", { approvals: [approval("done-task", "bot:fern", "TASK_APPROVAL_STATE_COMPLETED"), approval("stuck-task", "bot:pip", "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN")],
-      activity: [step2("first", "fern", "done-task", "done"), step2("second", "pip", "stuck-task", "claimed")] });
+    const page = await open("/jobs", { approvals: [approval("done-task", "bot:hazel", "TASK_APPROVAL_STATE_COMPLETED"), approval("stuck-task", "bot:quill", "TASK_APPROVAL_STATE_OUTCOME_UNKNOWN")],
+      activity: [step2("first", "hazel", "done-task", "done"), step2("second", "quill", "stuck-task", "claimed")] });
     const row = page.locator('a[href="/threads/turn-9"]');
-    await expect(row).toContainText("Pip’s last step may have run");
-    await expect(row).toHaveAccessibleDescription(/Pip$/);
+    await expect(row).toContainText("Quill’s last step may have run");
+    await expect(row).toHaveAccessibleDescription(/Quill$/);
     // The chat beside the page has its own link to it.
     await expect(page.getByRole("main").locator('a[href="/approvals/stuck-task"]')).toHaveCount(0);
   });
 
   await step("9 and 11: no wait is made up, and each part is isolated", async () => {
-    const page = await open("/jobs", { state: data => ({ ...data, jobs: [job("waits", { state: "waiting", task: "t" }), job("rtl", {})], progress: [{ job: "rtl", bot: "fern", team: "hollow", step: "בדיקת הדוח", percent: 40, updated: ago(60_000) }] }) });
+    const page = await open("/jobs", { state: data => ({ ...data, jobs: [job("waits", { state: "waiting", task: "t" }), job("rtl", {})], progress: [{ job: "rtl", bot: "hazel", team: "hollow", step: "בדיקת הדוח", percent: 40, updated: ago(60_000) }] }) });
     await expect(page.locator('a[href="/threads/waits"] .hb-job-end')).toHaveText("");
     const parts = await page.locator('a[href="/threads/rtl"] .hb-job-words bdi').allTextContents();
     assert.deepEqual(parts.slice(0, 3), ["rtl", "HOB-40", "בדיקת הדוח"]);
@@ -222,7 +222,7 @@ await workshop(async ({ browser, origin }) => {
     await edit("/v1/groups", data => ({ groups: [...data.groups, { ...data.groups[0], id: "other", name: "Other workshop", is_default: false }] }));
     await edit("/v1/bots", data => ({ bots: [...data.bots, { ...data.bots[0], id: "newt", display_name: "Newt", group_id: "other" }] }));
     await edit("/v1/hearth", data => ({ ...data, jobs: [job("mine", { state: "uncertain" }), job("theirs", { team: "other", bot: "newt", state: "uncertain" })] }));
-    await page.goto(origin + "/jobs?hob=pip");
+    await page.goto(origin + "/jobs?hob=quill");
     await expect(section(page, "Waiting for you")).toContainText("Other hobs have 1 waiting.");
     await page.getByRole("combobox", { name: "Workshop" }).selectOption("other");
     await expect(page.locator('a[href="/threads/theirs"]')).toBeVisible();
@@ -262,7 +262,7 @@ await workshop(async ({ browser, origin }) => {
   });
 
   await step("Show all hobs by keyboard keeps focus on the page", async () => {
-    const page = await open("/jobs?hob=pip", { state: data => ({ ...data, jobs: [job("asks", { state: "uncertain" })] }) });
+    const page = await open("/jobs?hob=quill", { state: data => ({ ...data, jobs: [job("asks", { state: "uncertain" })] }) });
     await section(page, "Waiting for you").getByRole("link", { name: "Show all hobs" }).focus();
     await page.keyboard.press("Enter");
     await expect(page.locator('a[href="/threads/asks"]')).toBeVisible();

@@ -6,13 +6,19 @@ import type { Bot } from "../../api";
 import { HobPortrait, PortraitFaces, workshopFaces, workshopPortraits } from "./HobPortrait";
 
 it("preserves ten different painting slots even with repeated family names", () => {
-  const bots = ["bracken", "fern", "pip", "second-fern", "third-fern", "rowan", "hazel", "ash", "moss", "hazel-2"].map(id => ({ id } as Bot));
+  const bots = ["bracken", "hazel", "quill", "second-hazel", "third-hazel", "rowan", "clover", "ash", "moss", "hazel-2"].map(id => ({ id } as Bot));
   const slots = workshopPortraits(bots);
   expect(new Set(slots.values()).size).toBe(10);
+  expect([slots.get("bracken"), slots.get("hazel"), slots.get("quill")]).toEqual([0, 1, 2]);
   expect(workshopPortraits(bots.reverse())).toEqual(slots);
 });
 
-it("gives the lead Bracken, including the app's fallback lead", () => {
+it("gives the sample team their role faces before matching starters, including the fallback lead", () => {
+  const bots = ["bracken", "hazel", "quill"].map(id => ({ id, display_name: "Custom name", description: "Custom role" } as Bot));
+  expect(workshopFaces(bots)).toEqual(new Map([["bracken", "bracken"], ["hazel", "researcher"], ["quill", "writer"]]));
+  for (const [id, portrait] of [["hazel", "researcher"], ["quill", "writer"]]) {
+    expect(renderToStaticMarkup(createElement(HobPortrait, { bot: id }))).toContain(`src="/hob/portrait-${portrait}.webp"`);
+  }
   expect(workshopFaces([{ id: "lead", is_coordinator: true } as Bot]).get("lead")).toBe("bracken");
   expect(workshopFaces([{ id: "lead" } as Bot], "lead").get("lead")).toBe("bracken");
   expect(workshopFaces([{ id: "crew-bracken" } as Bot]).get("crew-bracken")).toBe("bracken");

@@ -61,10 +61,10 @@ await workshop(async ({ browser, origin }) => {
     await settle(allow);
     move("a", "DENIED", "3");
     await read();
-    await heading(main, "Pip’s request").waitFor();
+    await heading(main, "Quill’s request").waitFor();
     await expect(said).toHaveText("This changed while it was open. It has been answered and shows as Denied.");
     await expect(allow).toHaveCount(0);
-    await expect(main.getByRole("heading", { level: 2, name: "Pip", exact: true }), "focus was lost with the buttons").toBeFocused();
+    await expect(main.getByRole("heading", { level: 2, name: "Quill", exact: true }), "focus was lost with the buttons").toBeFocused();
     assert.deepEqual(desk.posted, []);
   });
 
@@ -103,14 +103,14 @@ await workshop(async ({ browser, origin }) => {
   });
 
   await rule("a late answer stays with its own request", async open => {
-    const { page, main, allow, said, settle } = await ready(open, request("other", { actor: "bot:fern", operation: { ...operation, summary: "Open the rates page" } }));
+    const { page, main, allow, said, settle } = await ready(open, request("other", { actor: "bot:hazel", operation: { ...operation, summary: "Open the rates page" } }));
     const { held, release } = gate();
     desk.answer = async ({ accept }) => { await held; await accept(); };
     await allow.click();
     await expect(said).toHaveText("Sending…");
     await main.getByRole("link", { name: "All requests" }).click();
     await main.getByRole("link", { name: /^Review: Open the rates page/ }).click();
-    await heading(main, "Fern needs your approval").waitFor();
+    await heading(main, "Hazel needs your approval").waitFor();
     const answered = page.waitForResponse("**/v1/task-approvals/a/decide");
     release();
     await answered;

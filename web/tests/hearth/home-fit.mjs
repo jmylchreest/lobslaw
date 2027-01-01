@@ -33,7 +33,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   const houseTop = page => page.evaluate(() => Math.round(document.querySelector(".hb-scenery > svg").getBoundingClientRect().top));
   const sideways = page => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 
-  for (const [request, title, bot] of [["fit-1", "Supplier price list", "fern"], ["fit-2", "Support summary", "pip"]]) {
+  for (const [request, title, bot] of [["fit-1", "Supplier price list", "hazel"], ["fit-2", "Support summary", "quill"]]) {
     await post("/v1/hearth/jobs", { request, title, outcome: "Check it [sample approval]", bot, team: "hollow", context: "", formats: [] });
   }
   await expect.poll(async () => (await snapshot()).jobs.filter(job => job.state === "waiting").length, { timeout: 30_000 }).toBe(3);
@@ -96,14 +96,14 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       await route.fulfill({ response, json: change(await response.json()) });
     };
     await phone.route(url => url.pathname === "/v1/groups", changed(body => ({ groups: [...body.groups, { id: "other", name: "Other workshop", bots: 1, revision: 1 }] })));
-    await phone.route(url => url.pathname === "/v1/bots", changed(body => ({ bots: body.bots.map(bot => bot.id === "pip" ? { ...bot, group_id: "other" } : bot) })));
+    await phone.route(url => url.pathname === "/v1/bots", changed(body => ({ bots: body.bots.map(bot => bot.id === "quill" ? { ...bot, group_id: "other" } : bot) })));
     await load(phone);
     const switcher = phone.getByRole("combobox", { name: "Workshop", exact: true });
     await expect(switcher).toBeHidden();
     await phone.getByRole("button", { name: "More", exact: true }).click();
     await phone.getByRole("dialog", { name: "More", exact: true }).getByRole("combobox", { name: "Workshop", exact: true }).selectOption("other");
     await phone.keyboard.press("Escape");
-    await expect(phone.getByRole("textbox", { name: "Message Pip", exact: true })).toBeVisible();
+    await expect(phone.getByRole("textbox", { name: "Message Quill", exact: true })).toBeVisible();
     await expect(phone.getByRole("article"), "the first workshop's requests stayed").toHaveCount(0);
     await expect(phone.getByRole("link", { name: "What people keep asking us", exact: true })).toHaveCount(0);
     await phone.goto(origin + "/artifacts");

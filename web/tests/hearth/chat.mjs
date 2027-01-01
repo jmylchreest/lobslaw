@@ -19,7 +19,7 @@ async function assertReplyToastClear(page, send) {
 }
 
 await workshop(async ({ browser, origin }) => {
-  // On first visit, Fern's request must not outrank the example.
+  // On first visit, Hazel's request must not outrank the example.
   {
     const firstContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
     const firstPage = await firstContext.newPage();
@@ -57,7 +57,7 @@ await workshop(async ({ browser, origin }) => {
   assert.equal(await page.getByRole("textbox", { name: "Message" }).inputValue(), "");
 
   const clockReplies = page.getByText(/^It’s \d{2}:\d{2} \(UTC\)\.$/);
-  await message.fill("Ask fern to research what time it is right now");
+  await message.fill("Ask hazel to research what time it is right now");
   await assertReplyToastClear(page, async () => {
     await button("Send").click();
     await clockReplies.nth(0).waitFor();
@@ -66,7 +66,7 @@ await workshop(async ({ browser, origin }) => {
   await button("Send").click();
   await clockReplies.nth(1).waitFor();
   assert.equal(await page.getByRole("article", { name: "Live job", exact: true }).count(), 0);
-  await message.fill("Ask Fern to research air fares for my holiday");
+  await message.fill("Ask Hazel to research air fares for my holiday");
   await button("Send").click();
   await page.getByText(/This workshop is a scripted preview with no model connected\./).waitFor();
   assert.equal(await page.getByRole("article", { name: "Live job", exact: true }).count(), 0);

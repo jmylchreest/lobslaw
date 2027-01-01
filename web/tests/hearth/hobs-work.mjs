@@ -1,7 +1,7 @@
 // The Hobs page with real work: states, a request and Activity.
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
-import { assertHobAccessibility, pipsWork, workshop } from "./workshop.mjs";
+import { assertHobAccessibility, quillsWork, workshop } from "./workshop.mjs";
 
 await workshop(async ({ browser, origin, post, snapshot }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
@@ -20,19 +20,19 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   assert.ok(homeRole.startsWith(cards.Bracken.role), `chat says "${homeRole}", the card "${cards.Bracken.role}"`);
   assert.deepEqual(Object.keys(cards).sort(), railRows.map(row => row.name).sort());
   for (const { name, status } of railRows) assert.equal(cards[name].status, status, `the channel list and the card disagree on ${name}`);
-  for (const name of ["Bracken", "Pip"]) await main.getByRole("article", { name, exact: true }).getByText("Ready for a job", { exact: true }).waitFor();
+  for (const name of ["Bracken", "Quill"]) await main.getByRole("article", { name, exact: true }).getByText("Ready for a job", { exact: true }).waitFor();
 
-  // Pip's card carries its request, answered there in one click.
-  const { report, request, deliveries } = await pipsWork({ post, snapshot });
-  const pip = main.getByRole("article", { name: "Pip", exact: true });
-  await pip.getByText("Pip wants to open Sample notebook", { exact: true }).waitFor();
+  // Quill's card carries its request, answered there in one click.
+  const { report, request, deliveries } = await quillsWork({ post, snapshot });
+  const quill = main.getByRole("article", { name: "Quill", exact: true });
+  await quill.getByText("Quill wants to open Sample notebook", { exact: true }).waitFor();
   // It names the job by the server's lasting number, then its title.
   assert.ok(Number.isInteger(request.number) && request.number > 0, `the server gave the job no number: ${request.number}`);
-  await expect(pip.getByText(new RegExp(`^HOB-${request.number} Inbox notebook check, paused `))).toBeVisible();
-  await expect(pip).toHaveAttribute("data-status", "Needs you");
+  await expect(quill.getByText(new RegExp(`^HOB-${request.number} Inbox notebook check, paused `))).toBeVisible();
+  await expect(quill).toHaveAttribute("data-status", "Needs you");
   await expect(page.locator(".hb-page-intro")).toHaveText("Two hobs need you.");
-  await expect(pip.getByRole("link", { name: "Talk to Pip", exact: true })).toHaveAttribute("href", "/bots/pip");
-  await expect(pip.getByRole("button", { name: "Ask why", exact: true })).toBeVisible();
+  await expect(quill.getByRole("link", { name: "Talk to Quill", exact: true })).toHaveAttribute("href", "/bots/quill");
+  await expect(quill.getByRole("button", { name: "Ask why", exact: true })).toBeVisible();
   await assertHobAccessibility(page);
   // Activity runs newest first, the revision above the first version.
   const activity = main.getByRole("region", { name: /^(Today|Activity)$/ });
@@ -44,13 +44,13 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await expect(row.getByText("Delivered", { exact: true })).toBeVisible();
     await expect(row.locator("time")).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
   }
-  const asked = activity.getByRole("listitem").filter({ hasText: "Pip paused Inbox notebook check until you decide" });
+  const asked = activity.getByRole("listitem").filter({ hasText: "Quill paused Inbox notebook check until you decide" });
   await asked.getByText("Needs you", { exact: true }).waitFor();
   const times = await activity.locator("time").evaluateAll(all => all.map(time => Date.parse(time.getAttribute("datetime"))));
   assert.ok(times.length >= 3, "the activity is missing rows");
   assert.deepEqual(times, times.toSorted((a, b) => b - a), "the activity is not newest first");
-  await pip.getByRole("button", { name: "Approve once", exact: true }).click();
-  await expect(pip.getByText("Pip wants to open Sample notebook", { exact: true })).toHaveCount(0);
+  await quill.getByRole("button", { name: "Approve once", exact: true }).click();
+  await expect(quill.getByText("Quill wants to open Sample notebook", { exact: true })).toHaveCount(0);
   await expect(asked).toHaveCount(0);
   // The next heartbeat may already have delivered it; either proves the approval.
   const approved = (await snapshot()).jobs.find(j => j.id === request.id);

@@ -35,8 +35,8 @@ await workshop(async ({ browser, origin, snapshot }) => {
 
   const page = await open();
   const { button, field, section } = parts(page);
-  await page.goto(origin + "/schedules/monitor?bot=fern");
-  await expect(field("Hob")).toHaveValue("fern");
+  await page.goto(origin + "/schedules/monitor?bot=hazel");
+  await expect(field("Hob")).toHaveValue("hazel");
 
   // A missing field in the closed section opens it.
   await button("Fill sample connection").click();
@@ -64,7 +64,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
   await expect(button("Try it now")).not.toHaveAttribute("aria-disabled", "true");
   assert.equal(await page.getByText(/^Tried just now/).count(), 0, "a late answer described newer fields");
   await button("Try it now").click();
-  await page.getByText("Tried just now. It says “healthy”, so Fern would stay quiet for now.", { exact: true }).waitFor();
+  await page.getByText("Tried just now. It says “healthy”, so Hazel would stay quiet for now.", { exact: true }).waitFor();
 
   // A refused save keeps what was typed and the focus.
   let reply = "refused";
@@ -92,7 +92,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
   assert.equal(posts[1].consent, true);
   const { monitors } = await snapshot();
   assert.equal(monitors.length, 1);
-  assert.equal(monitors[0].bot, "fern");
+  assert.equal(monitors[0].bot, "hazel");
   assert.ok(!JSON.stringify(monitors).includes("test-only-token"), "the server handed the credential back");
   await page.goto(origin + "/schedules/monitor");
   await expect(field("Key or token")).toHaveValue("");

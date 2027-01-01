@@ -42,15 +42,15 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await page.setViewportSize({ width, height: 900 });
     await expect(panel).toHaveCount(beside ? 1 : 0);
     await expect(page.getByRole("link", { name: "Chat with Bracken", exact: true })).toHaveCount(beside ? 0 : 1);
-    assert.deepEqual(await main.getByRole("heading", { level: 2 }).allTextContents(), ["Fern wants to open Sample notebook", "New for you", "Running", "Later today"], `the cards are out of order at ${width}px`);
+    assert.deepEqual(await main.getByRole("heading", { level: 2 }).allTextContents(), ["Hazel wants to open Sample notebook", "New for you", "Running", "Later today"], `the cards are out of order at ${width}px`);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // The sample's request is answered here, not on another page.
-  const fern = main.getByRole("article", { name: "Fern wants to open Sample notebook", exact: true });
-  assert.deepEqual(await fern.getByRole("button").allInnerTexts(), ["Approve once", "Deny", "Ask why"]);
-  await expect(fern.getByRole("button", { name: "Ask why", exact: true })).toHaveAccessibleDescription("Fern wants to open Sample notebook");
-  await expect(fern.getByRole("link")).toHaveCount(0);
+  const hazel = main.getByRole("article", { name: "Hazel wants to open Sample notebook", exact: true });
+  assert.deepEqual(await hazel.getByRole("button").allInnerTexts(), ["Approve once", "Deny", "Ask why"]);
+  await expect(hazel.getByRole("button", { name: "Ask why", exact: true })).toHaveAccessibleDescription("Hazel wants to open Sample notebook");
+  await expect(hazel.getByRole("link")).toHaveCount(0);
 
   // No calendar yet is not a failed one.
   const day = main.getByRole("region", { name: "Later today", exact: true });
@@ -77,8 +77,8 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect(message).toHaveValue("Keep this draft");
 
   // Two requests show. Answering one never puts focus on another answer.
-  await ask("home-1", "Supplier price list", "fern");
-  await ask("home-2", "Support summary", "pip");
+  await ask("home-1", "Supplier price list", "hazel");
+  await ask("home-2", "Support summary", "quill");
   await expect(requests).toHaveCount(2);
   const all = main.getByRole("button", { name: "See all 3 requests", exact: true }), fewer = main.getByRole("button", { name: "Show fewer requests", exact: true });
   await all.press("Enter");
@@ -121,9 +121,9 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await main.getByRole("heading", { name: "What people keep asking us", level: 1, exact: true }).waitFor();
 
   // Ask why stays on Home when the hob is already beside it.
-  await ask("home-3", "Packing list", "fern");
+  await ask("home-3", "Packing list", "hazel");
   await page.getByRole("link", { name: "Hob home", exact: true }).click();
-  await panel.getByRole("button", { name: "Chat with Fern", exact: true }).click();
+  await panel.getByRole("button", { name: "Chat with Hazel", exact: true }).click();
   await requests.getByRole("button", { name: "Ask why", exact: true }).click();
   await expect(panel.locator(".msg.me").filter({ hasText: "Why are you asking for this permission?" })).toBeFocused();
   assert.equal(new URL(page.url()).pathname, "/", "asking the hob beside Home left Home");
@@ -141,17 +141,17 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   const step = { sender: "bot:bracken", kind: "task", priority: 0, attempts: 1, origin_turn_id: "underway-turn" };
   const busy = await open(async page => {
     await page.route(url => url.pathname === "/v1/activity", route => route.fulfill({ json: { items: [
-      { ...step, id: "underway-check", recipient: "fern", status: "done", subject: "Check the price list", created_at: handedAt, completed_at: doneAt },
-      { ...step, id: "underway-write", recipient: "pip", status: "claimed", subject: "Write up the price changes", created_at: doneAt },
+      { ...step, id: "underway-check", recipient: "hazel", status: "done", subject: "Check the price list", created_at: handedAt, completed_at: doneAt },
+      { ...step, id: "underway-write", recipient: "quill", status: "claimed", subject: "Write up the price changes", created_at: doneAt },
     ] } }));
     await page.route(url => url.pathname === "/v1/task-approvals", route => route.fulfill({ json: { records: [
-      { id: "real-task", actor: "bot:pip", state: "TASK_APPROVAL_STATE_WAITING", revision: "3", createdAt: handedAt, operation: { action: "send", resource: "email", summary: "Send the price summary" } },
+      { id: "real-task", actor: "bot:quill", state: "TASK_APPROVAL_STATE_WAITING", revision: "3", createdAt: handedAt, operation: { action: "send", resource: "email", summary: "Send the price summary" } },
     ] } }));
   });
-  const sample = busy.getByRole("article", { name: "Fern wants to open Sample notebook", exact: true });
+  const sample = busy.getByRole("article", { name: "Hazel wants to open Sample notebook", exact: true });
   await expect(sample.getByRole("button", { name: "Approve once", exact: true })).toBeVisible();
   // Only the review page answers a real task.
-  const real = busy.getByRole("article", { name: "Pip needs your approval", exact: true });
+  const real = busy.getByRole("article", { name: "Quill needs your approval", exact: true });
   assert.deepEqual(await real.getByRole("button").allInnerTexts(), ["Ask why"]);
   await expect(real.getByRole("link", { name: "Review", exact: true })).toHaveAttribute("href", "/approvals/real-task");
   // Handed-out work counts its steps, without a progress bar.

@@ -11,7 +11,7 @@ import (
 func SampleOptions() Options {
 	return Options{Sample: true, MonitorWrites: true, Validate: func(_ context.Context, _ string, j JobInput) error {
 		switch j.Bot {
-		case "fern", "pip", "bracken":
+		case "hazel", "quill", "bracken":
 			return nil
 		}
 		return errNotFound
@@ -45,7 +45,7 @@ func (s *Service) seed(owner string) {
 			return nil
 		}
 		now := time.Now().UTC()
-		job := Job{ID: "support-report", Title: "What people keep asking us", Outcome: "Summarise the support queue", Bot: "pip", Team: "hollow", Formats: []string{"pdf", "csv"}, Created: now.Add(-48 * time.Minute), Ended: now.Add(-30 * time.Minute), State: "delivered", Artifact: "support-report", Delivery: "support-report"}
+		job := Job{ID: "support-report", Title: "What people keep asking us", Outcome: "Summarise the support queue", Bot: "quill", Team: "hollow", Formats: []string{"pdf", "csv"}, Created: now.Add(-48 * time.Minute), Ended: now.Add(-30 * time.Minute), State: "delivered", Artifact: "support-report", Delivery: "support-report"}
 		text := "I read the example support queue. Three questions kept coming back.\n\n## Is it still working?\n\nPeople want to tell a slow job from a stalled one. Show the current step and when it last changed.\n\n## Where did that number come from?\n\nPut the source beside each figure so someone else can verify it.\n\n## Can I get it back?\n\nKeep finished work in Files, separate from chat."
 		v := Version{Number: 1, Text: text, Date: now.Add(-30 * time.Minute), Job: job.ID}
 		for _, format := range job.Formats {
@@ -54,9 +54,9 @@ func (s *Service) seed(owner string) {
 		}
 		w.Artifacts[job.ID] = &Artifact{ID: job.ID, Title: job.Title, Team: job.Team, Bot: job.Bot, Versions: []Version{v}}
 		w.Jobs[job.ID] = &job
-		addDelivery(w, Delivery{ID: job.ID, Title: job.Title, Kind: "result", Bot: "pip", Team: "hollow", Date: v.Date, Artifact: job.ID, Version: 1, Job: job.ID})
-		addDelivery(w, Delivery{ID: "morning-note", Title: "Your morning brief", Kind: "update", Bot: "bracken", Team: "hollow", Date: now.Add(-42 * time.Minute), Text: "The workshop is ready. Pip left a finished report, and Fern has one request for you.\n\n[Talk with Bracken in the main chat](/coordinator) if you want the team to look into anything else."})
-		w.Jobs["pricing-scan"] = &Job{ID: "pricing-scan", Bot: "fern", Team: "hollow", Title: "Competitor pricing scan", Outcome: "Check the last source [sample approval]", Formats: []string{"pdf"}, Created: now.Add(-10 * time.Minute), State: "waiting", Task: "sample"}
+		addDelivery(w, Delivery{ID: job.ID, Title: job.Title, Kind: "result", Bot: "quill", Team: "hollow", Date: v.Date, Artifact: job.ID, Version: 1, Job: job.ID})
+		addDelivery(w, Delivery{ID: "morning-note", Title: "Your morning brief", Kind: "update", Bot: "bracken", Team: "hollow", Date: now.Add(-42 * time.Minute), Text: "The workshop is ready. Quill left a finished report, and Hazel has one request for you.\n\n[Talk with Bracken in the main chat](/coordinator) if you want the team to look into anything else."})
+		w.Jobs["pricing-scan"] = &Job{ID: "pricing-scan", Bot: "hazel", Team: "hollow", Title: "Competitor pricing scan", Outcome: "Check the last source [sample approval]", Formats: []string{"pdf"}, Created: now.Add(-10 * time.Minute), State: "waiting", Task: "sample"}
 		numberJobs(w)
 		return nil
 	})

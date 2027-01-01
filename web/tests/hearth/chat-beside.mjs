@@ -32,7 +32,7 @@ await workshop(async ({ browser, origin }) => {
     await box.fill("half written");
     await chatPage.locator('a[href^="/artifacts/support-report"]').first().click();
     await chatPage.getByRole("heading", { level: 1, name: "What people keep asking us" }).waitFor();
-    await expect(hobName).toHaveText("Pip");
+    await expect(hobName).toHaveText("Quill");
     await sections.getByRole("link", { name: "Files", exact: true }).click();
     await expect(hobName).toHaveText("Bracken");
     await expect(box).toHaveValue("half written");
@@ -81,7 +81,7 @@ await workshop(async ({ browser, origin }) => {
 
     // Each changes the screen while the send is held.
     for (const [name, change] of [
-      ["another hob", () => panel.getByRole("button", { name: "Chat with Fern", exact: true }).click()],
+      ["another hob", () => panel.getByRole("button", { name: "Chat with Hazel", exact: true }).click()],
       ["a closed panel", () => panel.getByRole("button", { name: "Close chat", exact: true }).click()],
     ]) {
       if (!await panel.count()) await chatPage.keyboard.press("Control+j");
@@ -114,18 +114,18 @@ await workshop(async ({ browser, origin }) => {
     await approve.waitFor();
     assert.equal(await approve.evaluate(el => el === document.activeElement), false, "a question beside the page pulled focus");
     await approve.click();
-    await panel.getByRole("button", { name: "Chat with Fern", exact: true }).click();
+    await panel.getByRole("button", { name: "Chat with Hazel", exact: true }).click();
     await search.click();
     answer();
     await chatPage.waitForTimeout(1000);
     await expect(search).toBeFocused();
-    await expect(hobName).toHaveText("Fern");
+    await expect(hobName).toHaveText("Hazel");
 
     // Narrower than the panel needs, the button goes to the full chat.
     await chatPage.setViewportSize({ width: 1024, height: 800 });
     await expect(panel).toHaveCount(0);
-    await chatPage.getByRole("link", { name: "Chat with Fern", exact: true }).click();
-    await chatPage.waitForURL(origin + "/bots/fern");
+    await chatPage.getByRole("link", { name: "Chat with Hazel", exact: true }).click();
+    await chatPage.waitForURL(origin + "/bots/hazel");
     assert.equal(await chatPage.getByRole("button", { name: "Put chat back beside the page" }).count(), 0);
     await chatPage.close();
   }

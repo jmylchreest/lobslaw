@@ -14,8 +14,8 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     context.setDefaultTimeout(6000);
     const page = await context.newPage();
     // A made-up report whose versions arrive when the test says so.
-    const brief = { id: "brief", title: "Long brief", bot: "pip", team: "hollow", approved: 0, versions: [version(1)] }, kept = [];
-    const entry = { id: "brief-1", kind: "result", title: "Long brief", text: "", artifact: "brief", version: 1, bot: "pip", team: "hollow", date, read: true, archived: false };
+    const brief = { id: "brief", title: "Long brief", bot: "quill", team: "hollow", approved: 0, versions: [version(1)] }, kept = [];
+    const entry = { id: "brief-1", kind: "result", title: "Long brief", text: "", artifact: "brief", version: 1, bot: "quill", team: "hollow", date, read: true, archived: false };
     await context.route(url => url.pathname === "/v1/hearth", async route => {
       const response = await route.fetch(), body = await response.json();
       await route.fulfill({ response, json: { ...body, artifacts: [brief, ...body.artifacts ?? []], deliveries: [entry, ...body.deliveries ?? []] } });
@@ -113,7 +113,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   const alert = main => main.locator("#hb-followup").getByRole("alert");
   const handOff = async (page, text) => {
     await words(page).fill(text);
-    await page.getByLabel("Who should take it?").selectOption("fern");
+    await page.getByLabel("Who should take it?").selectOption("hazel");
   };
   // Loses replies and, while down, everything the page reads back.
   const breakLine = async (page, { arrives = true } = {}) => {

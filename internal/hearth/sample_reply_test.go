@@ -9,11 +9,11 @@ import (
 
 func TestSampleRepliesToFirstQuestions(t *testing.T) {
 	for _, tc := range []struct{ name, bot, message, want string }{
-		{"Bracken says what the team does", "bracken", "What can you do?", "Fern researches and Pip writes"},
-		{"Fern describes the research role", "fern", "what can you do for me", "I research"},
-		{"Pip describes the report role", "pip", "How can you help?", "reports and summaries"},
-		{"Fern explains the request", "fern", askWhyAboutTheNotebook, "If you say no, I won’t open it"},
-		{"Ask why to a hob with no request", "pip", askWhyAboutTheNotebook, "scripted preview"},
+		{"Bracken says what the team does", "bracken", "What can you do?", "Hazel researches and Quill writes"},
+		{"Hazel describes the research role", "hazel", "what can you do for me", "I research"},
+		{"Quill describes the report role", "quill", "How can you help?", "reports and summaries"},
+		{"Hazel explains the request", "hazel", askWhyAboutTheNotebook, "If you say no, I won’t open it"},
+		{"Ask why to a hob with no request", "quill", askWhyAboutTheNotebook, "scripted preview"},
 		{"anything else", "bracken", "Book me a table for two", "scripted preview with no model connected"},
 		{"hello", "bracken", "hello", "Ask what I can do"},
 	} {
@@ -23,7 +23,7 @@ func TestSampleRepliesToFirstQuestions(t *testing.T) {
 			s.seed(owner)
 			message, _ := json.Marshal(tc.message)
 			job := ""
-			if tc.bot == "fern" {
+			if tc.bot == "hazel" {
 				job = `,"job":"pricing-scan"` // Ask why goes with the job it is about
 			}
 			if code, body := postSampleTurn(t, s, owner, `{"id":"chat-q-1","bot":"`+tc.bot+`","message":`+string(message)+job+`}`); code != 200 {
@@ -32,7 +32,7 @@ func TestSampleRepliesToFirstQuestions(t *testing.T) {
 			turn := *s.state[owner].Chat["chat-q-1"]
 			s.advanceSampleChat(t.Context(), owner, turn, turn.Created.Add(6*time.Second))
 			got := s.state[owner].Chat["chat-q-1"].Data["text"]
-			if tc.name == "Fern explains the request" && !strings.Contains(got, "**"+s.state[owner].Jobs["pricing-scan"].Title+"**") {
+			if tc.name == "Hazel explains the request" && !strings.Contains(got, "**"+s.state[owner].Jobs["pricing-scan"].Title+"**") {
 				t.Fatalf("reason does not name the job: %q", got)
 			}
 			if !strings.Contains(got, tc.want) {

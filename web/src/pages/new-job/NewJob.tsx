@@ -333,7 +333,7 @@ export function NewJob() {
                   <Button onClick={() => change({ title: "Morning workshop brief", text: "Summarise the sample support queue and give me the next steps." })}>
                     Use sample brief
                   </Button>
-                  <Button onClick={() => change({ title: "Check the orchard notebook", text: "Check the notebook for changed dates. [sample approval]", bot: "fern" })}>
+                  <Button onClick={() => change({ title: "Check the orchard notebook", text: "Check the notebook for changed dates. [sample approval]", bot: "hazel" })}>
                     Try an approval
                   </Button>
                 </Toolbar>

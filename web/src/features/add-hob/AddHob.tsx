@@ -16,7 +16,7 @@ import { Button } from "../../ui/button";
 import { ButtonLink } from "../../ui/button-link";
 import { Field } from "../../ui/field";
 import { Notice } from "../../ui/notice";
-import { starterPaintings } from "../hob-art/paintings";
+import { customPainting, starterPaintings } from "../hob-art/paintings";
 import "./add-hob.css";
 
 type Starter = (typeof hobStarters)[number];
@@ -204,6 +204,7 @@ export function AddHob({ team, hobs, asked, kept, reload, arrive, say }: {
         </button>;
       })}
       <button type="button" className="hb-add-hob-card own" aria-pressed={choice === OWN} onClick={e => pick(OWN, e)}>
+        <span className="hb-add-hob-band" data-tint={customPainting.tint}><img src={customPainting.src} alt="" /></span>
         <span className="hb-add-hob-words"><strong>Your own hob</strong><span>Write its role and instructions yourself</span></span>
       </button>
     </div></div>
