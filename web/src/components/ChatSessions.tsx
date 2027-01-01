@@ -1,4 +1,6 @@
 import { createContext, useCallback, use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { ApprovalAsk } from "./ApprovalPreview";
+import type { ConsoleConfirmationJson } from "../gen/lobslaw/v1/lobslaw_pb";
 import { ApiError, api, botReply, type ChatTurn, type ContextUsage, type ReportReference, type TaskMessage, type ToolReceipt } from "../api";
 import { inTime } from "../lib/inTime";
 import { useFeedback } from "./Motion";
@@ -11,6 +13,7 @@ export interface ChatMessage {
   notice?: boolean; animate?: boolean; pending?: boolean; recovered?: boolean;
   tools?: string[]; attempts?: string[]; tokens?: number; cost?: number; sessionId?: string;
   transcript?: TaskMessage[]; receipts?: ToolReceipt[];
+  approvals?: ConsoleConfirmationJson[];
   files?: MessageFile[];
   /** The Hearth job a message was sent about. */
   job?: string;
@@ -37,7 +40,7 @@ interface ChatSession {
   contextTurnId?: string;
   replyContext?: ReplyContext;
   discoveredReply?: ReplyContext;
-  ask: { id: string; reason: string; action?: string; resource?: string } | null;
+  ask: ApprovalAsk | null;
   /** Unsent messages written away from this composer, such as about one job. */
   asides?: Record<string, Aside>;
 }
@@ -83,7 +86,7 @@ export function mergeHistory(history: ChatMessage[], live: ChatMessage[], latest
     const match = !m.debugOnly && live.find(n => !taken.has(n.id) && n.from === m.from && n.text === m.text.trim() && (m.durableTurnId && m.durableTurnId === n.durableTurnId || pair && tail.includes(m) && newest.includes(n)));
     if (!match) return m;
     taken.add(match.id);
-    return { ...match, files: match.files ?? m.files, durableTurnId: m.durableTurnId ?? match.durableTurnId };
+    return { ...match, files: match.files ?? m.files, approvals: match.approvals ?? m.approvals, durableTurnId: m.durableTurnId ?? match.durableTurnId };
   });
   merged.push(...live.filter(message => !taken.has(message.id)));
   let lastAt = -Infinity;
@@ -102,7 +105,7 @@ const ChatContext = createContext<{
   stop: (botId: string) => void;
   recover: (botId: string, name: string) => Promise<void>;
   history: (botId: string, messages: ChatMessage[]) => void;
-  answered: (botId: string, promptId: string) => void;
+  answered: (botId: string, promptId: string, approve?: boolean) => void;
   draft: (botId: string, value: string) => void;
   viewing: (botId: string) => () => void;
 } | null>(null);
@@ -170,8 +173,8 @@ export function retryableDiscoveryError(error: unknown) {
   return !(error instanceof ApiError) || error.status === 408 || error.status === 429 || error.status >= 500;
 }
 
-export function acknowledgePrompt(ask: ChatSession["ask"], promptId: string) {
-  return ask?.id === promptId ? null : ask;
+export function acknowledgePrompt(ask: ChatSession["ask"], promptId: string, approve = true) {
+  return ask?.id === promptId ? { ...ask, decision: approve ? "approved" : "denied" } : ask;
 }
 
 /** Browser connections observe server-owned turns. Unmounting only stops polling. */
@@ -289,10 +292,11 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         partial: active && !newAttempt ? s.partial : "",
         liveReply: active ? { id: replyId, at: nextMessageTime(messages, at + 1) } : null };
       if (turn.event === "needs_confirmation" && active) return { ...common, notice: "Your approval is needed to continue.", ask: {
+        preview: data.preview as ApprovalAsk["preview"],
         id: String(data.promptId ?? data.prompt_id ?? ""), reason: String(data.reason ?? ""), action: String(data.action ?? ""), resource: String(data.resource ?? ""),
       } };
-      if (active && turn.event === "queued") return { ...common, ask: null, ...queuePosition(data) };
-      if (active) return { ...common, ask: null, partial: turn.event === "delta" ? String(data.text ?? "") : common.partial, notice: workingNotice };
+      if (active && turn.event === "queued") return { ...common, ask: s.ask?.decision ? s.ask : null, ...queuePosition(data) };
+      if (active) return { ...common, ask: s.ask?.decision ? s.ask : null, partial: turn.event === "delta" ? String(data.text ?? "") : common.partial, notice: workingNotice };
       if (turn.event === "reply" || turn.event === "final") {
         const reply = botReply(data);
         const text = String(reply.text ?? data.reply ?? "");
@@ -300,7 +304,7 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
         if (!messages.some((m) => m.id === replyId) && !recordedPair && !inTranscript("bot",text)) {
           messages = [...messages, { kind: "said", id: replyId, from: "bot", text, at: nextMessageTime(messages, at + 1), recovered, animate: !recovered, durableTurnId,
             tools: reply.toolsUsed, attempts: reply.toolsAttempted, tokens: Number(reply.tokensUsed ?? 0), cost: Number(reply.costUsd ?? 0),
-            sessionId: reply.sessionId, transcript: reply.transcript, receipts: reply.receipts }];
+            approvals: reply.approvals, sessionId: reply.sessionId, transcript: reply.transcript, receipts: reply.receipts }];
         }
         const replyContext = { id: turn.id, durableId: durableTurnId, usage: reply.contextUsage };
         // A text-pair match can lack a transcript identifier.
@@ -668,13 +672,13 @@ export function ChatSessionsProvider({ children }: { children: ReactNode }) {
       void recover(botId, botId);
     }
   }, [recover, update]);
-  const answered = useCallback((botId: string, promptId: string) => update(botId, (s) => ({ ...s, ask: acknowledgePrompt(s.ask, promptId) })), [update]);
+  const answered = useCallback((botId: string, promptId: string, approve = true) => update(botId, (s) => ({ ...s, ask: acknowledgePrompt(s.ask, promptId, approve) })), [update]);
   const draft = useCallback((botId: string, value: string) => update(botId, (s) => ({ ...s, draft: value })), [update]);
   const aside = useCallback((botId: string, key: string, text: string) => update(botId, (s) => ({ ...s, asides: { ...s.asides, [key]: { text } } })), [update]);
   const attach = useCallback((botId: string, report?: ReportReference) => update(botId, (s) => ({ ...s, report })), [update]);
   const attached = JSON.stringify(Object.entries(sessions).flatMap(([id, { report }]) => report ? [[id, report]] : []));
   const reports = useMemo(() => ({ reports: Object.fromEntries(JSON.parse(attached) as [string, ReportReference][]), attach }), [attached, attach]);
-  const waiting = JSON.stringify(Object.entries(sessions).flatMap(([id, { ask }]) => ask ? [[id, ask]] : []));
+  const waiting = JSON.stringify(Object.entries(sessions).flatMap(([id, { ask }]) => ask && (!ask.decision || ask.decision === "pending") ? [[id, ask]] : []));
   const asks = useMemo(() => Object.fromEntries((JSON.parse(waiting) as [string, ChatSession["ask"]][]).map(([id, ask]) => [id, { ask }])), [waiting]);
   return (
     <ChatContext value={{ sessions, send, resume, stop, recover, history, answered, draft, aside, viewing }}>

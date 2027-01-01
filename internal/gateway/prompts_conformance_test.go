@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/hashicorp/raft"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/jmylchreest/lobslaw/internal/compute"
 	"github.com/jmylchreest/lobslaw/internal/memory"
 	"github.com/jmylchreest/lobslaw/pkg/crypto"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 // The channels talk to Prompts, not to a particular implementation, so
@@ -111,7 +113,8 @@ func eachPromptImpl(t *testing.T, fn func(t *testing.T, r Prompts)) {
 func TestPromptsCreateRoundTrips(t *testing.T) {
 	t.Parallel()
 	eachPromptImpl(t, func(t *testing.T, r Prompts) {
-		p, err := r.Create(NewPrompt{TurnID: "turn-1", Reason: "dangerous thing", Channel: "rest", TTL: longTTL})
+		preview := &pb.ApprovalPreview{Label: "comment on", Target: "alice/repo #863", Body: "Exact comment."}
+		p, err := r.Create(NewPrompt{TurnID: "turn-1", Reason: "dangerous thing", Preview: preview, Channel: "rest", TTL: longTTL})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +135,7 @@ func TestPromptsCreateRoundTrips(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got.ID != p.ID || got.Reason != p.Reason || got.TurnID != p.TurnID {
+		if got.ID != p.ID || got.Reason != p.Reason || got.TurnID != p.TurnID || !proto.Equal(got.Preview, preview) {
 			t.Errorf("Get returned %+v, want the created prompt %+v", got, p)
 		}
 	})

@@ -975,7 +975,8 @@ describe("turn ordering", () => {
   it("keeps a new approval prompt when the previous acknowledgement arrives late", () => {
     const next = { id: "next", reason: "A second action needs approval" };
     expect(acknowledgePrompt(next, "previous")).toBe(next);
-    expect(acknowledgePrompt(next, "next")).toBeNull();
+    expect(acknowledgePrompt(next, "next")).toEqual({ ...next, decision: "approved" });
+    expect(acknowledgePrompt(next, "next", false)).toEqual({ ...next, decision: "denied" });
   });
 
   it("preserves older gateways' sub-millisecond timestamps", () => {

@@ -123,7 +123,7 @@ func TestWebChatApprovalPushesBoundOwnerTelegram(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("answer did not clear waiting chat")
 	}
-	if !strings.Contains(reply.Body.String(), "Confirmation denied") {
+	if !strings.Contains(reply.Body.String(), "You declined the approval") {
 		t.Fatalf("chat did not receive denial: %s", reply.Body)
 	}
 }

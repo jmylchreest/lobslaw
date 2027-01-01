@@ -24,11 +24,12 @@ type SessionView struct {
 }
 
 type MessageView struct {
-	Seq       uint64 `json:"seq"`
-	Role      string `json:"role"`
-	Content   string `json:"content"`
-	ToolCalls int    `json:"tool_calls,omitempty"`
-	TurnID    string `json:"turn_id,omitempty"`
+	Approvals []*lobslawv1.ConsoleConfirmation `json:"approvals,omitempty"`
+	Seq       uint64                           `json:"seq"`
+	Role      string                           `json:"role"`
+	Content   string                           `json:"content"`
+	ToolCalls int                              `json:"tool_calls,omitempty"`
+	TurnID    string                           `json:"turn_id,omitempty"`
 }
 
 func SessionViewOf(rec *lobslawv1.SessionRecord) SessionView {
@@ -140,7 +141,7 @@ func (s *Service) Transcript(ctx context.Context, claims *types.Claims, id strin
 	}
 	out := []MessageView{}
 	for _, m := range messages {
-		out = append(out, MessageView{Seq: m.Seq, Role: m.Role, Content: m.Content, ToolCalls: len(m.ToolCalls), TurnID: m.TurnId})
+		out = append(out, MessageView{Approvals: m.Approvals, Seq: m.Seq, Role: m.Role, Content: m.Content, ToolCalls: len(m.ToolCalls), TurnID: m.TurnId})
 	}
 	return out, nil
 }

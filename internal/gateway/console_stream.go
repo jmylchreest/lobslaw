@@ -71,7 +71,7 @@ func (s *Server) ChatConsole(in *pb.ChatConsoleRequest, stream grpc.ServerStream
 }
 
 func protoMessageResponse(v messageResponse) *pb.ConsoleReply {
-	out := &pb.ConsoleReply{Reply: v.Reply, TurnId: v.TurnID, NeedsConfirmation: v.NeedsConfirmation, ConfirmationReason: v.ConfirmationReason, PromptId: v.PromptID, Budget: &pb.ConsoleBudget{ToolCalls: int32(v.Budget.ToolCalls), SpendUsd: v.Budget.SpendUSD, EgressBytes: v.Budget.EgressBytes}}
+	out := &pb.ConsoleReply{Approvals: v.Approvals, Reply: v.Reply, TurnId: v.TurnID, NeedsConfirmation: v.NeedsConfirmation, ConfirmationReason: v.ConfirmationReason, PromptId: v.PromptID, Budget: &pb.ConsoleBudget{ToolCalls: int32(v.Budget.ToolCalls), SpendUsd: v.Budget.SpendUSD, EgressBytes: v.Budget.EgressBytes}}
 	out.ContextUsage = v.ContextUsage.Proto()
 	for _, c := range v.ToolCalls {
 		out.ToolCalls = append(out.ToolCalls, &pb.ConsoleToolCall{ExecutionStatus: c.ExecutionStatus, CallId: c.CallID, ToolName: c.ToolName, Args: c.Args, Output: c.Output, ExitCode: int32(c.ExitCode), Error: c.Error})

@@ -2171,6 +2171,7 @@ message SessionMessage {
   ConnectorProvenance connector_provenance = 11;
   // Runner-owned exposure survives derived work and cannot be cleared by model input.
   bool untrusted_exposure = 12;
+  repeated ConsoleConfirmation approvals = 13;
 }
 
 // SessionToolCall mirrors the tool-call shape on the LLM wire.
@@ -2812,6 +2813,7 @@ message PromptRecord {
   // Turn decisions wait for their owner; cancellation closes them explicitly.
   bool keep_waiting = 21;
   bool delivery_failed = 22;
+  ApprovalPreview preview = 23;
 }
 
 // -----------------------------------------------------------------------------
@@ -3015,6 +3017,7 @@ message RunTurnResponse {
   bool confirmation_always_withheld = 17;
   // Execution floor of the provider chain that ran this turn (a TrustTier name), so a resume stays on it.
   string routing_min_trust_tier = 18;
+  ApprovalPreview confirmation_preview = 19;
 }
 
 message ResumeTurnResponse {
@@ -3184,6 +3187,7 @@ message ConsoleMessage {
   string content = 3;
   int32 tool_calls = 4;
   string turn_id = 5;
+  repeated ConsoleConfirmation approvals = 6;
 }
 message ConsoleTranscript {
   string id = 1;
@@ -3226,6 +3230,7 @@ message ConsolePrompt {
   bool delivery_failed = 9;
   string action = 10;
   string resource = 11;
+  ApprovalPreview preview = 12;
 }
 message ConsolePrompts {
   repeated ConsolePrompt prompts = 1;
@@ -3429,6 +3434,7 @@ message ConsoleReply {
   string prompt_id = 6;
   ConsoleBudget budget = 7;
   ConsoleContextUsage context_usage = 8;
+  repeated ConsoleConfirmation approvals = 9;
 }
 message ConsoleBotReply {
   repeated SessionMessage transcript = 101;
@@ -3442,6 +3448,7 @@ message ConsoleBotReply {
   string session_id = 7;
   repeated string tools_attempted = 8;
   ConsoleContextUsage context_usage = 9;
+  repeated ConsoleConfirmation approvals = 10;
 }
 message ConsoleConfirmation {
   string prompt_id = 1;
@@ -3449,6 +3456,8 @@ message ConsoleConfirmation {
   string action = 3;
   string resource = 4;
   int32 expires_in_seconds = 5;
+  ApprovalPreview preview = 6;
+  string decision = 7;
 }
 message ConsoleProgress {
   string bot = 1;
@@ -3807,4 +3816,17 @@ message ScheduledTaskRun {
   google.protobuf.Timestamp at = 1;
   string outcome = 2;
   string inbox_item_id = 3;
+}
+
+// Presentation only; the resource still binds the exact approved operation.
+message ApprovalPreview {
+  string actor = 1;
+  string label = 2;
+  string target = 3;
+  string body = 4;
+  repeated ApprovalField fields = 5;
+}
+message ApprovalField {
+  string label = 1;
+  string value = 2;
 }

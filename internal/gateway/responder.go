@@ -47,6 +47,7 @@ type Responder interface {
 
 // Confirmation is a registered prompt as a channel shows it.
 type Confirmation struct {
+	Preview  *pb.ApprovalPreview
 	ID       string
 	Reason   string
 	Action   string
@@ -96,7 +97,7 @@ func confirmationOptions(resp *turn.Response, subject string, canAlways bool, se
 // consoleConfirmation is the event REST and the console stream for a
 // confirmation; their clients render the answers themselves.
 func consoleConfirmation(c Confirmation) *pb.ConsoleConfirmation {
-	return &pb.ConsoleConfirmation{PromptId: c.ID, Reason: c.Reason, Action: c.Action, Resource: c.Resource}
+	return &pb.ConsoleConfirmation{Preview: c.Preview, PromptId: c.ID, Reason: c.Reason, Action: c.Action, Resource: c.Resource}
 }
 
 // responsivenessDefaults apply when a config leaves a timer at zero.

@@ -61,6 +61,7 @@ type Response struct {
 	// ConfirmationAlwaysWithheld: a remembered "always" grant would not stop this prompt.
 	ConfirmationAlwaysWithheld bool
 	ConfirmationLabels         []commandrisk.RiskLabel
+	ConfirmationPreview        *pb.ApprovalPreview
 	ConfirmationReason         string
 	// RoutingFloor is the execution floor after this turn; a resume stays at or above it.
 	RoutingFloor types.TrustTier

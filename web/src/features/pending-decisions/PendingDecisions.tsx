@@ -1,3 +1,4 @@
+import { ApprovalPreview, approvalOutcome } from "../../components/ApprovalPreview";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type PendingDecision, type TaskApproval } from "../../api";
@@ -13,19 +14,19 @@ import { Notice } from "../../ui/notice";
 /** Every surface answers the same record, once, using its existing owner check. */
 export function DecisionButtons({ id, decide, approveTo }: { id: string; decide: (approve: boolean) => Promise<unknown>; approveTo?: string }) {
   const [pending, setPending] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<string>();
   const [error, setError] = useState("");
   const { fresh, guard, box } = useHeldWhileNew(id);
   const answer = async (approve: boolean) => {
     if (pending || done) return;
     setPending(true);
     setError("");
-    try { await decide(approve); setDone(true); window.dispatchEvent(new Event(TASK_DECIDED)); }
+    try { await decide(approve); setDone(approve ? "approved" : "denied"); window.dispatchEvent(new Event(TASK_DECIDED)); }
     catch { setError("The decision could not be recorded. Refresh to check whether it is still waiting."); }
     finally { setPending(false); }
   };
   return <div ref={box}>
-    {done ? <p role="status">Your decision has been recorded.</p> : <>
+    {done ? <p role="status">{approvalOutcome(done)}</p> : <>
       {approveTo ? <ButtonLink to={approveTo}>Approve</ButtonLink> : <Button disabled={pending} busy={fresh} onClick={guard(() => void answer(true))}>Approve</Button>}
       <Button disabled={pending} busy={fresh} onClick={guard(() => void answer(false))}>Deny</Button>
       {fresh && <span className="sr-only">{HELD_WHY}</span>}
@@ -47,8 +48,8 @@ export function TaskDecisionButtons({ task }: { task: TaskApproval }) {
 export function PendingDecisions({ prompts, names }: { prompts: PendingDecision[]; names: Map<string, string> }) {
   return <>{prompts.map(prompt => <Card key={prompt.id} title={prompt.channel === "bot" ? `${names.get(prompt.session_id) || "Your hob"} needs your approval` : "Your approval is needed"}
     foot={prompt.channel === "bot" && <Link to={`/bots/${encodeURIComponent(prompt.session_id)}`}>Open conversation</Link>}>
-    <p>{prompt.reason}</p>
-    {prompt.resource && <CodeBlock>{prompt.action === "tool:exposed_turn" ? toolDisplayName(prompt.resource) : [prompt.action, prompt.resource].filter(Boolean).join(": ")}</CodeBlock>}
+    {prompt.preview ? <ApprovalPreview preview={prompt.preview} name={names.get(prompt.session_id)} /> : <p>{prompt.reason}</p>}
+    {!prompt.preview && prompt.resource && <CodeBlock>{prompt.action === "tool:exposed_turn" ? toolDisplayName(prompt.resource) : [prompt.action, prompt.resource].filter(Boolean).join(": ")}</CodeBlock>}
     {prompt.delivery_failed && <Notice title="Telegram could not receive this approval.">Check that the Telegram bot can send you messages and press Start if needed. You can answer here.</Notice>}
     <DecisionButtons id={prompt.id} decide={approve => api.resolvePrompt(prompt.id, approve)} />
   </Card>)}</>;

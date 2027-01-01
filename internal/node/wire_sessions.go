@@ -345,6 +345,7 @@ func toComputeMessages(in []memory.TranscriptMessage) []compute.Message {
 			UntrustedExposure:   m.UntrustedExposure,
 			ConnectorProvenance: m.ConnectorProvenance,
 			Content:             m.Content,
+			Approvals:           m.Approvals,
 			ToolCalls:           toComputeToolCalls(m.ToolCalls),
 			ToolCallID:          m.ToolCallID,
 		})
@@ -376,6 +377,7 @@ func (a *sessionStoreAdapter) appendTurn(ctx context.Context, ref gateway.Sessio
 			UntrustedExposure:   m.UntrustedExposure,
 			ConnectorProvenance: m.ConnectorProvenance,
 			Content:             m.Content,
+			Approvals:           m.Approvals,
 			ToolCalls:           toTranscriptToolCalls(m.ToolCalls),
 			ToolCallID:          m.ToolCallID,
 		})

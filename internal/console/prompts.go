@@ -9,6 +9,7 @@ import (
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
 
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -17,17 +18,18 @@ var ErrPromptExpired = errors.New("prompt: expired")
 var ErrPromptResolved = turn.ErrPromptResolved
 
 type PromptView struct {
-	Action         string    `json:"action"`
-	Resource       string    `json:"resource"`
-	SessionID      string    `json:"session_id"`
-	DeliveryFailed bool      `json:"delivery_failed"`
-	ID             string    `json:"id"`
-	TurnID         string    `json:"turn_id"`
-	Reason         string    `json:"reason"`
-	Channel        string    `json:"channel"`
-	Decision       string    `json:"decision"`
-	CreatedAt      time.Time `json:"created_at"`
-	ExpiresAt      time.Time `json:"expires_at"`
+	Preview        *pb.ApprovalPreview `json:"preview,omitempty"`
+	Action         string              `json:"action"`
+	Resource       string              `json:"resource"`
+	SessionID      string              `json:"session_id"`
+	DeliveryFailed bool                `json:"delivery_failed"`
+	ID             string              `json:"id"`
+	TurnID         string              `json:"turn_id"`
+	Reason         string              `json:"reason"`
+	Channel        string              `json:"channel"`
+	Decision       string              `json:"decision"`
+	CreatedAt      time.Time           `json:"created_at"`
+	ExpiresAt      time.Time           `json:"expires_at"`
 }
 type PromptRecord struct {
 	View      PromptView

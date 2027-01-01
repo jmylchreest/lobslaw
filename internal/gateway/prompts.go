@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/console"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 )
 
 // Sentinel errors for the prompt flow. Callers map these to HTTP
@@ -107,6 +108,7 @@ func ParsePromptScope(s string) PromptScope {
 type NewPrompt struct {
 	TurnID    string
 	SessionID string
+	Preview   *pb.ApprovalPreview
 	Reason    string
 	Channel   string
 	// ChannelID is where the resolution gets delivered. Without it a
@@ -163,7 +165,8 @@ type Prompt struct {
 
 	// Reason is the human-readable explanation (e.g. "budget
 	// exceeded on spend"). Rendered to the user verbatim.
-	Reason string
+	Reason  string
+	Preview *pb.ApprovalPreview
 
 	// Channel is "rest" | "telegram" | etc — lets audit logs show
 	// which channel created the prompt. Not used for routing.
@@ -248,6 +251,7 @@ func (r *PromptRegistry) Create(np NewPrompt) (*Prompt, error) {
 		TurnID:       np.TurnID,
 		SessionID:    np.SessionID,
 		Reason:       np.Reason,
+		Preview:      np.Preview,
 		Channel:      np.Channel,
 		ChannelID:    np.ChannelID,
 		Action:       np.Action,

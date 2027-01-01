@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 
@@ -185,6 +184,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	// the user refuses. A nil registry leaves resp unchanged — older
 	// clients that don't understand prompt_id still see the reason in
 	// the response body.
+	var approvals []*pb.ConsoleConfirmation
 	var lastPromptID string
 	for resp.NeedsConfirmation && responder.Streaming() && s.cfg.Prompts != nil && !callerCannotAnswerPrompts(claims) {
 		ttl := s.cfg.ConfirmationTTL
@@ -199,6 +199,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 			KeepWaiting: true,
 			TurnID:      req.TurnID,
 			Reason:      resp.ConfirmationReason,
+			Preview:     resp.ConfirmationPreview,
 			Channel:     "rest",
 			SessionID:   req.SessionID,
 			TTL:         ttl,
@@ -211,7 +212,8 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 			break
 		}
 		lastPromptID = p.ID
-		if err := responder.Prompt(turnCtx, Confirmation{ID: p.ID, Reason: resp.ConfirmationReason, Action: resp.ConfirmationAction, Resource: resp.ConfirmationResource}); err != nil {
+		if err := responder.Prompt(turnCtx, Confirmation{ID: p.ID, Reason: resp.ConfirmationReason,
+			Preview: resp.ConfirmationPreview, Action: resp.ConfirmationAction, Resource: resp.ConfirmationResource}); err != nil {
 			s.log.Warn("rest: send confirmation", "err", err)
 			s.cancelPrompt(p)
 			break
@@ -232,9 +234,9 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 			}
 			break
 		}
+		approvals = append(approvals, resolvedChatApproval(p, decision))
 		if decision != PromptApproved {
-			resp.Reply = fmt.Sprintf("Confirmation %s: %s",
-				decision.String(), resp.ConfirmationReason)
+			resp.Reply = approvalDeniedReply
 			if decision == PromptTimedOut {
 				resp.Reply = approvalCancelledReply
 			}
@@ -272,7 +274,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 	// Persisted after the confirmation loop so an approved-and-resumed
 	// turn is recorded once, complete, rather than twice in halves.
 	if req.SessionID != "" {
-		newTurn := newTurnMessages(resp.Messages, turnStart)
+		newTurn := chatApprovalMessages(resp, turnStart, approvals)
 		s.conv.Append(responseContext(reqCtx, resp), sessionRef, req.TurnID, newTurn)
 	}
 
@@ -281,6 +283,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		confirmationReason += "; " + anonymousApprovalGuidance
 	}
 	out := messageResponse{
+		Approvals: approvals,
 		// Appended after the transcript was persisted above, and to
 		// the outbound text only. A notice recorded as an assistant
 		// message is one the model reads next turn and reasons about.

@@ -135,3 +135,13 @@ func TestTelegramWithdrawnMissingPromptKeepsGenericText(t *testing.T) {
 		t.Fatalf("missing prompt withdrawal: %+v, %v, %v", *calls, errs, err)
 	}
 }
+
+func TestTelegramGitHubApprovalUsesStructuredPreview(t *testing.T) {
+	t.Parallel()
+	h, _ := promptNoticeHandler(t, NewPromptRegistry(), &memBots{recs: map[string]*pb.BotRecord{"reviewer": {Id: "reviewer", Owner: "user:alice", DisplayName: "Code Reviewer"}}})
+	p := &Prompt{Channel: botChannel, SessionID: "reviewer", RaisedFor: "alice", Action: "github:review", Resource: "alice/repo#863 sha256:binding", Reason: "old argument dump", Preview: &pb.ApprovalPreview{Label: "review", Target: "alice/repo #863", Body: "Exact review.\nSecond line.", Fields: []*pb.ApprovalField{{Label: "Review event", Value: "REQUEST_CHANGES"}}}}
+	want := "Code Reviewer wants to review alice/repo #863\n> Exact review.\n> Second line.\nReview event: REQUEST_CHANGES"
+	if got := h.promptDecisionText(t.Context(), p); got != want {
+		t.Fatalf("approval text = %q, want %q", got, want)
+	}
+}

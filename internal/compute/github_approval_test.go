@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -131,7 +130,7 @@ func TestGitHubEngineerApprovalBindsEveryField(t *testing.T) {
 				t.Fatal("missing confirmation")
 			}
 			for key, value := range args {
-				if !strings.Contains(req.Summary, key+": "+strconv.Quote(value)) {
+				if !strings.Contains(req.Summary, value) {
 					t.Fatalf("field %s not shown in full: %s", key, req.Summary)
 				}
 				changed := maps.Clone(args)
@@ -152,6 +151,35 @@ func TestGitHubEngineerApprovalBindsEveryField(t *testing.T) {
 			}
 			if err := e.checkGitHubWrite(ctx, claims, name, args); !errors.Is(err, ErrRequireConfirm) {
 				t.Fatal("approval reused")
+			}
+		})
+	}
+}
+
+func TestGitHubApprovalPreview(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ tool, label string }{
+		{"github_comment", "comment on"}, {"github_review", "review"}, {"github_merge", "merge"},
+		{"github_create_branch", "create a branch in"}, {"github_commit", "commit changes to"}, {"github_open_pull_request", "open a pull request in"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			args := map[string]string{"owner": "Alice", "repo": "Repo", "number": "863", "body": "Exact text.\n\nNext line.", "event": "REQUEST_CHANGES"}
+			e, _ := gatedExecutor(t)
+			req, ok := errors.AsType[*ConfirmationRequest](e.checkGitHubWrite(t.Context(), &types.Claims{UserID: "alice"}, tc.tool, args))
+			if !ok || req.Preview == nil {
+				t.Fatalf("missing preview: %v", req)
+			}
+			p := req.Preview
+			if p.Label != tc.label || p.Target != "alice/repo #863" || p.Body != args["body"] || len(p.Fields) != 1 || p.Fields[0].Label != "Review event" || p.Fields[0].Value != args["event"] {
+				t.Fatalf("preview = %v", p)
+			}
+			if strings.Contains(req.Summary, "sha256:") || strings.Contains(req.Summary, "body:") || strings.Contains(req.Summary, "github_") {
+				t.Fatalf("unreadable summary: %s", req.Summary)
+			}
+			wire := responseToProto(&turn.Response{NeedsConfirmation: true, ConfirmationPreview: p})
+			restored := responseFromProto(wire)
+			if restored.ConfirmationPreview.GetBody() != args["body"] {
+				t.Fatalf("preview lost in transport: %v", restored)
 			}
 		})
 	}

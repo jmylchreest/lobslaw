@@ -154,7 +154,7 @@ describe("conversation approval buttons", () => {
     click("Deny: Read this source?");
     await Promise.all(state.tasks);
     expect(resolve).toHaveBeenCalledExactlyOnceWith("prompt/one", true);
-    expect(state.setters[0]).toHaveBeenCalledWith(true);
+    expect(state.setters[0]).toHaveBeenCalledWith("approved");
     expect(onAnswered).toHaveBeenCalledOnce();
   });
 

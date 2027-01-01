@@ -222,3 +222,43 @@ it.each([
   expect(html).toContain(label);
   expect(html).not.toContain(resource);
 });
+
+const githubAsk = {
+  id: "github-write", reason: 'old duplicated reason body: "Exact comment."', action: "github:comment", resource: "alice/repo#863 sha256:binding",
+  preview: { actor: "Code Reviewer", label: "comment on", target: "alice/repo #863", body: "Exact comment.\n\nSecond paragraph." },
+};
+
+it("shows a structured GitHub write once with the exact quoted body", () => {
+  const html = renderToStaticMarkup(<Approval ask={githubAsk} onAnswered={() => {}} />);
+  expect(html).toContain("Code Reviewer");
+  expect(html).toContain(" wants to ");
+  expect(html).toContain("comment on");
+  expect(html).toContain("alice/repo #863");
+  expect(html).toContain('<blockquote class="ask-quote">Exact comment.\n\nSecond paragraph.</blockquote>');
+  expect(html.match(/<blockquote/g)).toHaveLength(1);
+  expect(html).not.toContain("sha256:");
+  expect(html).not.toContain("old duplicated reason");
+  expect(html).not.toContain("github:comment");
+});
+
+it.each([["denied", "Denied"], ["approved", "Approved"]])("keeps a %s card without answer buttons", (decision, outcome) => {
+  const html = renderToStaticMarkup(<Approval ask={{ ...githubAsk, decision }} onAnswered={() => {}} />);
+  expect(html).toContain(outcome);
+  expect(html).toContain("Exact comment.");
+  expect(html).not.toContain("<button");
+});
+
+it("restores the approval outcome with the stored hob reply", async () => {
+  const approval = { ...githubAsk, promptId: githubAsk.id, decision: "denied" };
+  vi.spyOn(api, "transcript").mockResolvedValue([
+    { seq: "1", role: "user", content: "Post this comment.", turn_id: "turn" },
+    { seq: "2", role: "assistant", content: "You declined the approval.", turn_id: "turn", approvals: [approval] },
+  ]);
+  vi.spyOn(api, "botSessions").mockResolvedValue([]);
+  const history = vi.fn();
+  function Probe() { useStoredConversation("reviewer", history); return null; }
+  renderToStaticMarkup(<Probe />);
+  hooks.effects.forEach(effect => effect());
+  await vi.waitFor(() => expect(history).toHaveBeenCalledOnce());
+  expect(history.mock.calls[0][1][1]).toMatchObject({ text: "You declined the approval.", approvals: [approval] });
+});

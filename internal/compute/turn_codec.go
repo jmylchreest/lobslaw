@@ -124,6 +124,7 @@ func responseToProto(resp *turn.Response) *lobslawv1.RunTurnResponse {
 		ConfirmationGrantable:      resp.ConfirmationGrantable,
 		ConfirmationAlwaysWithheld: resp.ConfirmationAlwaysWithheld,
 		ConfirmationReason:         resp.ConfirmationReason,
+		ConfirmationPreview:        resp.ConfirmationPreview,
 		Budget: &lobslawv1.TurnBudgetState{
 			ToolCalls:   int32(resp.BudgetState.ToolCalls),
 			SpendUsd:    resp.BudgetState.SpendUSD,
@@ -173,6 +174,7 @@ func responseFromProto(p *lobslawv1.RunTurnResponse) *turn.Response {
 		ConfirmationGrantable:      p.ConfirmationGrantable,
 		ConfirmationAlwaysWithheld: p.ConfirmationAlwaysWithheld,
 		ConfirmationReason:         p.ConfirmationReason,
+		ConfirmationPreview:        p.ConfirmationPreview,
 	}
 	// Callers have already refused an unparseable floor, so an error here cannot occur.
 	if tier, err := turn.RoutingFloorWire(p.GetRoutingMinTrustTier()); err == nil {

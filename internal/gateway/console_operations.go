@@ -59,7 +59,7 @@ func (a consolePromptAdapter) Get(id string) (console.PromptRecord, error) {
 		a.server.log.Warn("console: read approval failed", "prompt_id", id, "err", err)
 		return console.PromptRecord{}, console.ErrUnavailable
 	}
-	return console.PromptRecord{RaisedFor: p.RaisedFor, View: console.PromptView{Action: p.Action, Resource: p.Resource, SessionID: p.SessionID, DeliveryFailed: p.DeliveryFailed, ID: p.ID, TurnID: p.TurnID, Reason: p.Reason, Channel: p.Channel, Decision: p.Decision.String(), CreatedAt: p.CreatedAt, ExpiresAt: p.ExpiresAt}}, nil
+	return console.PromptRecord{RaisedFor: p.RaisedFor, View: console.PromptView{Preview: p.Preview, Action: p.Action, Resource: p.Resource, SessionID: p.SessionID, DeliveryFailed: p.DeliveryFailed, ID: p.ID, TurnID: p.TurnID, Reason: p.Reason, Channel: p.Channel, Decision: p.Decision.String(), CreatedAt: p.CreatedAt, ExpiresAt: p.ExpiresAt}}, nil
 }
 func (a consolePromptAdapter) Resolve(id string, approve bool, scope string) error {
 	if a.inner == nil {

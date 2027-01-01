@@ -20,3 +20,17 @@ it.each([
   expect(html).not.toContain(resource);
   expect(html).not.toContain("tool:exposed_turn");
 });
+
+it("uses the same structured GitHub target and quote on Requests", () => {
+  const prompt = { id: "write", turn_id: "turn", channel: "bot", session_id: "reviewer", reason: "legacy dump", action: "github:review", resource: "alice/repo#863 sha256:binding",
+    preview: { label: "review", target: "alice/repo #863", body: "Please fix this.", fields: [{ label: "Review event", value: "REQUEST_CHANGES" }] },
+  } as PendingDecision;
+  const html = renderToStaticMarkup(<MemoryRouter><PendingDecisions prompts={[prompt]} names={new Map([["reviewer", "Code Reviewer"]])} /></MemoryRouter>);
+  expect(html).toContain("Code Reviewer");
+  expect(html).toContain("alice/repo #863");
+  expect(html).toContain("<blockquote");
+  expect(html).toContain("Please fix this.");
+  expect(html).toContain("REQUEST_CHANGES");
+  expect(html).not.toContain("sha256:");
+  expect(html).not.toContain("legacy dump");
+});

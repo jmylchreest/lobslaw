@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
@@ -80,19 +80,20 @@ func (e *Executor) checkGitHubWrite(ctx context.Context, claims *types.Claims, n
 	if (exact && !flagged) || turnApproved(ctx, action, approval) {
 		return nil
 	}
-	reason := "Outbound, irreversible GitHub write"
-	if turn.ExposureFrom(ctx) {
-		reason = exposedActionsReason + "; " + reason
-	}
-	if flagged {
-		reason = flaggedWorkReason + "; " + reason
-	}
-	summary, err := githubApprovalSummary(reason, name, resource, params)
+	preview, err := githubApprovalPreview(name, resource, params)
 	if err != nil {
 		return err
 	}
+	summary := preview.Label + " " + preview.Target
+	if preview.Body != "" {
+		summary += "\n" + preview.Body
+	}
+	for _, field := range preview.Fields {
+		summary += "\n" + field.Label + ": " + field.Value
+	}
+
 	// One-shot approval per call; never a conversation grant or standing exception.
-	return &ConfirmationRequest{inner: ErrRequireConfirm, Action: action, Resource: approval, Summary: summary}
+	return &ConfirmationRequest{inner: ErrRequireConfirm, Action: action, Resource: approval, Summary: summary, Preview: preview}
 }
 
 // githubApprovalResource binds an approval to the exact write so it cannot be reused.
@@ -108,10 +109,27 @@ func githubApprovalResource(name, resource string, params map[string]string) (st
 	return resource + "#" + params["number"] + " sha256:" + hex.EncodeToString(digest[:]), nil
 }
 
-// githubApprovalSummary refuses oversized fields so approvers see all they approve.
-func githubApprovalSummary(reason, name, resource string, params map[string]string) (string, error) {
-	var summary strings.Builder
-	summary.WriteString(reason + ": " + name + " " + resource + "#" + params["number"])
+// githubApprovalPreview refuses oversized fields so approvers see all they approve.
+func githubApprovalPreview(name, resource string, params map[string]string) (*pb.ApprovalPreview, error) {
+	p := &pb.ApprovalPreview{Target: resource, Body: params["body"]}
+	switch name {
+	case "github_comment":
+		p.Label = "comment on"
+	case "github_review":
+		p.Label = "review"
+	case "github_merge":
+		p.Label = "merge"
+	case "github_create_branch":
+		p.Label = "create a branch in"
+	case "github_commit":
+		p.Label = "commit changes to"
+	case "github_open_pull_request":
+		p.Label = "open a pull request in"
+	}
+	if number := params["number"]; number != "" {
+		p.Target += " #" + number
+	}
+	labels := map[string]string{"event": "Review event", "branch": "Branch", "base_sha": "Base commit", "expected_head_sha": "Expected head commit", "base": "Base branch", "head": "Head branch", "message": "Commit message", "title": "Title", "files": "File changes", "method": "Merge method", "sha": "Expected commit", "commit_id": "Reviewed commit", "comments": "Inline comments", "decision": "Merge reason"}
 	keys := make([]string, 0, len(params))
 	for key := range params {
 		keys = append(keys, key)
@@ -120,9 +138,17 @@ func githubApprovalSummary(reason, name, resource string, params map[string]stri
 	for _, key := range keys {
 		value := params[key]
 		if len(value) > githubApprovalPreviewBytes {
-			return "", fmt.Errorf("github: %s is %d bytes, over the %d bytes an approval can show; split it into shorter writes", key, len(value), githubApprovalPreviewBytes)
+			return nil, fmt.Errorf("github: %s is %d bytes, over the %d bytes an approval can show; split it into shorter writes", key, len(value), githubApprovalPreviewBytes)
 		}
-		summary.WriteString("\n" + key + ": " + strconv.Quote(value))
+		switch key {
+		case "owner", "repo", "number", "body":
+			continue
+		}
+		label := labels[key]
+		if label == "" {
+			label = strings.ReplaceAll(key, "_", " ")
+		}
+		p.Fields = append(p.Fields, &pb.ApprovalField{Label: label, Value: value})
 	}
-	return summary.String(), nil
+	return p, nil
 }
