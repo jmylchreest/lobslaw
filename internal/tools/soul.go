@@ -124,7 +124,7 @@ func SoulToolDefs() []*types.ToolDef {
 		{
 			Name:        "soul_fragment_add",
 			Path:        compute.BuiltinScheme + "soul_fragment_add",
-			Description: "Only add a note about your own personality or style when the owner explicitly asks to change how you behave (for example, 'Be more concise'). Use memory_write for facts about the owner or ordinary requests to remember something. Capped at 200 chars per fragment; max 20 fragments total. Sanitised on write — control chars / backticks / code fences are stripped. Returns the cleaned text + the new total count. Use sparingly: each fragment becomes a bullet in your system prompt.",
+			Description: "Only add a note about your own personality or style when the owner explicitly asks to change how you behave (for example, 'Be more concise'). Use memory_write for facts people share or ordinary requests to remember something. Capped at 200 chars per fragment; max 20 fragments total. Sanitised on write — control chars / backticks / code fences are stripped. Returns the cleaned text + the new total count. Use sparingly: each fragment becomes a bullet in your system prompt.",
 			ParametersSchema: []byte(`{
 				"type": "object",
 				"properties": {

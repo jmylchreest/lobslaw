@@ -21,8 +21,8 @@ func TestMemoryAndSoulDescriptionsInLLMTools(t *testing.T) {
 		name string
 		want []string
 	}{
-		{"memory_write", []string{"owner asks you to remember", "facts", "soul_fragment_add"}},
-		{"soul_fragment_add", []string{"Only", "owner explicitly asks", "personality or style", "memory_write", "facts about the owner"}},
+		{"memory_write", []string{"asks you to remember", "facts people share", "soul_fragment_add"}},
+		{"soul_fragment_add", []string{"Only", "owner explicitly asks", "personality or style", "memory_write", "facts people share"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, tool := range r.LLMTools() {

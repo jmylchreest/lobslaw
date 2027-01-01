@@ -107,7 +107,7 @@ func MemoryToolDefs() []*types.ToolDef {
 		{
 			Name:        "memory_search",
 			Path:        compute.BuiltinScheme + "memory_search",
-			Description: fmt.Sprintf("Search stored memories for matches against a query. Use when the user references past conversations, preferences, facts they shared earlier, or decisions made. Returns matching records with event (summary), context (detail), tags, importance, and timestamp. Pass query as the keywords to match; optionally limit (default %d, max %d) and tag to filter by a specific tag.", defaultMemorySearchLimit, maxMemorySearchLimit),
+			Description: fmt.Sprintf("Search saved memories for matches against a query. Use for preferences, facts people shared earlier, or decisions made; for what was said in past conversations use session_search. Returns matching records with event (summary), context (detail), tags, importance, and timestamp. Pass query as the keywords to match; optionally limit (default %d, max %d) and tag to filter by a specific tag.", defaultMemorySearchLimit, maxMemorySearchLimit),
 			ParametersSchema: []byte(fmt.Sprintf(`{
 				"type": "object",
 				"properties": {
@@ -123,7 +123,7 @@ func MemoryToolDefs() []*types.ToolDef {
 		{
 			Name:        "memory_write",
 			Path:        compute.BuiltinScheme + "memory_write",
-			Description: fmt.Sprintf("Save facts the owner asks you to remember here, using memory_write rather than soul_fragment_add. Use for preferences, facts about the owner, important decisions, and ordinary remember-this requests so future conversations can recall them. event is a short summary (one sentence); context is the full detail. Importance %d-%d (default %d). Tags help filtered recall later.", memory.MinImportance, memory.MaxImportance, memory.DefaultImportance),
+			Description: fmt.Sprintf("Save facts the person you are talking to asks you to remember here, using memory_write rather than soul_fragment_add. Use for preferences, facts people share about themselves, important decisions, and ordinary remember-this requests so future conversations can recall them. event is a short summary (one sentence); context is the full detail. Importance %d-%d (default %d). Tags help filtered recall later.", memory.MinImportance, memory.MaxImportance, memory.DefaultImportance),
 			ParametersSchema: []byte(fmt.Sprintf(`{
 				"type": "object",
 				"properties": {

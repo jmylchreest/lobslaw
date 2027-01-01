@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	jwtlib "github.com/golang-jwt/jwt/v5"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/test/bufconn"
@@ -82,7 +84,8 @@ func TestConsoleMemoryFactsAndOwnerChanges(t *testing.T) {
 		if err := svc.ChangeMemory(t.Context(), &types.Claims{UserID: "bob", Roles: []string{"operator"}}, "fern", id, replacement); !errors.Is(err, console.ErrForbidden) {
 			t.Fatalf("non-owner: %v", err)
 		}
-		if err := svc.ChangeMemory(t.Context(), alice, "fern", foreign, replacement); !errors.Is(err, console.ErrForbidden) {
+		// Another owner's record answers as missing, so its ID's existence is not disclosed.
+		if err := svc.ChangeMemory(t.Context(), alice, "fern", foreign, replacement); !errors.Is(err, types.ErrNotFound) {
 			t.Fatalf("foreign memory: %v", err)
 		}
 	}
@@ -249,5 +252,14 @@ func TestConsoleMemoryUnavailableFailsClosed(t *testing.T) {
 	got, err := n.store.Get(memory.BucketEpisodicRecords, "fact")
 	if err != nil || string(got) != string(raw) {
 		t.Fatalf("unavailable write changed fact: %v", err)
+	}
+}
+
+func TestMemoryReplacementIDIsStableForARetriedEdit(t *testing.T) {
+	t.Parallel()
+	when := timestamppb.New(time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC))
+	first, again := memoryReplacementID(when, "01JORIGINAL", "I prefer coffee"), memoryReplacementID(when, "01JORIGINAL", "I prefer coffee")
+	if first != again || first == memoryReplacementID(when, "01JORIGINAL", "I prefer tea") {
+		t.Fatalf("replacement IDs: %s %s", first, again)
 	}
 }
