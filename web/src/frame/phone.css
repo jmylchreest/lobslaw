@@ -48,13 +48,14 @@
   .hb-top-actions .hb-btn { position: relative; min-height: 32px; padding: 0 12px; }
   .hb-top-actions .hb-btn::before { content: ""; position: absolute; inset: -12px -4px -6px; }
 
-  /* The bar reaches the screen edge; the pill floats inside it. */
-  .hb-tabbar { position: fixed; inset: auto 0 0; z-index: 8; display: flex; flex-wrap: wrap; gap: 2px; padding: 15px 11px calc(15px + env(safe-area-inset-bottom, 0px)); }
-  .hb-tabbar::before { content: ""; position: absolute; z-index: -1; inset: 10px 8px calc(10px + env(safe-area-inset-bottom, 0px)); border-radius: var(--hb-radius-pill); background: var(--hb-card); box-shadow: var(--hb-shadow-bar); }
-  .hb .hb-tabbar > :is(a, button) { position: relative; display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 3px; min-width: 44px; min-height: 44px; padding: 0 2px; border: 0; border-radius: var(--hb-radius-pill); background: none; color: var(--hb-ink); font: 600 var(--hb-text-small)/1.3 var(--hb-sans); text-decoration: none; white-space: nowrap; }
+  /* The bar reaches the screen edge; the pill floats inside it, aligned with the cards above. */
+  .hb-tabbar { position: fixed; inset: auto 0 0; z-index: 8; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 15px calc(var(--hb-margin) + 10px) calc(15px + env(safe-area-inset-bottom, 0px)); }
+  .hb-tabbar::before { content: ""; position: absolute; z-index: -1; inset: 10px var(--hb-margin) calc(10px + env(safe-area-inset-bottom, 0px)); border: 1px solid rgba(255, 255, 255, .08); border-radius: var(--hb-radius-pill); background: color-mix(in srgb, var(--hb-card) 86%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: var(--hb-shadow-bar); }
+  /* The icon sits above the label; the badge rides on the icon's top-right corner. */
+  .hb .hb-tabbar > :is(a, button) { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; padding: 4px 2px; border: 0; border-radius: var(--hb-radius-pill); background: none; color: var(--hb-ink); font-size: 11px; font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; }
   .hb-tabbar > :is(a, button):active { background-image: linear-gradient(var(--hb-press), var(--hb-press)); }
   .hb .hb-tabbar > .active { background-color: var(--hb-button); color: var(--primary-ink); }
-  .hb-tabbar .hb-tab-count { min-width: 16px; padding: 0 4px; background: var(--hb-tonal); color: var(--hb-body); font-size: 12px; line-height: 16px; }
+  .hb-tabbar .hb-tab-count { position: absolute; top: 2px; inset-inline-end: calc(50% - 15px); min-width: 16px; padding: 0 4px; border-radius: var(--hb-radius-pill); background: var(--hb-tonal); color: var(--hb-body); font-size: 12px; line-height: 16px; }
   .hb-tabbar .hb-tab-count.attention { background: var(--hb-ember-light); color: var(--hb-ember); }
   /* One badge fits a tab; the unread count stays in its description. */
   .hb-tabbar .hb-tab-count.attention + .hb-tab-count { display: none; }

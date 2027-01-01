@@ -30,7 +30,7 @@ export function Menu({ pages, page, phone, onSearch }: { pages: readonly Page[];
         const id = `${navIds}-${index}`;
         const meta = [needs > 0 && `${id}-needs`, unread > 0 && `${id}-unread`].filter(Boolean).join(" ");
         const content = <>
-          {!phone && <Icon name={icon} size={16} />}
+          <Icon name={icon} size={phone ? 22 : 16} />
           <span id={meta ? `${id}-name` : undefined}>{label}</span>
           {needs > 0 && <span className="hb-tab-count attention" id={`${id}-needs`}>{needs}<span className="sr-only"> {needs === 1 ? "needs" : "need"} you</span></span>}
           {unread > 0 && <span className="hb-tab-count" id={`${id}-unread`}>{unread}<span className="sr-only"> unread</span></span>}
