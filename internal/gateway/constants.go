@@ -16,7 +16,9 @@ const (
 	decisionRetryFirst time.Duration = 2 * time.Minute
 	decisionRetryMax   time.Duration = time.Hour
 	// KeepWaitingBackstop retires a waiting approval whose turn was lost with its node.
-	KeepWaitingBackstop         time.Duration = 24 * time.Hour
+	KeepWaitingBackstop time.Duration = 24 * time.Hour
+	// resetLeaseWait is how long New chat waits for a running reply before refusing.
+	resetLeaseWait              time.Duration = time.Second
 	promptIDBytes               int           = 16
 	restStatusNeedsConfirmation               = "needs_confirmation"
 	restReadTimeout             time.Duration = 30 * time.Second

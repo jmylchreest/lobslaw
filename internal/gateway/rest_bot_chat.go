@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/jmylchreest/lobslaw/internal/ids"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 )
 
@@ -128,11 +130,9 @@ func (s *Server) handleBotChat(w http.ResponseWriter, r *http.Request, botID str
 
 // handleBotChatReset serves POST /v1/bots/{id}/chat/reset — the
 // console's "/new". It forgets the caller's own conversation with the
-// bot so the next turn starts fresh, exactly as /new does on the chat
-// channels: only the model's working context is dropped, and the stored
-// transcript is left to conv.Forget's own semantics. The session key is
-// built from the caller's own claims, so the only conversation this
-// endpoint can reach is the caller's own.
+// bot, transcript included, exactly as /new does on the chat channels.
+// The session key is built from the caller's own claims, so the only
+// conversation this endpoint can reach is the caller's own.
 func (s *Server) handleBotChatReset(w http.ResponseWriter, r *http.Request, botID string) {
 	if r.Method != http.MethodPost {
 		s.jsonErr(w, http.StatusMethodNotAllowed, "POST")
@@ -145,7 +145,22 @@ func (s *Server) handleBotChatReset(w http.ResponseWriter, r *http.Request, botI
 	if claims != nil {
 		userID = claims.UserID
 	}
-	if err := s.conv.Forget(r.Context(), SessionRef{Channel: botChannel, ChannelID: botID, UserID: userID}); err != nil {
+	ref := SessionRef{Channel: botChannel, ChannelID: botID, UserID: userID}
+	// Hold the turn lease so a running reply cannot write into the fresh conversation.
+	wait, cancel := context.WithTimeout(r.Context(), resetLeaseWait)
+	lease, disposition := s.gate.acquireContinuation(wait, cacheKey(ref), ids.New())
+	cancel()
+	if disposition != Admitted || lease == nil {
+		s.jsonErr(w, http.StatusConflict, "a reply is still running; stop it or wait, then start a new chat")
+		return
+	}
+	defer lease.Release()
+	if err := s.conv.Forget(r.Context(), ref); err != nil {
+		s.jsonErr(w, http.StatusInternalServerError, "could not reset this conversation")
+		return
+	}
+	// Interrupted replies from the old conversation must not resume into the new one.
+	if err := s.chatTurns.supersede(userID, botID, ""); err != nil {
 		s.jsonErr(w, http.StatusInternalServerError, "could not reset this conversation")
 		return
 	}

@@ -26,10 +26,11 @@ const chat = vi.hoisted(() => ({
   send: vi.fn(),
   saveDraft: vi.fn(),
   history: vi.fn(),
+  cleared: vi.fn(),
 }));
 vi.mock("../components/ChatSessions", async original => ({
   ...await original<typeof import("../components/ChatSessions")>(),
-  useBotChat: () => ({ session: chat.session, send: chat.send, draft: chat.saveDraft, history: chat.history, showsReplies: () => undefined }),
+  useBotChat: () => ({ session: chat.session, send: chat.send, draft: chat.saveDraft, history: chat.history, cleared: chat.cleared, showsReplies: () => undefined }),
 }));
 
 // The room is rendered without its children so the test can supply measured DOM geometry.
@@ -286,12 +287,22 @@ describe("new chat button", () => {
     const button = findButton(tree!, "New chat");
     expect(button).toBeDefined();
     (button!.props.onClick as () => void)();
-    // resetBotChat resolves, then history(botId, []) runs in a microtask; poll
+    // resetBotChat resolves, then the room is cleared in a microtask; poll
     // for both together so the assertion isn't racing the promise continuation.
     await vi.waitFor(() => {
       expect(resetSpy).toHaveBeenCalledWith("bracken");
-      expect(chat.history).toHaveBeenCalledWith("bracken", []);
+      expect(chat.cleared).toHaveBeenCalledWith("bracken");
     });
+  });
+
+  it("keeps New chat off while a reply is running", () => {
+    chat.session.busy = true;
+    try {
+      const { tree } = room();
+      expect(findButton(tree!, "New chat")!.props.disabled).toBe(true);
+    } finally {
+      chat.session.busy = false;
+    }
   });
 
   // The composer's send is a form submit, so drive the onSend prop that

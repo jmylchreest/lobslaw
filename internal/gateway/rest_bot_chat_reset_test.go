@@ -122,3 +122,39 @@ func TestBotChatResetRefusesOtherUsersSession(t *testing.T) {
 	_ = runner
 	_ = aliceToken
 }
+
+// TestBotChatResetWaitsForRunningReply verifies New chat cannot clear a
+// conversation while a reply holds its turn lease, so the reply cannot
+// write the old context into the fresh conversation.
+func TestBotChatResetWaitsForRunningReply(t *testing.T) {
+	t.Parallel()
+	store := newFakeSessionStore()
+	ref := SessionRef{Channel: botChannel, ChannelID: "coordinator", UserID: "user:alice"}
+	if _, err := store.Append(context.Background(), ref, "turn-seed", []turn.Message{{Role: "user", Content: "seeded"}}); err != nil {
+		t.Fatal(err)
+	}
+	srv := startWebREST(t, &captureRunner{}, func(c *RESTConfig) {
+		c.Bots = stubBots{rec: &lobslawv1.BotRecord{Id: "coordinator", Owner: "user:alice", Enabled: true}}
+		c.Sessions = store
+	})
+	lease, disposition := srv.gate.Acquire(t.Context(), cacheKey(ref), "running", "still working")
+	if disposition != Admitted {
+		t.Fatalf("hold lease: %v", disposition)
+	}
+	auth := http.Header{"Authorization": {"Bearer " + mintJWTWith(t, "alice@idp", nil)}}
+	reset := func() int {
+		resp := doJSON(t, http.MethodPost, webBaseURL(srv)+"/v1/bots/coordinator/chat/reset", `{}`, auth)
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := reset(); code != http.StatusConflict {
+		t.Fatalf("reset during a reply = %d, want 409", code)
+	}
+	if got, err := store.LoadTranscript(context.Background(), ref); err != nil || len(got.Messages) != 1 {
+		t.Fatalf("refused reset changed the transcript: %v %v", got, err)
+	}
+	lease.Release()
+	if code := reset(); code != http.StatusOK {
+		t.Fatalf("reset after the reply = %d, want 200", code)
+	}
+}
