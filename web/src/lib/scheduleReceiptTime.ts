@@ -42,12 +42,3 @@ export function receiptTime(value: string, timezone: string, now = new Date()) {
   const time = clock(date.valueOf(), timezone);
   return localDate.format(now) === localDate.format(date) ? time : `${localDate.format(date)} · ${time}`;
 }
-
-/** Describe embedded schedules using the same words as schedule receipts. */
-export function describeEmbeddedSchedules(text: string) {
-  return text.replace(/(?<![\w*\/])(?:(?:CRON_)?TZ=[\w/+-]+[ \t]+)?(?:[\d*,/\-]+[ \t]+){4}(?:[\d*,/\-]+|(?:mon|tue|wed|thu|fri|sat|sun)(?:-(?:mon|tue|wed|thu|fri|sat|sun))?)(?![\w*\/])/gi, schedule => {
-    const { label, timezone } = receiptCadence(schedule);
-    const expression = schedule.replace(/^(?:CRON_)?TZ=\S+\s+/, "").trim().replace(/\s+/g, " ");
-    return `${label === expression ? "Custom schedule" : label}${timezone ? ` (${timezone})` : ""}`;
-  });
-}

@@ -1,4 +1,3 @@
-import { describeEmbeddedSchedules } from "../../lib/scheduleReceiptTime";
 import { reveal } from "../../lib/hiddenText";
 
 // Spaces, and letters that draw as nothing.
@@ -7,7 +6,7 @@ const GAP = 6;
 
 export const count = (n: number, thing: string) => `${n.toLocaleString("en-GB")} ${thing}${n === 1 ? "" : "s"}`;
 export const linesOf = (text: string) => text.replace(/\n$/, "").split("\n");
-const show = (line: string) => line.split(/([^\S\n]{200,})/).map((part, i) => i % 2 ? ` [${count(part.length, "space")}] ` : reveal(describeEmbeddedSchedules(part))).join("");
+const show = (line: string) => line.split(/([^\S\n]{200,})/).map((part, i) => i % 2 ? ` [${count(part.length, "space")}] ` : reveal(part)).join("");
 
 export interface Part { blank?: number; text: string; marked: boolean }
 
