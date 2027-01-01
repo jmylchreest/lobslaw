@@ -6,7 +6,7 @@ import { HobArt } from "./HobArt";
 import { painting } from "./paintings";
 
 const hob = (id: string, day: number, lead = false) => ({ id, created_at: `2026-01-${String(day).padStart(2, "0")}`, is_coordinator: lead }) as Bot;
-const full = [hob("bracken", 1, true), hob("fern", 2), hob("pip", 3), ...Array.from({ length: 7 }, (_, i) => hob(`hob-${i}`, 4 + i))];
+const full = [hob("bracken", 1, true), hob("hazel", 2), hob("quill", 3), ...Array.from({ length: 7 }, (_, i) => hob(`hob-${i}`, 4 + i))];
 // Unpainted hobs are told apart by their slot.
 const paintings = (bots: Bot[]) => { const slots = workshopPortraits(bots); return new Map(bots.map(bot => { const slot = slots.get(bot.id)!; return [bot.id, painting(slot).src ?? `face ${slot}`]; })); };
 
@@ -28,13 +28,13 @@ it("keeps each painting when a later hob comes or goes", () => {
 
 it("keeps the family's paintings whoever else leaves", () => {
   const rest = paintings(full.filter(bot => !bot.id.startsWith("hob-0")));
-  for (const id of ["bracken", "fern", "pip"]) expect(rest.get(id)).toBe(paintings(full).get(id));
+  for (const id of ["bracken", "hazel", "quill"]) expect(rest.get(id)).toBe(paintings(full).get(id));
 });
 
 it("draws the painting for the hob's slot, as decoration", () => {
-  const html = renderToStaticMarkup(<PortraitSlots value={new Map([["fern", 1]])}><HobArt bot="fern" /></PortraitSlots>);
+  const html = renderToStaticMarkup(<PortraitSlots value={new Map([["hazel", 1]])}><HobArt bot="hazel" /></PortraitSlots>);
   expect(html).toContain('data-tint="peach"');
-  expect(html).toContain('src="/hob/fern-working.webp" alt=""');
+  expect(html).toContain('src="/hob/scene-researcher.webp" alt=""');
 });
 
 it("draws the small face's own artwork large where no painting is of them", () => {

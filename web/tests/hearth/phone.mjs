@@ -32,7 +32,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   // What needs you leads, then returns to its place once answered.
   const chips = page.locator(".hb-chips a"), row = page.locator(".hb-chips");
   const chipOrder = () => chips.evaluateAll(all => all.map(el => (el.getAttribute("aria-label") ?? el.querySelector(".sr-only").textContent).split(",")[0]));
-  assert.deepEqual(await chipOrder(), ["Fern", "HOB-2", "Bracken", "Pip"]);
+  assert.deepEqual(await chipOrder(), ["Hazel", "HOB-2", "Bracken", "Quill"]);
   assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth), "three hobs and a job do not fit a phone");
   await page.setViewportSize({ width: 320, height: 640 });
   await row.evaluate(el => el.scrollTo(el.scrollWidth, 0));
@@ -42,12 +42,12 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await lead.focus();
   // Answered here, so only the requests asked for below are waiting.
   await post("/v1/hearth/jobs/pricing-scan", { action: "approve" });
-  await expect.poll(async () => (await chipOrder()).slice(0, 3), { timeout: 20_000 }).toEqual(["Bracken", "Fern", "Pip"]);
+  await expect.poll(async () => (await chipOrder()).slice(0, 3), { timeout: 20_000 }).toEqual(["Bracken", "Hazel", "Quill"]);
   await expect(lead).toBeFocused();
   // Touch controls take a 44px tap; phones have no /schedule chip.
   {
     const touchContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block", timezoneId: "UTC" });
-    const touchTask = { id: "touch-task", actor: "bot:pip", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
+    const touchTask = { id: "touch-task", actor: "bot:quill", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
       operation: { action: "tool:web_fetch", resource: "https://example.com/prices", summary: "Open the pricing page", grantable: true, labels: ["network"] } };
     await touchContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [touchTask] } }));
     await touchContext.route(url => url.pathname === "/v1/task-approvals/touch-task", route => route.fulfill({ json: { record: touchTask } }));
@@ -58,7 +58,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     for (const name of ["Send", "New job"]) await assertTapArea(name, touchPage.getByRole("button", { name, exact: true }));
     await expect(touchPage.getByRole("button", { name: "New schedule", exact: true })).toBeHidden();
     await touchPage.goto(origin);
-    const touchCard = touchPage.getByRole("main").getByRole("article", { name: "Pip needs your approval", exact: true });
+    const touchCard = touchPage.getByRole("main").getByRole("article", { name: "Quill needs your approval", exact: true });
     const touchReview = touchCard.getByRole("link", { name: "Review", exact: true });
     await assertTapArea("The card's Review", touchReview);
     await assertTapArea("The card's Ask why", touchCard.getByRole("button", { name: "Ask why", exact: true }));
@@ -66,14 +66,14 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     const touchRequest = touchPage.getByRole("main");
     await touchRequest.locator("pre").getByText("tool:web_fetch  https://example.com/prices").waitFor();
     await assertTapArea("The request's way back", touchRequest.getByRole("link", { name: "All requests", exact: true }));
-    await assertTapArea("The request's Ask why", touchRequest.getByRole("button", { name: "Ask Pip why", exact: true }));
+    await assertTapArea("The request's Ask why", touchRequest.getByRole("button", { name: "Ask Quill why", exact: true }));
     assert.ok(await touchPage.evaluate(() => fetch("/v1/hearth/jobs", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ request: "touch-sample", title: "Touch notebook check", outcome: "Check the notebook [sample approval]", bot: "pip", team: "hollow", context: "", formats: [] }) }).then(r => r.ok)), "could not ask Pip for a sample request");
-    await touchPage.goto(origin + "/bots/pip");
-    const touchStrip = touchPage.getByRole("main").getByRole("region", { name: "Pip needs your approval", exact: true });
-    for (const [role, name] of [["link", "Review"], ["button", "Ask Pip why"]]) await assertTapArea(`The strip's ${name}`, touchStrip.getByRole(role, { name, exact: true }));
+      body: JSON.stringify({ request: "touch-sample", title: "Touch notebook check", outcome: "Check the notebook [sample approval]", bot: "quill", team: "hollow", context: "", formats: [] }) }).then(r => r.ok)), "could not ask Quill for a sample request");
+    await touchPage.goto(origin + "/bots/quill");
+    const touchStrip = touchPage.getByRole("main").getByRole("region", { name: "Quill needs your approval", exact: true });
+    for (const [role, name] of [["link", "Review"], ["button", "Ask Quill why"]]) await assertTapArea(`The strip's ${name}`, touchStrip.getByRole(role, { name, exact: true }));
     // On the sample's strip, neighbouring touch areas meet without overlapping, so a tap between Approve once and Deny can't land on both.
-    const sampleStrip = touchPage.getByRole("main").getByRole("region", { name: "Pip wants to open Sample notebook", exact: true });
+    const sampleStrip = touchPage.getByRole("main").getByRole("region", { name: "Quill wants to open Sample notebook", exact: true });
     const touchArea = target => target.evaluate(el => {
       const box = el.getBoundingClientRect(), before = getComputedStyle(el, "::before");
       const out = side => before.content === "none" ? 0 : Math.max(0, -parseFloat(before[side]) || 0);
@@ -109,11 +109,11 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await touchContext.close();
   }
 
-  await post("/v1/hearth/jobs", { request: "phone-waiting", title: "Notes from the last three supplier calls, with prices", outcome: "Check the notebook [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] });
+  await post("/v1/hearth/jobs", { request: "phone-waiting", title: "Notes from the last three supplier calls, with prices", outcome: "Check the notebook [sample approval]", bot: "hazel", team: "hollow", context: "", formats: [] });
   // Phone at 390×844: the header, chips, banner and bottom bar reach every section, the command bar and a job thread, each with a 44px tap, and desktop keeps none of it.
   {
     const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block", timezoneId: "UTC" });
-    const phoneTask = { id: "phone-task", actor: "bot:fern", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
+    const phoneTask = { id: "phone-task", actor: "bot:hazel", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
       operation: { action: "tool:web_fetch", resource: "https://example.com/rates", summary: "Open the rates page", grantable: true, labels: ["network"] } };
     const decided = [];
     await phoneContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [phoneTask] } }));
@@ -149,7 +149,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     }
     // Review opens a real request's page and decides nothing.
     const banner = phonePage.getByRole("main").locator(".hb-phone-banner");
-    await expect(banner).toContainText(/^HOB-\d+ · Fern needs permission/);
+    await expect(banner).toContainText(/^HOB-\d+ · Hazel needs permission/);
     await expect(banner).toContainText(/Review$/);
     await assertTapArea("the needs-you banner", banner);
     assert.equal(await banner.evaluate(el => getComputedStyle(el.querySelector(".hb-phone-banner-text")).whiteSpace), "nowrap", "the banner wraps");
@@ -168,7 +168,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await jobChip.click();
     await phonePage.waitForURL(/\/threads\/[^/]+$/);
     const jobPage = phonePage.getByRole("main");
-    await jobPage.getByRole("heading", { name: "What Fern has done", exact: true }).waitFor();
+    await jobPage.getByRole("heading", { name: "What Hazel has done", exact: true }).waitFor();
     await expect(jobPage.locator(".hb-job-facts").getByText(number, { exact: true })).toBeVisible();
     await expect(sections.getByRole("link", { name: "Jobs", exact: true }).and(phonePage.locator('.active[aria-current="true"]')), "a job names no section").toBeVisible();
     assert.ok(await phonePage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "a job scrolls sideways on a phone");

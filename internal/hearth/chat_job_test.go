@@ -180,7 +180,7 @@ func TestSampleReplyToAWaitingJob(t *testing.T) {
 	const owner = "user:james"
 	s.seed(owner)
 	before := *s.state[owner].Jobs["pricing-scan"]
-	if before.State != "waiting" || before.Bot != "fern" {
+	if before.State != "waiting" || before.Bot != "hazel" {
 		t.Fatalf("sample job changed: %+v", before)
 	}
 	for _, tc := range []struct {
@@ -188,10 +188,10 @@ func TestSampleReplyToAWaitingJob(t *testing.T) {
 		code       int
 		text       string
 	}{
-		{"job of another hob", `{"id":"chat-reply-0","bot":"pip","message":"Any news?","job":"pricing-scan"}`, http.StatusNotFound, "job unavailable in this conversation"},
-		{"job with a report", `{"id":"chat-reply-0","bot":"fern","message":"Any news?","job":"pricing-scan","report":{"id":"support-report","version":1}}`, http.StatusBadRequest, "reply to a job in its hob's conversation"},
-		{"unknown job", `{"id":"chat-reply-0","bot":"fern","message":"Any news?","job":"nope"}`, http.StatusNotFound, "job unavailable in this conversation"},
-		{"reply", `{"id":"chat-reply-1","bot":"fern","message":"Can you include the March prices too?","job":"pricing-scan"}`, http.StatusOK, `"job":"pricing-scan"`},
+		{"job of another hob", `{"id":"chat-reply-0","bot":"quill","message":"Any news?","job":"pricing-scan"}`, http.StatusNotFound, "job unavailable in this conversation"},
+		{"job with a report", `{"id":"chat-reply-0","bot":"hazel","message":"Any news?","job":"pricing-scan","report":{"id":"support-report","version":1}}`, http.StatusBadRequest, "reply to a job in its hob's conversation"},
+		{"unknown job", `{"id":"chat-reply-0","bot":"hazel","message":"Any news?","job":"nope"}`, http.StatusNotFound, "job unavailable in this conversation"},
+		{"reply", `{"id":"chat-reply-1","bot":"hazel","message":"Can you include the March prices too?","job":"pricing-scan"}`, http.StatusOK, `"job":"pricing-scan"`},
 	} {
 		if code, body := postSampleTurn(t, s, owner, tc.body); code != tc.code || !strings.Contains(body, tc.text) {
 			t.Fatalf("%s: %d %s", tc.name, code, body)

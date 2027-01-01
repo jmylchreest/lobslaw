@@ -65,8 +65,8 @@ func main() {
 	})
 	mux.HandleFunc("GET /v1/bots", func(w http.ResponseWriter, r *http.Request) {
 		items := []map[string]any{}
-		for i, id := range []string{"bracken", "fern", "pip"} {
-			items = append(items, map[string]any{"id": id, "display_name": []string{"Bracken", "Fern", "Pip"}[i], "description": []string{"Briefs & triage", "Research", "Reports & summaries"}[i], "enabled": true, "is_coordinator": i == 0, "group_id": "hollow", "instructions": "", "tools": []string{}, "may_message": []string{}, "revision": 1})
+		for i, id := range []string{"bracken", "hazel", "quill"} {
+			items = append(items, map[string]any{"id": id, "display_name": []string{"Bracken", "Hazel", "Quill"}[i], "description": []string{"Plans, hands off and brings answers back", "Finds and checks sources", "Turns notes into reports"}[i], "enabled": true, "is_coordinator": i == 0, "group_id": "hollow", "instructions": "", "tools": []string{}, "may_message": []string{}, "revision": 1})
 		}
 		write(w, map[string]any{"bots": items})
 	})
@@ -78,8 +78,8 @@ func main() {
 	mux.HandleFunc("/v1/sessions/", chat)
 	mux.HandleFunc("/v1/bots/", func(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimPrefix(r.URL.Path, "/v1/bots/")
-		names := map[string]string{"bracken": "Bracken", "fern": "Fern", "pip": "Pip"}
-		roles := map[string]string{"bracken": "Coordinates the team and brings their findings back to you", "fern": "Research and sources", "pip": "Writing and reports"}
+		names := map[string]string{"bracken": "Bracken", "hazel": "Hazel", "quill": "Quill"}
+		roles := map[string]string{"bracken": "Coordinates the team and brings their findings back to you", "hazel": "Research and sources", "quill": "Writing and reports"}
 		if r.Method == "GET" && names[id] != "" {
 			write(w, map[string]any{"id": id, "display_name": names[id], "description": roles[id], "enabled": true, "is_coordinator": id == "bracken", "group_id": "hollow", "instructions": "", "tools": []string{}, "may_message": []string{}, "revision": 1})
 			return

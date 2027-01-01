@@ -11,14 +11,14 @@ await workshop(async ({ browser, origin }) => {
   const beside = name => page.getByRole("complementary", { name: "Chat" }).getByRole("heading", { name, exact: true });
 
   // Home links to the whole request, with its hob beside it.
-  put(request("first"), request("second", { actor: "bot:fern", operation: { summary: "More tool calls", requiresBudgetExtension: true } }));
+  put(request("first"), request("second", { actor: "bot:hazel", operation: { summary: "More tool calls", requiresBudgetExtension: true } }));
   await page.goto(origin);
   await main.getByRole("link", { name: "Review", exact: true }).and(main.locator('[href="/approvals/first"]')).click();
-  await heading("Pip needs your approval").waitFor();
+  await heading("Quill needs your approval").waitFor();
   assert.equal(await main.locator("pre").first().textContent(), `tool:web_fetch  https://example.com/prices\n${JSON.stringify(operation.parameters, null, 2)}`);
-  await beside("Pip").waitFor();
+  await beside("Quill").waitFor();
   assert.equal(await page.getByRole("dialog").count(), 0);
-  await expect(main.getByRole("heading", { level: 2, name: "Pip", exact: true }), "the reader did not start at the request").toBeFocused();
+  await expect(main.getByRole("heading", { level: 2, name: "Quill", exact: true }), "the reader did not start at the request").toBeFocused();
   // Judged once the choices are free; held ones are faded on purpose.
   await freed(allow);
   await settled(main);
@@ -28,7 +28,7 @@ await workshop(async ({ browser, origin }) => {
   const { held, release } = gate();
   // The worker may already have picked it up by the next read.
   desk.answer = async ({ accept }) => { await held; await accept(); move("first", "RUNNING", "3"); };
-  await main.getByRole("heading", { level: 2, name: "Pip", exact: true }).focus();
+  await main.getByRole("heading", { level: 2, name: "Quill", exact: true }).focus();
   const focused = control => control.evaluate(el => el === document.activeElement);
   for (let i = 0; i < 60 && !await focused(allow); i++) await page.keyboard.press("Tab");
   await expect(allow, "Tab never reached Allow once").toBeFocused();
@@ -50,9 +50,9 @@ await workshop(async ({ browser, origin }) => {
 
   // The next request starts clean, and counts extra data in megabytes.
   await main.getByRole("link", { name: "Next request" }).click();
-  await heading("Fern has reached the limit").waitFor();
+  await heading("Hazel has reached the limit").waitFor();
   await expect(said).toHaveText("");
-  await beside("Fern").waitFor();
+  await beside("Hazel").waitFor();
   await expect(button("Add it and carry on")).toBeDisabled();
   await main.getByLabel("Extra data, MB").fill("2");
   await button("Add it and carry on").click();
@@ -105,7 +105,7 @@ await workshop(async ({ browser, origin }) => {
   const sample = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block" });
   await sample.goto(`${origin}/approvals/sample`);
   const card = sample.getByRole("main");
-  await card.getByRole("heading", { level: 2, name: "Fern wants to open Sample notebook" }).waitFor();
+  await card.getByRole("heading", { level: 2, name: "Hazel wants to open Sample notebook" }).waitFor();
   await card.getByRole("button", { name: "Approve once", exact: true }).click();
   await card.getByText("This one has been answered.").waitFor();
   await expect(card.getByRole("button", { name: "Approve once" })).toHaveCount(0);

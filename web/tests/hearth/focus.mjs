@@ -38,7 +38,7 @@ await workshop(async ({ browser, origin }) => {
   await step("nothing focused on a phone is behind the bottom bar", async () => {
     const hidden = {};
     const page = await open("/", phone);
-    for (const path of ["/", "/hobs", "/hobs/fern", "/settings/delivery", "/schedules/monitor", "/artifacts/support-report"]) {
+    for (const path of ["/", "/hobs", "/hobs/hazel", "/settings/delivery", "/schedules/monitor", "/artifacts/support-report"]) {
       await page.goto(origin + path);
       await heading(page).waitFor();
       await page.waitForLoadState("networkidle").catch(() => {});
@@ -55,25 +55,25 @@ await workshop(async ({ browser, origin }) => {
 
   await step("a followed link starts at the new page's heading", async () => {
     const page = await open("/hobs");
-    await follow(page, page.getByRole("main").locator('a[href="/hobs/fern"]').first());
-    await expect(heading(page, "Fern")).toBeFocused();
+    await follow(page, page.getByRole("main").locator('a[href="/hobs/hazel"]').first());
+    await expect(heading(page, "Hazel")).toBeFocused();
     await follow(page, page.getByRole("main").getByRole("link", { name: "Watch for a change", exact: true }));
     await expect(heading(page, "Watch for a change")).toBeFocused();
     await page.goBack();
-    await expect(heading(page, "Fern")).toBeFocused();
+    await expect(heading(page, "Hazel")).toBeFocused();
   });
 
   await step("a page opened from further down starts at its top, and Back returns", async () => {
     for (const [width, scroller] of [[1440, () => document.documentElement], [390, () => document.getElementById("root")]]) {
       const page = await open("/hobs", { viewport: { width, height: 700 } });
       const down = () => page.evaluate(`(${scroller})().scrollTop`);
-      const link = page.getByRole("main").locator('a[href="/hobs/pip"]').first();
+      const link = page.getByRole("main").locator('a[href="/hobs/quill"]').first();
       await link.focus();
       await page.evaluate(`(${scroller})().scrollTo(0, 400)`);
       await expect.poll(down).toBe(400);
       await page.keyboard.press("Enter");
-      await expect(heading(page, "Pip")).toBeFocused();
-      await expect(heading(page, "Pip")).toBeInViewport({ ratio: 1 });
+      await expect(heading(page, "Quill")).toBeFocused();
+      await expect(heading(page, "Quill")).toBeInViewport({ ratio: 1 });
       assert.equal(await down(), 0, `opened part way down at ${width}px`);
       await page.goBack();
       await link.waitFor();
@@ -89,16 +89,16 @@ await workshop(async ({ browser, origin }) => {
     });
     await page.reload();
     const shared = { link: page.getByRole("link", { name: /^Resume on Schedules/ }), main: page.locator("#hearth-main") };
-    const pane = page.locator("#root"), pip = page.getByRole("main").locator('a[href="/hobs/pip"]').first();
+    const pane = page.locator("#root"), quill = page.getByRole("main").locator('a[href="/hobs/quill"]').first();
     for (const [name, control] of Object.entries(shared)) {
       await shared.link.waitFor();
-      await pip.focus();
+      await quill.focus();
       await pane.evaluate(el => el.scrollTo(0, 400));
       await page.keyboard.press("Enter");
-      await expect(heading(page, "Pip")).toBeFocused();
+      await expect(heading(page, "Quill")).toBeFocused();
       await control.focus();
       await page.goBack();
-      await pip.waitFor();
+      await quill.waitFor();
       await expect.poll(() => pane.evaluate(el => el.scrollTop), `lost its place with focus on the ${name}`).toBe(400);
       await expect(control).toBeFocused();
     }
@@ -107,9 +107,9 @@ await workshop(async ({ browser, origin }) => {
   await step("a question waiting in chat is focused before the heading", async () => {
     const page = await open("/hobs"), now = new Date().toISOString();
     const turn = { id: "held", created_at: now, updated_at: now, state: "waiting", event: "needs_confirmation", message: "Read it", data: { promptId: "p1", reason: "Read the notebook?" } };
-    await page.route(url => url.pathname === "/v1/chat-turns" && url.searchParams.get("bot") === "fern", route => route.fulfill({ json: { turn } }));
+    await page.route(url => url.pathname === "/v1/chat-turns" && url.searchParams.get("bot") === "hazel", route => route.fulfill({ json: { turn } }));
     await page.route("**/v1/chat-turns/held", route => route.fulfill({ json: turn }));
-    await follow(page, page.getByRole("main").locator('a[href="/bots/fern"]').first());
+    await follow(page, page.getByRole("main").locator('a[href="/bots/hazel"]').first());
     await page.getByRole("button", { name: /^Approve: Read the notebook/ }).waitFor();
     await expect(page.locator(".ask")).toBeFocused();
   });
@@ -131,13 +131,13 @@ await workshop(async ({ browser, origin }) => {
   await step("a page that loads late is still started at its heading, unless the person moved on", async () => {
     for (const moved of [false, true]) {
       const page = await open("/hobs");
-      const link = page.getByRole("main").locator('a[href="/bots/fern"]').first();
+      const link = page.getByRole("main").locator('a[href="/bots/hazel"]').first();
       // Stands in for a page whose heading comes once it has loaded.
       await page.evaluate(() => {
         const main = document.getElementById("hearth-main");
         new MutationObserver((_, watch) => {
           const title = main.querySelector("h1");
-          if (location.pathname !== "/bots/fern" || !title) return;
+          if (location.pathname !== "/bots/hazel" || !title) return;
           watch.disconnect();
           const spot = document.createComment("");
           title.replaceWith(spot);
@@ -148,8 +148,8 @@ await workshop(async ({ browser, origin }) => {
       await page.waitForFunction(() => window.arrive);
       if (moved) await page.keyboard.press("Tab");
       await page.evaluate(() => window.arrive());
-      if (moved) await expect(heading(page, "Fern")).not.toBeFocused();
-      else await expect(heading(page, "Fern")).toBeFocused();
+      if (moved) await expect(heading(page, "Hazel")).not.toBeFocused();
+      else await expect(heading(page, "Hazel")).toBeFocused();
       await page.close();
     }
   });
@@ -171,13 +171,13 @@ await workshop(async ({ browser, origin }) => {
   });
 
   await step("dismissing a message moves on to the heading", async () => {
-    const page = await open("/hobs/fern");
+    const page = await open("/hobs/hazel");
     await page.getByRole("main").getByRole("textbox").first().fill("Likes short notes.");
     await page.getByRole("button", { name: "Save notes", exact: true }).click();
     const dismiss = page.getByRole("button", { name: "Dismiss message", exact: true });
     await follow(page, dismiss);
     await expect(dismiss).toHaveCount(0);
-    await expect(heading(page, "Fern")).toBeFocused();
+    await expect(heading(page, "Hazel")).toBeFocused();
   });
 
   await step("a form still sending does not hold back the next page", async () => {

@@ -60,17 +60,17 @@ await workshop(async ({ browser, origin, post }) => {
     const reportPage = await reportContext.newPage();
     const text = Array.from({ length: 30 }, (_, i) => `Paragraph ${i + 1} of the brief.`).join("\n\n"), date = new Date().toISOString();
     const version = number => ({ number, base: number - 1, text, date, job: "", files: ["pdf", "csv"].map(format => ({ name: `quarterly-customer-support-report.${format}`, format, size: 2048 })) });
-    const entry = number => ({ id: `brief-${number}`, kind: "result", title: "Long brief", text: "", artifact: "brief", version: number, bot: "pip", team: "hollow", date, read: false, archived: false });
-    const brief = { id: "brief", title: "Long brief", bot: "pip", team: "hollow", approved: 0, versions: [version(1)] };
+    const entry = number => ({ id: `brief-${number}`, kind: "result", title: "Long brief", text: "", artifact: "brief", version: number, bot: "quill", team: "hollow", date, read: false, archived: false });
+    const brief = { id: "brief", title: "Long brief", bot: "quill", team: "hollow", approved: 0, versions: [version(1)] };
     const entries = [entry(1)], reads = [];
-    let name = "Pip", refuse = false, offline = false, refused = 0, reading = Promise.resolve();
+    let name = "Quill", refuse = false, offline = false, refused = 0, reading = Promise.resolve();
     await reportContext.route(url => url.pathname === "/v1/hearth", async route => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...await response.json(), artifacts: [brief], deliveries: entries } });
     });
     await reportContext.route(url => url.pathname === "/v1/bots", async route => {
       const response = await route.fetch(), body = await response.json();
-      const rename = bots => bots.map(bot => bot.id === "pip" ? { ...bot, display_name: name } : bot);
+      const rename = bots => bots.map(bot => bot.id === "quill" ? { ...bot, display_name: name } : bot);
       await route.fulfill({ response, json: Array.isArray(body) ? rename(body) : { ...body, bots: rename(body.bots) } });
     });
     await reportContext.route("**/v1/hearth/deliveries/*", async route => {

@@ -56,12 +56,12 @@ await workshop(async ({ browser, origin, snapshot }) => {
       await route.fetch();
       await route.abort();
     });
-    await page.goto(origin + "/hobs/pip");
+    await page.goto(origin + "/hobs/quill");
     await page.getByRole("button", { name: "Give a job", exact: true }).click();
     await page.waitForURL(origin + "/jobs/new");
     const { text, who, button } = parts(page);
     await expect(text).toBeFocused();
-    await expect(who("Pip")).toBeChecked();
+    await expect(who("Quill")).toBeChecked();
     await text.fill("Tidy the reading list\nKeep the newest ten");
     await button("Start now").focus();
     await page.keyboard.press("Enter");
@@ -79,14 +79,14 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.getByRole("combobox", { name: "Search or ask anything", exact: true }).fill("new job");
     await page.keyboard.press("Enter");
     await expect(text).toHaveValue("Tidy the reading list\nKeep the newest ten");
-    await expect(who("Pip")).toBeChecked();
+    await expect(who("Quill")).toBeChecked();
     await expect(text).toBeFocused();
     reply = "sent";
     await button("Start now").dblclick();
     await page.waitForURL(/\/threads\/[^/]+$/);
     assert.equal(posts.length, 3, "a double press started the job twice");
     assert.deepEqual(posts.map(p => p.request), Array(3).fill(posts[0].request));
-    assert.equal(posts[2].bot, "pip");
+    assert.equal(posts[2].bot, "quill");
     assert.equal((await jobsAsked("Tidy the reading list\nKeep the newest ten")).length, 1, "a lost reply started the job twice");
     await page.goto(origin + "/jobs/new");
     await expect(text).toHaveValue("");
@@ -113,7 +113,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
       const outcome = `Check the ${cadence} notebook`;
       await page.goto(origin + "/jobs/new");
       await text.fill(outcome);
-      await who("Fern").check();
+      await who("Hazel").check();
       await when(label).check();
       if (cadence === "custom") {
         await expect(button("Start the schedule")).toBeDisabled();
@@ -250,10 +250,10 @@ await workshop(async ({ browser, origin, snapshot }) => {
     await page.waitForURL(url => url.pathname === "/jobs/new");
     await expect(text).toHaveValue(/^Summarise this week's pull requests/);
     await expect(when("Weekly")).toBeChecked();
-    await page.goto(origin + "/schedules/new?outcome=Count+the+stock&bot=fern");
+    await page.goto(origin + "/schedules/new?outcome=Count+the+stock&bot=hazel");
     await page.waitForURL(url => url.pathname === "/jobs/new" && url.searchParams.get("cadence") === "daily");
     await expect(text).toHaveValue("Count the stock");
-    await expect(who("Fern")).toBeChecked();
+    await expect(who("Hazel")).toBeChecked();
     await expect(when("Daily")).toBeChecked();
     await text.fill("Count the stock twice");
     await page.getByRole("link", { name: "Watch for a change", exact: true }).click();

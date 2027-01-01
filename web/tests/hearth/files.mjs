@@ -12,7 +12,7 @@ await workshop(async ({ browser, origin, post }) => {
   {
     const filesContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block" });
     const filesPage = await filesContext.newPage();
-    const notes = ["First", "Second", "Third"].map((name, i) => ({ id: `note-${i}`, kind: "update", title: `${name} note`, text: "", bot: "pip", team: "hollow", date: new Date(Date.now() - i * 1000).toISOString(), read: false, archived: false }));
+    const notes = ["First", "Second", "Third"].map((name, i) => ({ id: `note-${i}`, kind: "update", title: `${name} note`, text: "", bot: "quill", team: "hollow", date: new Date(Date.now() - i * 1000).toISOString(), read: false, archived: false }));
     await filesContext.route(url => url.pathname === "/v1/hearth", async route => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...await response.json(), artifacts: [], deliveries: notes } });

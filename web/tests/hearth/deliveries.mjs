@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { expect } from "playwright/test";
-import { assertHobAccessibility, pipsWork, workshop } from "./workshop.mjs";
+import { assertHobAccessibility, quillsWork, workshop } from "./workshop.mjs";
 
 await workshop(async ({ browser, origin, post, snapshot }) => {
   // Slow, so it starts before the checks that need it.
-  const pipsPart = pipsWork({ post, snapshot });
+  const quillsPart = quillsWork({ post, snapshot });
   const newPage = (viewport = { width: 1440, height: 950 }) => browser.newPage({ viewport, serviceWorkers: "block", timezoneId: "UTC" });
   const page = await newPage(), main = page.getByRole("main");
   const button = name => main.getByRole("button", { name, exact: true });
@@ -93,7 +93,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   }
 
   // A revised report is one entry, unread until opened.
-  const { report, request, deliveries: [older, latest] } = await pipsPart;
+  const { report, request, deliveries: [older, latest] } = await quillsPart;
   // Two requests would take the delivery card's place on Home.
   await expect.poll(async () => (await snapshot()).jobs.find(job => job.id === request.id).state, { timeout: 30_000 }).toBe("waiting");
   await post(`/v1/hearth/jobs/${encodeURIComponent(request.id)}`, { action: "deny" });
@@ -119,7 +119,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect.poll(address).toBe(`${path}?version=2`);
   await main.getByRole("heading", { name: "Inbox reading check", level: 1, exact: true }).waitFor();
   await expect.poll(async () => (await versions()).map(d => d.read)).toEqual([true, true]);
-  await main.getByText(/^Pip, /).waitFor();
+  await main.getByText(/^Quill, /).waitFor();
   const revised = main.getByRole("heading", { name: /^(Requested changes|Revised findings)$/ });
   await expect(revised).toHaveText(["Requested changes", "Revised findings"]);
   await button("Download").click();
@@ -144,7 +144,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await expect(revised).toHaveCount(0);
   // A narrow window asks in the full chat, about the version shown.
   await page.setViewportSize({ width: 1024, height: 950 });
-  await expect(main.getByRole("link", { name: "Ask Pip", exact: true })).toHaveAttribute("href", `/bots/pip?report=${encodeURIComponent(report.id)}&version=1`);
+  await expect(main.getByRole("link", { name: "Ask Quill", exact: true })).toHaveAttribute("href", `/bots/quill?report=${encodeURIComponent(report.id)}&version=1`);
   await page.setViewportSize({ width: 1440, height: 950 });
 
   // Archiving any version archives them all, or none when refused.

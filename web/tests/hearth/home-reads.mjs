@@ -11,8 +11,8 @@ const morning = at("11:00");
 const away = { status: 503, json: { error: "Away" } };
 const asIs = body => body;
 const quiet = body => ({ ...body, jobs: [], deliveries: [], schedules: [] });
-const waitingJob = body => ({ ...quiet(body), demo: false, jobs: [{ id: "scan", title: "Price scan", bot: "fern", team: "hollow", state: "waiting", task: "a", created: morning, outcome: "", context: "", formats: [] }] });
-const record = (id, state, revision = "1") => ({ id, actor: "bot:fern", state: `TASK_APPROVAL_STATE_${state}`, revision, createdAt: morning });
+const waitingJob = body => ({ ...quiet(body), demo: false, jobs: [{ id: "scan", title: "Price scan", bot: "hazel", team: "hollow", state: "waiting", task: "a", created: morning, outcome: "", context: "", formats: [] }] });
+const record = (id, state, revision = "1") => ({ id, actor: "bot:hazel", state: `TASK_APPROVAL_STATE_${state}`, revision, createdAt: morning });
 const records = (...list) => ({ records: list });
 const event = (title, start, link = "") => ({ title, start, allDay: false, calendar: "Work", link });
 const diary = (...events) => ({ events, complete: true, timezone: "UTC" });
@@ -40,7 +40,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       return {
         page, main, home,
         headline: main.getByRole("heading", { level: 1 }),
-        request: main.getByRole("article", { name: "Fern needs your approval", exact: true }),
+        request: main.getByRole("article", { name: "Hazel needs your approval", exact: true }),
         agendaCard: main.getByRole("region", { name: /^(Later today|Today|Coming up)$/ }),
         said: text => page.getByRole("status").filter({ hasText: text }),
       };
@@ -57,7 +57,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
 
   await check("a task that may have run is listed", async open => {
     const { page, main, home, headline } = await open({ approvals: () => records(record("lost", "OUTCOME_UNKNOWN")) });
-    await main.getByRole("article", { name: "Fern’s last step may have run", exact: true }).getByRole("link", { name: "Review", exact: true }).waitFor();
+    await main.getByRole("article", { name: "Hazel’s last step may have run", exact: true }).getByRole("link", { name: "Review", exact: true }).waitFor();
     await expect(headline).toHaveText("One thing needs you.");
     await expect(home).toHaveAccessibleDescription("1 needs you");
     await expect(page).toHaveTitle("(1) Home · Hob");
@@ -133,7 +133,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   });
 
   await check("a running meeting stays when five runs follow", async open => {
-    const runs = [1, 2, 3, 4, 5].map(n => ({ id: `run-${n}`, title: `Run ${n}`, bot: "pip", team: "hollow", next: at(`1${n + 2}:00`), paused: false }));
+    const runs = [1, 2, 3, 4, 5].map(n => ({ id: `run-${n}`, title: `Run ${n}`, bot: "quill", team: "hollow", next: at(`1${n + 2}:00`), paused: false }));
     const { agendaCard } = await open({ workspace: body => ({ ...quiet(body), schedules: runs }), agenda: () => diary(event("Workshop", at("09:00"))) });
     await agendaCard.getByText("Run 1", { exact: true }).waitFor();
     await agendaCard.getByText("Workshop", { exact: true }).waitFor();
@@ -181,7 +181,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await check("another workshop shows nothing of the first", async open => {
     const { page, main, home } = await open({ workspace: asIs,
       groups: body => ({ ...body, groups: [...body.groups, { id: "other", name: "Other workshop", bots: 1, revision: 1 }] }),
-      bots: body => ({ ...body, bots: body.bots.map(bot => bot.id === "pip" ? { ...bot, group_id: "other" } : bot) }) });
+      bots: body => ({ ...body, bots: body.bots.map(bot => bot.id === "quill" ? { ...bot, group_id: "other" } : bot) }) });
     const request = main.getByRole("article"), report = main.getByRole("link", { name: "What people keep asking us", exact: true });
     const switcher = page.getByRole("banner").getByRole("combobox", { name: "Workshop", exact: true });
     for (const [workshop, shown] of [["other", 0], ["hollow", 1]]) {
@@ -190,7 +190,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
       await expect(request).toHaveCount(shown);
       await expect(report).toHaveCount(shown);
       await expect(home).toHaveAccessibleDescription(shown ? "1 needs you" : "");
-      await expect(page.getByRole("complementary", { name: "Chat", exact: true }).getByRole("heading", { level: 2 }).first()).toHaveText(shown ? "Bracken" : "Pip");
+      await expect(page.getByRole("complementary", { name: "Chat", exact: true }).getByRole("heading", { level: 2 }).first()).toHaveText(shown ? "Bracken" : "Quill");
     }
   });
 
@@ -207,7 +207,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
 
   // Last, since it adds reports to the workshop.
   await check("opening a listed report clears it", async open => {
-    for (const request of ["weekly-a", "weekly-b"]) await post("/v1/hearth/jobs", { request, title: "Weekly figures", outcome: "Summarise", bot: "pip", team: "hollow", context: "", formats: ["pdf"] });
+    for (const request of ["weekly-a", "weekly-b"]) await post("/v1/hearth/jobs", { request, title: "Weekly figures", outcome: "Summarise", bot: "quill", team: "hollow", context: "", formats: ["pdf"] });
     const unread = async () => (await snapshot()).deliveries.filter(d => d.title === "Weekly figures" && !d.read).length;
     await expect.poll(unread, { timeout: 30_000 }).toBe(2);
     const { main, home } = await open({ workspace: asIs, now: new Date().toISOString() });

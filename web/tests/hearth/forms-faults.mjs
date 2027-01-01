@@ -197,7 +197,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
   });
 
   await check("10 New job buttons announce no dialog", async ({ page }) => {
-    await page.goto(origin + "/hobs/pip");
+    await page.goto(origin + "/hobs/quill");
     await expect(page.getByRole("button", { name: "Give a job", exact: true })).toBeVisible();
     assert.equal(await page.getByRole("button", { name: /^(New job|Give a job)$/ }).and(page.locator("[aria-haspopup]")).count(), 0);
     await page.goto(origin + "/board");
@@ -256,13 +256,13 @@ await workshop(async ({ browser, origin, snapshot }) => {
   });
 
   await check("13 Save as a routine keeps its hob when hobs load late", async ({ page, radio }) => {
-    const job = (await snapshot()).jobs.find(j => j.state === "delivered" && j.bot === "pip");
+    const job = (await snapshot()).jobs.find(j => j.state === "delivered" && j.bot === "quill");
     await page.route("**/v1/bots", async route => {
       await new Promise(resolve => setTimeout(resolve, 1500));
       await route.continue();
     });
     await page.goto(`${origin}/schedules/new?from=${job.id}`);
-    await expect(radio("Pip")).toBeChecked();
+    await expect(radio("Quill")).toBeChecked();
   });
 
   await check("14 the minutes can be cleared and retyped", async ({ page }) => {

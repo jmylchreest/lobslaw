@@ -237,7 +237,7 @@ await workshop(async ({ browser, origin }) => {
   });
 
   await rule("the sample's one-click answer holds wherever it shows", async open => {
-    for (const path of ["/", "/hobs", "/hobs/fern", "/bots/fern", "/approvals/sample"]) {
+    for (const path of ["/", "/hobs", "/hobs/hazel", "/bots/hazel", "/approvals/sample"]) {
       const { page, main, shows, settle } = await open({ still: true }), sent = [];
       put();
       await page.route(url => url.pathname.startsWith("/v1/hearth/jobs/"), route => { sent.push(path); return route.fulfill({ json: {} }); });
@@ -260,10 +260,10 @@ await workshop(async ({ browser, origin }) => {
     put();
     const now = new Date().toISOString(), asked = { answered: 0 };
     const turn = { id: "held", created_at: now, updated_at: now, state: "waiting", event: "needs_confirmation", message: "Read it", data: { promptId: "p1", reason: "Read the notebook?" } };
-    await page.route(url => url.pathname === "/v1/chat-turns" && url.searchParams.get("bot") === "pip", route => route.fulfill({ json: { turn } }));
+    await page.route(url => url.pathname === "/v1/chat-turns" && url.searchParams.get("bot") === "quill", route => route.fulfill({ json: { turn } }));
     await page.route(url => url.pathname === "/v1/chat-turns/held", route => route.fulfill({ json: turn }));
     await page.route(url => url.pathname.startsWith("/v1/prompts/"), route => { asked.answered++; return route.fulfill({ json: {} }); });
-    await page.goto(`${origin}/bots/pip`);
+    await page.goto(`${origin}/bots/quill`);
     const approve = page.getByRole("button", { name: "Approve: Read the notebook?" });
     await shows(approve);
     return { ...opened, approve, asked };

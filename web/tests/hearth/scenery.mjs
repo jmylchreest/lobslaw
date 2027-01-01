@@ -47,7 +47,7 @@ await workshop(async ({ browser, origin }) => {
     const faint = [];
     for (const width of [1440, 390]) for (const colorScheme of ["light", "dark"]) {
       const page = await open("/", { init: still, colorScheme, at: new Date("2026-12-30T12:30:00Z"), viewport: { width, height: 844 } });
-      for (const [path, role, name] of [["/", "button", "Catch me up"], ["/hobs/fern", "link", "Watch for a change"], ["/schedules/monitor", "link", "A job"], ["/bots/new", "button", /^Researcher/], ["/bots/new", "button", /^Your own hob/]]) {
+      for (const [path, role, name] of [["/", "button", "Catch me up"], ["/hobs/hazel", "link", "Watch for a change"], ["/schedules/monitor", "link", "A job"], ["/bots/new", "button", /^Researcher/], ["/bots/new", "button", /^Your own hob/]]) {
         for (const time of ["23:30", "06:10", "12:30", "17:50"]) {
           await page.clock.setFixedTime(new Date(`2026-12-30T${time}:00Z`));
           await page.goto(origin + path);
@@ -78,7 +78,7 @@ await workshop(async ({ browser, origin }) => {
     const moved = [];
     for (const [width, height] of [[1440, 950], [390, 844]]) {
       const page = await open("/", { init: watch, viewport: { width, height } });
-      for (const path of ["/", "/hobs", "/hobs/fern", "/jobs/pricing-scan", "/bots/new", "/schedules/monitor", "/learned", "/jobs", "/jobs/new", "/artifacts/support-report", "/settings/delivery", "/bots/fern"]) {
+      for (const path of ["/", "/hobs", "/hobs/hazel", "/jobs/pricing-scan", "/bots/new", "/schedules/monitor", "/learned", "/jobs", "/jobs/new", "/artifacts/support-report", "/settings/delivery", "/bots/hazel"]) {
         await page.goto(origin + path);
         await page.getByRole("main").getByRole("heading", { level: 1 }).waitFor();
         await page.waitForTimeout(500);
@@ -103,7 +103,7 @@ await workshop(async ({ browser, origin }) => {
     return () => asked;
   };
   await step("late answers don't move the page", async () => {
-    const moved = await Promise.all([["/hobs", 390, "bots"], ["/hobs/fern", 1440, "bots"], ["/bots/new", 1440, "groups"], ["/jobs/new", 390, "session"], ["/", 390, "task-approvals"]].map(async ([path, width, late]) => {
+    const moved = await Promise.all([["/hobs", 390, "bots"], ["/hobs/hazel", 1440, "bots"], ["/bots/new", 1440, "groups"], ["/jobs/new", 390, "session"], ["/", 390, "task-approvals"]].map(async ([path, width, late]) => {
       const page = await open("/", { init: watch, viewport: { width, height: 844 } });
       const asked = await hold(page, late, 400);
       await page.goto(origin + path);

@@ -32,9 +32,9 @@ await workshop(async ({ browser, origin }) => {
     await above(old.page, old.page.getByRole("button", { name: "Approve once", exact: true }));
     const { page } = await open(), now = new Date().toISOString();
     const turn = { id: "held", created_at: now, updated_at: now, state: "waiting", event: "needs_confirmation", message: "Read it", data: { promptId: "p1", reason: "Send it?", resource: "https://example.com/?key=[REDACTED]" } };
-    await page.route(url => url.pathname === "/v1/chat-turns" && url.searchParams.get("bot") === "pip", route => route.fulfill({ json: { turn } }));
+    await page.route(url => url.pathname === "/v1/chat-turns" && url.searchParams.get("bot") === "quill", route => route.fulfill({ json: { turn } }));
     await page.route(url => url.pathname === "/v1/chat-turns/held", route => route.fulfill({ json: turn }));
-    await page.goto(`${origin}/bots/pip`);
+    await page.goto(`${origin}/bots/quill`);
     await above(page, page.getByRole("button", { name: "Approve: Send it?" }));
   });
 
@@ -58,10 +58,10 @@ await workshop(async ({ browser, origin }) => {
     const began = new Date().toISOString(), turn = { id: "held", created_at: began, updated_at: began, state: "running", event: "working", message: "Read it", data: {} };
     let asking = false, answered = 0;
     const now = () => asking ? { ...turn, state: "waiting", event: "needs_confirmation", updated_at: new Date(Date.now() + 1000).toISOString(), data: { promptId: "p1", reason: "Read the notebook\u2800?" } } : turn;
-    await page.route(url => url.pathname === "/v1/chat-turns" && url.searchParams.get("bot") === "pip", route => route.fulfill({ json: { turn: now() } }));
+    await page.route(url => url.pathname === "/v1/chat-turns" && url.searchParams.get("bot") === "quill", route => route.fulfill({ json: { turn: now() } }));
     await page.route(url => url.pathname === "/v1/chat-turns/held", route => route.fulfill({ json: now() }));
     await page.route(url => url.pathname.startsWith("/v1/prompts/"), route => { answered++; return route.fulfill({ json: {} }); });
-    await page.goto(`${origin}/bots/pip`);
+    await page.goto(`${origin}/bots/quill`);
     const composer = page.getByRole("main").locator(".composer textarea");
     await composer.fill("and another");
     asking = true;
@@ -114,13 +114,13 @@ await workshop(async ({ browser, origin }) => {
 
   await rule("the hob beside a request is not a choice of hob", async open => {
     const { page, main } = await open();
-    put(request("a", { actor: "bot:fern" }));
+    put(request("a", { actor: "bot:hazel" }));
     await page.goto(origin);
     const hob = page.getByRole("complementary", { name: "Chat" }).getByRole("heading", { level: 2 });
     const before = await hob.innerText();
-    assert.notEqual(before, "Fern");
+    assert.notEqual(before, "Hazel");
     await main.locator('a[href="/approvals/a"]').first().click();
-    await expect(hob).toHaveText("Fern");
+    await expect(hob).toHaveText("Hazel");
     await page.getByRole("link", { name: "Home", exact: true }).first().click();
     await expect(hob).toHaveText(before);
   });
@@ -172,7 +172,7 @@ await workshop(async ({ browser, origin }) => {
     const { page, main } = await open();
     put(request("a"));
     await page.goto(`${origin}/jobs`);
-    const row = main.getByRole("link", { name: "Pip needs your approval" });
+    const row = main.getByRole("link", { name: "Quill needs your approval" });
     await row.waitFor();
     assert.match(await row.locator(".hb-job-words > span").innerText(), /own words:\nOpen the pricing page/);
   });

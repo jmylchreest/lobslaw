@@ -63,7 +63,7 @@ await workshop(async ({ browser, origin }) => {
       await page.setViewportSize({ width, height: 900 });
       assert.ok(await fits(page) <= 0, `long name scrolls at ${width}`);
     }
-    await page.goto(origin + "/hobs/fern");
+    await page.goto(origin + "/hobs/hazel");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(long);
     for (const width of [1440, 1024, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
@@ -74,34 +74,34 @@ await workshop(async ({ browser, origin }) => {
 
   {
     const { page } = await open({});
-    await page.getByRole("link", { name: "Tools and notes for Fern" }).click();
-    await expect(page).toHaveURL(origin + "/hobs/fern");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fern");
-    await expect(page.locator(".hb-chat-panel")).toContainText("Fern");
+    await page.getByRole("link", { name: "Tools and notes for Hazel" }).click();
+    await expect(page).toHaveURL(origin + "/hobs/hazel");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hazel");
+    await expect(page.locator(".hb-chat-panel")).toContainText("Hazel");
     await page.getByRole("button", { name: "Give a job", exact: true }).click();
     await expect(page).toHaveURL(origin + "/jobs/new");
-    await expect(page.getByRole("radio", { name: "Fern", exact: true })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "Hazel", exact: true })).toBeChecked();
     await page.goBack();
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Fern");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hazel");
     await assertHobAccessibility(page);
 
     await page.getByRole("textbox", { name: "Standing notes" }).fill("We buy in pounds.");
     await page.getByRole("button", { name: "Save notes" }).click();
-    await expect(page.getByText("Notes for Fern saved")).toBeVisible();
+    await expect(page.getByText("Notes for Hazel saved")).toBeVisible();
     await page.reload();
     await expect(page.getByRole("textbox", { name: "Standing notes" })).toHaveValue("We buy in pounds.");
-    await expect(page.getByRole("link", { name: "Watch for a change" })).toHaveAttribute("href", "/schedules/monitor?bot=fern");
+    await expect(page.getByRole("link", { name: "Watch for a change" })).toHaveAttribute("href", "/schedules/monitor?bot=hazel");
     await page.close();
   }
 
   // Rest shows before the server answers; focus stays on the button.
   {
-    const { page, fake } = await open({}, "/hobs/fern");
+    const { page, fake } = await open({}, "/hobs/hazel");
     let release; fake.hold = new Promise(r => { release = r; });
     const rest = page.getByRole("button", { name: "Rest for now" });
     await rest.focus();
     await page.keyboard.press("Enter");
-    const about = page.getByRole("region", { name: "Fern now" });
+    const about = page.getByRole("region", { name: "Hazel now" });
     await expect(about.locator(".hb-now")).toContainText("Resting");
     const wake = page.getByRole("button", { name: "Wake up" });
     await expect(wake).toBeFocused();
@@ -109,27 +109,27 @@ await workshop(async ({ browser, origin }) => {
     await page.keyboard.press("Enter");
     assert.equal(fake.writes.length, 1, "a second press was sent");
     release();
-    await expect(page.locator(".hb-receipt", { hasText: "Fern is resting" })).toBeVisible();
+    await expect(page.locator(".hb-receipt", { hasText: "Hazel is resting" })).toBeVisible();
     assert.deepEqual(fake.writes[0].body, { revision: 1, enabled: false });
     fake.hold = undefined;
     await wake.click();
-    await expect(page.getByText("Fern is back at work")).toBeVisible();
+    await expect(page.getByText("Hazel is back at work")).toBeVisible();
     assert.deepEqual(fake.writes[1].body, { revision: 2, enabled: true });
 
     // A refusal puts it back and says why.
-    fake.refuse = "Someone else changed Fern.";
+    fake.refuse = "Someone else changed Hazel.";
     await page.getByRole("button", { name: "Rest for now" }).click();
-    await expect(page.getByText("Fern is still at work. They had changed meanwhile, so try again.")).toBeVisible();
+    await expect(page.getByText("Hazel is still at work. They had changed meanwhile, so try again.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Rest for now" })).toBeFocused();
-    await expect(about).not.toContainText("Resting, Fern takes no new work; ");
+    await expect(about).not.toContainText("Resting, Hazel takes no new work; ");
     await expect(about.locator(".hb-now")).not.toContainText("Resting");
     await page.close();
   }
 
   // Tools: a plain list, changed only in the editor.
   {
-    const { page, fake } = await open({}, "/hobs/fern");
-    const may = page.getByRole("region", { name: "What Fern may do" });
+    const { page, fake } = await open({}, "/hobs/hazel");
+    const may = page.getByRole("region", { name: "What Hazel may do" });
     await expect(may).toContainText("Every tool this node has, except its own GitHub write tools");
     await expect(may.getByRole("listitem").first()).toContainText("Search the web");
     await expect(may.getByRole("switch")).toHaveCount(0);
@@ -137,8 +137,8 @@ await workshop(async ({ browser, origin }) => {
     await expect(may).not.toContainText("Memory save");
     await expect(may.getByRole("listitem")).toHaveCount(9);
     assert.equal(fake.writes.length, 0);
-    await may.getByRole("link", { name: "Change what Fern may do" }).click();
-    await expect(page).toHaveURL(origin + "/bots/fern?settings");
+    await may.getByRole("link", { name: "Change what Hazel may do" }).click();
+    await expect(page).toHaveURL(origin + "/bots/hazel?settings");
     await expect(page.getByRole("combobox", { name: "Tools", exact: true })).toBeVisible();
     await page.close();
   }
@@ -152,28 +152,28 @@ await workshop(async ({ browser, origin }) => {
 
   // Delete: warned first, keyboard focus kept, refusal undone.
   {
-    const { page, fake } = await open({}, "/hobs/fern");
+    const { page, fake } = await open({}, "/hobs/hazel");
     const ask = page.getByRole("button", { name: "Delete hob…" });
     await ask.focus();
     await page.keyboard.press("Enter");
     const keep = page.getByRole("button", { name: "Keep", exact: true });
     await expect(keep).toBeFocused();
-    const group = page.getByRole("group", { name: "Delete Fern" });
+    const group = page.getByRole("group", { name: "Delete Hazel" });
     await expect(group).toContainText("2 queued jobs and 1 schedule will be cancelled.");
     await expect(group).toContainText("1 job already under way is left to finish.");
     await page.keyboard.press("Enter");
     await expect(ask).toBeFocused();
     assert.equal(fake.writes.length, 0);
 
-    fake.refuse = "revision conflict: Fern still holds work.";
+    fake.refuse = "revision conflict: Hazel still holds work.";
     await ask.click();
     await page.getByRole("button", { name: "Delete hob", exact: true }).click();
-    await expect(page.getByText(/Fern was not deleted\. .*still holds work/)).toBeVisible();
+    await expect(page.getByText(/Hazel was not deleted\. .*still holds work/)).toBeVisible();
     await expect(page).toHaveURL(origin + "/hobs");
     await expect(cards(page)).toHaveCount(3);
 
     fake.refuse = "";
-    await page.getByRole("link", { name: "Tools and notes for Fern" }).click();
+    await page.getByRole("link", { name: "Tools and notes for Hazel" }).click();
     let release; fake.hold = new Promise(r => { release = r; });
     await page.getByRole("button", { name: "Delete hob…" }).click();
     const confirm = page.getByRole("button", { name: "Delete hob", exact: true });
@@ -184,10 +184,10 @@ await workshop(async ({ browser, origin }) => {
     await expect(cards(page)).toHaveCount(2);
     await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("hearth-main");
     release();
-    await expect(page.getByText("Fern deleted")).toBeVisible();
+    await expect(page.getByText("Hazel deleted")).toBeVisible();
 
     // A deleted hob's address says so.
-    await page.goto(origin + "/hobs/fern");
+    await page.goto(origin + "/hobs/hazel");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("No hob here");
     await page.getByRole("link", { name: "All hobs" }).click();
     await expect(page).toHaveURL(origin + "/hobs");
@@ -210,11 +210,11 @@ await workshop(async ({ browser, origin }) => {
     await page.goto(origin + "/hobs");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hobs");
     await assertTapArea("Add a hob", page.getByRole("link", { name: "Add a hob" }));
-    await expect(page.getByRole("link", { name: "Talk to Fern" })).toBeHidden();
+    await expect(page.getByRole("link", { name: "Talk to Hazel" })).toBeHidden();
     // The whole card opens the hob.
-    await cards(page).filter({ hasText: "Fern" }).locator("img").click({ force: true });
-    await expect(page).toHaveURL(origin + "/hobs/fern");
-    for (const name of ["Talk to Fern", "All hobs"]) await assertTapArea(name, page.getByRole("link", { name }));
+    await cards(page).filter({ hasText: "Hazel" }).locator("img").click({ force: true });
+    await expect(page).toHaveURL(origin + "/hobs/hazel");
+    for (const name of ["Talk to Hazel", "All hobs"]) await assertTapArea(name, page.getByRole("link", { name }));
     for (const name of ["Give a job", "Rest for now", "Save notes", "Delete hob…"]) await assertTapArea(name, page.getByRole("button", { name }));
     assert.ok(await fits(page) <= 0);
     await assertHobAccessibility(page);

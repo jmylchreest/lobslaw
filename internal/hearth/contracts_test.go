@@ -129,12 +129,12 @@ func TestContractsFixture(t *testing.T) {
 		reported := time.Date(2026, 12, 8, 17, 10, 0, 0, time.UTC)
 		w := newWorkspace()
 		w.Schedules[a.ID] = &a
-		w.Artifacts["job-123"] = &Artifact{ID: "job-123", Title: "Competitor pricing scan", Bot: "pip", Team: "team-1", Versions: []Version{
+		w.Artifacts["job-123"] = &Artifact{ID: "job-123", Title: "Competitor pricing scan", Bot: "quill", Team: "team-1", Versions: []Version{
 			{Number: 1, Text: "First pass.", Date: reported.Add(-time.Hour), Job: "job-122"},
 			{Number: 2, Text: fixtureReport, Date: reported, Job: "job-123"},
 		}}
-		w.Jobs["job-123"] = &Job{ID: "job-123", Title: "Competitor pricing scan", Outcome: "Compare competitor pricing pages", Bot: "pip", Team: "team-1", State: "delivered", Artifact: "job-123", Created: reported.Add(-time.Hour)}
-		w.Deliveries["job-123"] = &Delivery{ID: "job-123", Title: "Competitor pricing scan", Kind: "result", Bot: "pip", Team: "team-1", Date: reported, Artifact: "job-123", Version: 2}
+		w.Jobs["job-123"] = &Job{ID: "job-123", Title: "Competitor pricing scan", Outcome: "Compare competitor pricing pages", Bot: "quill", Team: "team-1", State: "delivered", Artifact: "job-123", Created: reported.Add(-time.Hour)}
+		w.Deliveries["job-123"] = &Delivery{ID: "job-123", Title: "Competitor pricing scan", Kind: "result", Bot: "quill", Team: "team-1", Date: reported, Artifact: "job-123", Version: 2}
 		code, _, body := getSearch(t, searchService(t, map[string]*workspace{testOwner: w}), testOwner, res.Query)
 		var got, want any
 		if err := json.Unmarshal([]byte(body), &got); err != nil || code != http.StatusOK {

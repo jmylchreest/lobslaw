@@ -33,12 +33,12 @@ await workshop(async ({ browser, origin }) => {
   await link("Save as a routine").click();
   const routineDraft = await page.getByLabel("What needs doing?", { exact: true }).inputValue();
   assert.equal(routineDraft, longBrief);
-  assert.ok(await page.getByRole("radio", { name: "Pip", exact: true }).isChecked());
+  assert.ok(await page.getByRole("radio", { name: "Quill", exact: true }).isChecked());
 
   // A job opens from the channel list, and replying decides nothing.
   {
     const threadContext = await browser.newContext({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block", timezoneId: "UTC" });
-    const threadTask = { id: "thread-task", actor: "bot:fern", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
+    const threadTask = { id: "thread-task", actor: "bot:hazel", revision: "1", state: "TASK_APPROVAL_STATE_WAITING", createdAt: new Date().toISOString(),
       operation: { action: "tool:web_fetch", resource: "https://example.com/tariffs", summary: "Open the tariffs page", grantable: true, labels: ["network"] } };
     const decided = [], turns = [];
     await threadContext.route("**/v1/task-approvals?**", route => route.fulfill({ json: { records: [threadTask] } }));
@@ -52,8 +52,8 @@ await workshop(async ({ browser, origin }) => {
     });
     await threadPage.goto(origin + "/bots/bracken");
     const job = await threadPage.evaluate(() => fetch("/v1/hearth/jobs", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ request: "thread-sample", title: "Tariff scan", outcome: "Compare the tariffs [sample approval]", bot: "fern", team: "hollow", context: "", formats: [] }) }).then(r => r.ok ? r.json() : undefined));
-    assert.ok(job?.id, "could not give Fern a job");
+      body: JSON.stringify({ request: "thread-sample", title: "Tariff scan", outcome: "Compare the tariffs [sample approval]", bot: "hazel", team: "hollow", context: "", formats: [] }) }).then(r => r.ok ? r.json() : undefined));
+    assert.ok(job?.id, "could not give Hazel a job");
     threadTask.createdAt = new Date().toISOString();
     // The preview only pauses on its own notebook, so its snapshot names the real task routed above for this job.
     await threadContext.route(url => url.pathname === "/v1/hearth", async route => {
@@ -75,13 +75,13 @@ await workshop(async ({ browser, origin }) => {
     await expect(main.locator(".hb-job-facts").getByText(number, { exact: true })).toBeVisible();
     await expect(threadPage).toHaveTitle(/^\(\d+\) Tariff scan · Hob$/);
     // What was asked reads first, then the request waiting on you.
-    const request = main.getByRole("region", { name: "Fern needs your approval", exact: true });
+    const request = main.getByRole("region", { name: "Hazel needs your approval", exact: true });
     await request.waitFor();
     await expect(request.getByText("asks permission", { exact: true })).toBeVisible();
-    assert.deepEqual(await request.getByRole("button").allInnerTexts(), ["Ask Fern why"]);
+    assert.deepEqual(await request.getByRole("button").allInnerTexts(), ["Ask Hazel why"]);
     const order = () => main.locator(".thread-in .col > *").evaluateAll(entries => entries.map(entry => entry.matches(".hb-request") ? "request" : entry.matches(".msg.me") ? "me" : "hob"));
     assert.deepEqual(await order(), ["me", "request"]);
-    await expect(main.locator(".hb-job-board-record li").first()).toContainText("Fern took this job");
+    await expect(main.locator(".hb-job-board-record li").first()).toContainText("Hazel took this job");
     await expect(main.locator(".thread-in .msg.me").first()).toContainText("Compare the tariffs");
     // Review leads to the request's page, and Back returns to the job.
     const review = request.getByRole("link", { name: "Review", exact: true });
@@ -92,19 +92,19 @@ await workshop(async ({ browser, origin }) => {
     await threadPage.waitForURL(`${origin}/threads/${job.id}`);
     await review.waitFor();
     // A reply goes with its job, is kept on it and answered.
-    const box = main.getByRole("textbox", { name: "Message Fern about this job", exact: true });
-    await expect(box).toHaveAttribute("placeholder", "Message Fern about this job");
+    const box = main.getByRole("textbox", { name: "Message Hazel about this job", exact: true });
+    await expect(box).toHaveAttribute("placeholder", "Message Hazel about this job");
     await box.fill("Which tariffs are in scope?");
     await main.getByRole("button", { name: "Send", exact: true }).click();
     await expect.poll(() => turns.length, { message: "the reply was not sent" }).toBe(1);
-    assert.deepEqual([turns[0].bot, turns[0].message, turns[0].job], ["fern", "Which tariffs are in scope?", job.id]);
+    assert.deepEqual([turns[0].bot, turns[0].message, turns[0].job], ["hazel", "Which tariffs are in scope?", job.id]);
     await expect.poll(async () => (await snapshot()).jobs.find(j => j.id === job.id)?.replies?.map(r => r.id), { message: "the job did not record the reply" }).toEqual([turns[0].id]);
     await main.locator(".composer-hint").filter({ hasText: /^Enter to send/ }).waitFor({ timeout: 30_000 });
     await main.locator(".thread-in .msg:not(.me)").filter({ hasText: "This workshop is a scripted preview with no model connected." }).waitFor();
     assert.deepEqual(await order(), ["me", "request", "me", "hob"]);
     await expect(main.locator(".thread-in .msg.me").last()).toContainText("Which tariffs are in scope?");
     await assertHobAccessibility(threadPage);
-    // A reply that stops for confirmation points to Fern's chat, where the prompt is, and never shows the prompt here.
+    // A reply that stops for confirmation points to Hazel's chat, where the prompt is, and never shows the prompt here.
     let confirmTurn;
     const confirming = async route => {
       const request = route.request(), id = new URL(request.url()).pathname.split("/")[3];
@@ -118,8 +118,8 @@ await workshop(async ({ browser, origin }) => {
     await threadContext.route(turnPaths, confirming);
     await box.fill("Can you check the March tariffs too?");
     await main.getByRole("button", { name: "Send", exact: true }).click();
-    const confirmLink = main.getByRole("link", { name: "Fern needs you to confirm in its chat", exact: true });
-    await expect(confirmLink).toHaveAttribute("href", "/bots/fern");
+    const confirmLink = main.getByRole("link", { name: "Hazel needs you to confirm in its chat", exact: true });
+    await expect(confirmLink).toHaveAttribute("href", "/bots/hazel");
     await expect(main.getByText("Open the tariffs page", { exact: true })).toHaveCount(0);
     await expect(main.getByText("Replying…", { exact: true })).toHaveCount(0);
     await threadContext.unroute(turnPaths, confirming);

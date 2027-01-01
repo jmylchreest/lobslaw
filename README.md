@@ -10,7 +10,7 @@ Give a job to your chief of staff, follow the handoffs to specialists, and read 
 
 **[Try the workshop](#try-the-workshop)** · **[Run Hob on your own node](#run-hob-on-your-own-node)** · **[Read the architecture](docs/dev/ARCHITECTURE.md)**
 
-![Home in Hob: what needs you, what is new, what is running and what is coming up, below a painted cottage on a lane. Beside it, Bracken’s chat shows work handed to Fern and Pip, with a summary and a file to download.](docs/images/hob/home.png)
+![Home in Hob: what needs you, what is new, what is running and what is coming up, below a painted cottage on a lane. Beside it, Bracken’s chat shows work handed to the team, with a summary and a file to download.](docs/images/hob/home.png)
 
 *Home, with the lead’s chat beside it, running with the built-in sample team.*
 
@@ -24,15 +24,15 @@ npm --prefix web run build
 go run ./cmd/hob-preview -data "$(mktemp -d)"
 ```
 
-Open [http://127.0.0.1:4185](http://127.0.0.1:4185). In Bracken’s chat, beside Home, click **Try an example**, then **Send**. Open a handoff to read a specialist’s reply, or answer Fern’s request on **Home**.
+Open [http://127.0.0.1:4185](http://127.0.0.1:4185). In Bracken’s chat, beside Home, click **Try an example**, then **Send**. Open a handoff to read a specialist’s reply, or answer Hazel’s request on **Home**.
 
 The local preview uses sample data and scripted replies. It needs no model, API key, or account setup. See the [workshop guide](web/HEARTH.md) to try report revisions, restricted sharing, and a sample schedule.
 
 ## Meet the hobs
 
-| <img src="web/public/hob/hob-face.webp" width="56" alt="" /> | <img src="web/public/hob/fern-avatar.webp" width="56" alt="" /> | <img src="web/public/hob/pip-avatar.webp" width="56" alt="" /> |
+| <img src="web/public/hob/portrait-bracken.webp" width="56" alt="" /> | <img src="web/public/hob/portrait-researcher.webp" width="56" alt="" /> | <img src="web/public/hob/portrait-writer.webp" width="56" alt="" /> |
 | :--- | :--- | :--- |
-| **Bracken · Chief of staff** | **Fern · Research** | **Pip · Reports** |
+| **Bracken · Chief of staff** | **Hazel · Research** | **Quill · Reports** |
 | Takes your brief, delegates, and brings the findings back. | Checks sources and asks when a step needs your permission. | Turns findings into something you can read, revise, or share. |
 
 These are the roles in the sample workshop. On your own node, you can add agents and choose their roles, instructions, and tools.
@@ -45,16 +45,16 @@ These are the roles in the sample workshop. On your own node, you can add agents
 4. **Keep the result in Files.** Read the report in the browser, download available PDF, CSV, or Markdown files, or ask the author a follow-up about a specific version. Request a revision, compare versions, or share an approved version with a named account.
 5. **Set work for later.** Ask for a one-time reminder, schedule a recurring brief, or have a monitor check a configured source. Scheduled work runs on the node without an open browser tab.
 
-![Hob’s full chat. Bracken hands work to Fern and Pip, then replies with a summary and a Markdown attachment. The list on the left keeps all three hobs and their jobs in reach.](docs/images/hob/chat.png)
+![Hob’s full chat. Bracken hands work to the team, then replies with a summary and a Markdown attachment. The list on the left keeps all three hobs and their jobs in reach.](docs/images/hob/chat.png)
 
 *Handoffs, replies and files stay in one conversation.*
 
-![A saved report in Files, with its version picker and buttons to download it, share it, ask Pip about it or keep it. Pip’s chat is open beside it.](docs/images/hob/report.png)
+![A saved report in Files, with its version picker and buttons to download it, share it, ask its author about it or keep it. The author’s chat is open beside it.](docs/images/hob/report.png)
 
 *Files keeps each report with its versions, downloads and sharing.*
 
 <p align="center">
-  <img src="docs/images/hob/phone.png" width="320" alt="Home on a phone: Fern’s request with Approve once, Deny and Ask why, a message box, what is new, and a bottom bar with Home, Jobs, Schedules, Files and More." />
+  <img src="docs/images/hob/phone.png" width="320" alt="Home on a phone: a request with Approve once, Deny and Ask why, a message box, what is new, and a bottom bar with Home, Jobs, Schedules, Files and More." />
 </p>
 
 ## Run Hob on your own node

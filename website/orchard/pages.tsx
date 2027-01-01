@@ -81,7 +81,7 @@ export function TeamPage({ docs }: { docs: string }) {
       <div className="introduction">
         <h1>Meet the team</h1>
         <p>
-          Every hob has a job. Get to know the team in the sample workshop, then
+          Every hob has a job. Get to know the team, then
           build your own around the work you do.
         </p>
       </div>

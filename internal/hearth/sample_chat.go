@@ -51,7 +51,7 @@ type sampleWork struct {
 	Completed  *time.Time `json:"completed_at,omitempty"`
 }
 
-func sampleBot(id string) bool { return id == "bracken" || id == "fern" || id == "pip" }
+func sampleBot(id string) bool { return id == "bracken" || id == "hazel" || id == "quill" }
 
 // SampleConversation handles the same read/send contracts as the application
 // console, using deterministic actors for the isolated demo only.
@@ -142,9 +142,9 @@ func (s *Service) startSampleTurn(w http.ResponseWriter, r *http.Request, owner 
 
 // reportSampleProgress plays the lead's reports on the workshop example, keyed by its turn as a real chat turn's are.
 func (s *Service) reportSampleProgress(owner string, v sampleTurn, now time.Time) {
-	step, percent := "Fern is checking the workshop notebook", 30
-	if now.Sub(v.Created) >= sampleFernFinishes {
-		step, percent = "Pip is summarising what the team needs", 70
+	step, percent := "Hazel is checking the workshop notebook", 30
+	if now.Sub(v.Created) >= sampleHazelFinishes {
+		step, percent = "Quill is summarising what the team needs", 70
 	}
 	s.recordProgress(owner, Progress{Turn: v.ID, Bot: v.Bot, Team: "hollow", Step: step, Percent: &percent, Updated: now})
 }
@@ -246,12 +246,12 @@ func sampleHandoffs(turns []*sampleTurn) []sampleWork {
 			continue
 		}
 		steps := []struct{ bot, title, result string }{
-			{"fern", "Check the workshop notebook", "The notebook has two open items: confirm the date and collect the latest notes."},
-			{"pip", "Summarise what the team needs", "Confirm the date first, then use the latest notes to prepare the final brief."},
+			{"hazel", "Check the workshop notebook", "The notebook has two open items: confirm the date and collect the latest notes."},
+			{"quill", "Summarise what the team needs", "Confirm the date first, then use the latest notes to prepare the final brief."},
 		}
 		for index, a := range steps {
 			i := sampleWork{ID: v.ID + "-" + a.bot, Sender: "bot:bracken", Recipient: a.bot, Subject: a.title, Body: v.Message, Status: "claimed", Kind: "task", OriginTurn: v.ID, Created: v.Created.Add(time.Duration(index+1) * time.Millisecond)}
-			fernDone := v.Created.Add(sampleFernFinishes)
+			hazelDone := v.Created.Add(sampleHazelFinishes)
 			switch v.State {
 			case "completed":
 				i.Status = "done"
@@ -260,9 +260,9 @@ func sampleHandoffs(turns []*sampleTurn) []sampleWork {
 			case "cancelled":
 				i.Status = "cancelled"
 			default:
-				if index == 0 && !now.Before(fernDone) {
-					i.Status, i.Result, i.Completed = "done", a.result, &fernDone
-				} else if index == 1 && now.Before(fernDone) {
+				if index == 0 && !now.Before(hazelDone) {
+					i.Status, i.Result, i.Completed = "done", a.result, &hazelDone
+				} else if index == 1 && now.Before(hazelDone) {
 					i.Status = "pending"
 				}
 			}
@@ -272,12 +272,12 @@ func sampleHandoffs(turns []*sampleTurn) []sampleWork {
 	return out
 }
 
-// sampleFernFinishes is when Fern's step of the workshop example completes.
-const sampleFernFinishes = 2 * time.Second
+// sampleHazelFinishes is when Hazel's step of the workshop example completes.
+const sampleHazelFinishes = 2 * time.Second
 
 // Only the opt-in workshop example plays a simulated handoff. In particular,
 // mentioning a team member in an unrelated request cannot create fake work.
-const sampleChatExample = "Ask Fern to check the workshop notebook, then have Pip pull together a short summary and attach a copy."
+const sampleChatExample = "Ask Hazel to check the workshop notebook, then have Quill pull together a short summary and attach a copy."
 
 func sampleDelegates(v sampleTurn) bool {
 	return v.Report == nil && v.Bot == "bracken" && sampleWords(v.Message) == sampleWords(sampleChatExample)
@@ -319,14 +319,14 @@ func sampleClockReply(now time.Time, zone string) string {
 	return fmt.Sprintf("It’s **%s** (%s).", now.In(location).Format("15:04"), location.String())
 }
 
-// sampleWhy is Fern's reason for a sample notebook request, so Ask why shows what a hob would say. %s is the job.
+// sampleWhy is Hazel's reason for a sample notebook request, so Ask why shows what a hob would say. %s is the job.
 const sampleWhy = "I’m working on %s, and the notes I need are in the Sample notebook. I’d only read it, and only for this job. If you say no, I won’t open it: I’ll finish with what I have and tell you what I couldn’t check. The job waits until you decide."
 
 // sampleAbilities answers "What can you do?" for each sample hob, saying plainly that no model is connected.
 var sampleAbilities = map[string]string{
-	"bracken": "I take what you need, plan it, and hand the parts to the right hob: Fern researches and Pip writes reports and summaries. Their findings come back here, and anything that touches your files or accounts waits for your approval. No model is connected in this preview, so use **Try an example** to watch a handoff.",
-	"fern":    "I research: I check sources and bring back what I found, with links. I ask before opening anything of yours, like the notebook request waiting in your Inbox. No model is connected in this preview, so my replies here are scripted.",
-	"pip":     "I turn findings and notes into reports and summaries you can share. No model is connected in this preview, so to see me work with Fern, use **Try an example** in Bracken’s chat.",
+	"bracken": "I take what you need, plan it, and hand the parts to the right hob: Hazel researches and Quill writes reports and summaries. Their findings come back here, and anything that touches your files or accounts waits for your approval. No model is connected in this preview, so use **Try an example** to watch a handoff.",
+	"hazel":   "I research: I check sources and bring back what I found, with links. I ask before opening anything of yours, like the notebook request waiting in your Inbox. No model is connected in this preview, so my replies here are scripted.",
+	"quill":   "I turn findings and notes into reports and summaries you can share. No model is connected in this preview, so to see me work with Hazel, use **Try an example** in Bracken’s chat.",
 }
 
 var sampleAbilityQuestion = regexp.MustCompile(`\b(?:what can (?:you|u) do|what do you do|what are you for|how can you help|what can you help with)\b`)
@@ -355,7 +355,7 @@ func (s *Service) advanceSampleChat(ctx context.Context, owner string, v sampleT
 		if j := account.Jobs[v.Job]; j != nil && j.Title != "" {
 			jobTitle = "**" + j.Title + "**"
 		}
-		if v.Bot == "fern" || v.Bot == "pip" {
+		if v.Bot == "hazel" || v.Bot == "quill" {
 			for _, prior := range account.Chat {
 				if !prior.Created.After(v.Created) && prior.State != "cancelled" && sampleDelegates(*prior) {
 					sampleFollowup = true
@@ -370,7 +370,7 @@ func (s *Service) advanceSampleChat(ctx context.Context, owner string, v sampleT
 	switch {
 	case sampleAsksClock(v.Message): // Also finish clock questions left running by an older preview.
 		text = sampleClockReply(now, zone)
-	case v.Bot == "fern" && strings.HasPrefix(words, "why are you asking for this permission"):
+	case v.Bot == "hazel" && strings.HasPrefix(words, "why are you asking for this permission"):
 		text = fmt.Sprintf(sampleWhy, jobTitle)
 	case sampleFollowup && (strings.Contains(words, "notebook") || strings.Contains(words, "the date") || strings.Contains(words, "the notes")):
 		text = "In the workshop example, the notes don’t confirm a date yet. Your message is saved in this conversation."
@@ -380,8 +380,8 @@ func (s *Service) advanceSampleChat(ctx context.Context, owner string, v sampleT
 		text = sampleAbilities[v.Bot]
 	}
 	if sampleDelegates(v) {
-		text = "In this example, Fern checked the notebook and Pip pulled the findings together. **The next step is to confirm the date**, then prepare the brief from the latest notes. You can open either hob’s conversation to see the handoff."
-		_, err := s.PostDelivery(ctx, owner, "bracken", "hollow", v.ID, "", "Workshop brief", "Sample summary from Fern and Pip.", "workshop-brief.md", base64.StdEncoding.EncodeToString([]byte("# Workshop brief\n\nConfirm the date, then prepare the brief from the latest notes.\n")), false)
+		text = "In this example, Hazel checked the notebook and Quill pulled the findings together. **The next step is to confirm the date**, then prepare the brief from the latest notes. You can open either hob’s conversation to see the handoff."
+		_, err := s.PostDelivery(ctx, owner, "bracken", "hollow", v.ID, "", "Workshop brief", "Sample summary from Hazel and Quill.", "workshop-brief.md", base64.StdEncoding.EncodeToString([]byte("# Workshop brief\n\nConfirm the date, then prepare the brief from the latest notes.\n")), false)
 		if err == nil {
 			text += " I’ve attached a copy here as well."
 		}

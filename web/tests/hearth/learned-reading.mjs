@@ -27,7 +27,7 @@ await workshop(async ({ browser, origin }) => {
     const { page } = await open([proposal("tidy", { description: "Already checked. Keeping it changes nothing." })]);
     await page.getByRole("main").getByText("Nothing changes until you choose.", { exact: true }).waitFor();
     await expect(page.getByText("Already checked.")).toHaveCount(1);
-    await expect(card(page).getByRole("region", { name: "Pip’s idea" })).toContainText("Already checked.");
+    await expect(card(page).getByRole("region", { name: "Quill’s idea" })).toContainText("Already checked.");
   });
 
   await step("L-H2 warnings stand apart, above the reason, and the rest is not called clean", async () => {
@@ -69,14 +69,14 @@ await workshop(async ({ browser, origin }) => {
     await card(page).getByText("You saved this from a job.").waitFor();
     await page.close();
     const { page: hob } = await open([proposal("tidy")]);
-    await card(hob).getByText("Pip suggested this after looking back over its work.").waitFor();
+    await card(hob).getByText("Quill suggested this after looking back over its work.").waitFor();
     await hob.close();
     const { page: unknown } = await open([proposal("tidy", { origin: undefined })]);
-    await h1(unknown, "An idea for Pip").waitFor();
+    await h1(unknown, "An idea for Quill").waitFor();
     await card(unknown).getByText("Hob doesn’t know where this came from.").waitFor();
     await unknown.close();
     const { page: change } = await open([changed("tidy")]);
-    await h1(change, "A change for Pip").waitFor();
+    await h1(change, "A change for Quill").waitFor();
     await card(change).getByText("This changes something already learned.").waitFor();
   });
 
@@ -182,7 +182,7 @@ await workshop(async ({ browser, origin }) => {
       const { page } = await open([proposal("first"), changed("second"), proposal("third", { origin: "job" })], { viewport: { width, height } });
       await card(page).getByRole("button", { name: "Proposal 1 of 3" }).click();
       const list = card(page).getByRole("list").first();
-      await expect(list.getByRole("button")).toHaveText(["firstNew, by Pip", "secondChange", "thirdNew, by you"]);
+      await expect(list.getByRole("button")).toHaveText(["firstNew, by Quill", "secondChange", "thirdNew, by you"]);
       const box = await list.boundingBox();
       assert.ok(box.x >= 0 && box.x + box.width <= width, `menu off the screen at ${width}`);
       await list.getByRole("button", { name: /^third/ }).click();

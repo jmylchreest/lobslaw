@@ -20,7 +20,7 @@ await workshop(async ({ browser, origin }) => {
   // Everything a hob wrote is shown, as text.
   {
     const { page } = await open([hostile]);
-    await page.getByRole("heading", { level: 1, name: "A change for Pip" }).waitFor();
+    await page.getByRole("heading", { level: 1, name: "A change for Quill" }).waitFor();
     await named(page, "tidy").waitFor();
     assert.equal(await page.locator("h1").count(), 1);
     await expect(card(page).locator("img, a:not(.hb-learned-jump)")).toHaveCount(0);

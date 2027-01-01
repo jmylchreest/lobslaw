@@ -3,10 +3,10 @@ import { expect } from "playwright/test";
 import { workshop } from "./workshop.mjs";
 
 const NOON = "2026-12-30T12:00:00Z", at = minutes => new Date(Date.parse(NOON) + minutes * 60_000).toISOString();
-const task = (n, state = "COMPLETED", actor = "bot:fern") => ({
+const task = (n, state = "COMPLETED", actor = "bot:hazel") => ({
   id: `task-${String(n).padStart(6, "0")}`, actor, revision: "1", state: `TASK_APPROVAL_STATE_${state}`, createdAt: at(-5), expiresAt: at(600), operation: { tool: "fetch_url" },
 });
-const work = (n, minutesAgo) => ({ id: `work-${n}`, recipient: "fern", sender: "bot:bracken", subject: `Step ${n}`, status: "completed", kind: "task", priority: 0, attempts: 1, created_at: at(-minutesAgo) });
+const work = (n, minutesAgo) => ({ id: `work-${n}`, recipient: "hazel", sender: "bot:bracken", subject: `Step ${n}`, status: "completed", kind: "task", priority: 0, attempts: 1, created_at: at(-minutesAgo) });
 
 await workshop(async ({ browser, origin, snapshot }) => {
   const quiet = { ...await snapshot(), demo: false, jobs: [], deliveries: [], artifacts: [], schedules: [], monitors: [], now: NOON, last: NOON };
@@ -51,7 +51,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
     const records = [...Array.from({ length: 1100 }, (_, n) => task(n)), task(1100, "WAITING")];
     const page = await open("/", { records: () => records });
     await expect(title(page)).toHaveText("One thing needs you.");
-    await page.getByRole("heading", { name: "Fern needs your approval" }).waitFor();
+    await page.getByRole("heading", { name: "Hazel needs your approval" }).waitFor();
     await expect(page).toHaveTitle(/^\(1\)/);
     assert.equal(page.asked.length, 12);
     page.asked.length = 0;
@@ -85,7 +85,7 @@ await workshop(async ({ browser, origin, snapshot }) => {
   {
     let known = false;
     const page = await open("/", { records: () => [task(1, "WAITING", "bot:newcomer")], bots: body => {
-      const all = body.bots ?? body, added = { ...all.find(bot => bot.id === "fern"), id: "newcomer", display_name: "Newcomer" };
+      const all = body.bots ?? body, added = { ...all.find(bot => bot.id === "hazel"), id: "newcomer", display_name: "Newcomer" };
       const now = known ? [...all, added] : all;
       known = true;
       return { json: Array.isArray(body) ? now : { ...body, bots: now } };

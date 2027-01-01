@@ -26,7 +26,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     let extra = 0;
     await besideContext.route(url => url.pathname === "/v1/bots", async route => {
       const response = await route.fetch(), body = await response.json();
-      const more = bots => [...bots, ...Array.from({ length: extra }, (_, i) => ({ ...bots.find(bot => bot.id === "fern"), id: `extra-${i}`, display_name: `Extra ${i}` }))];
+      const more = bots => [...bots, ...Array.from({ length: extra }, (_, i) => ({ ...bots.find(bot => bot.id === "hazel"), id: `extra-${i}`, display_name: `Extra ${i}` }))];
       await route.fulfill({ response, json: Array.isArray(body) ? more(body) : { ...body, bots: more(body.bots) } });
     });
     const panel = besidePage.getByRole("complementary", { name: "Chat", exact: true });
@@ -37,8 +37,8 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
 
     // A report's own hob beats one picked on Files, even lead.
     await besidePage.goto(origin + "/artifacts");
-    await inPanel("Chat with Fern").click();
-    await expect(hobName).toHaveText("Fern");
+    await inPanel("Chat with Hazel").click();
+    await expect(hobName).toHaveText("Hazel");
     await main.getByRole("link", { name: /Long brief/ }).click();
     await expect(hobName).toHaveText("Bracken");
 
@@ -67,12 +67,12 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await inPanel("Close chat").click();
     await besidePage.keyboard.press("Control+j");
     await kept("reopening the chat lost its place");
-    await inPanel("Chat with Pip").click();
+    await inPanel("Chat with Quill").click();
     await inPanel("Chat with Bracken").click();
     await kept("switching hob and back lost the chat's place");
     let loaded;
     loads = new Promise(resolve => { loaded = resolve; });
-    await inPanel("Chat with Pip").click();
+    await inPanel("Chat with Quill").click();
     await inPanel("Chat with Bracken").click();
     await panel.getByText(line, { exact: true }).waitFor();
     await expect(panel.getByText("An earlier job")).toHaveCount(0);
@@ -92,7 +92,7 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     const stays = why => expect.poll(async () => Math.abs(await doneTop() - resting) <= 3, why).toBe(true);
     await besidePage.waitForTimeout(100);
     loads = new Promise(resolve => { loaded = resolve; });
-    await inPanel("Chat with Pip").click();
+    await inPanel("Chat with Quill").click();
     await inPanel("Chat with Bracken").click();
     await done.waitFor();
     await expect(panel.getByText("An earlier job")).toHaveCount(0);
@@ -127,14 +127,14 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await inPanel("Send").click();
     await panel.locator(".msg.me").filter({ hasText: "Hello from the report" }).waitFor();
     await inPanel("Send").waitFor({ timeout: 30000 });
-    await inPanel("Chat with Fern").click();
+    await inPanel("Chat with Hazel").click();
     let release;
     const held = new Promise(resolve => { release = resolve; });
     await besideContext.route(url => url.pathname === "/v1/chat-turns", async route => {
       if (route.request().method() === "POST") await held;
       await route.fallback();
     });
-    await inPanel("Ask Fern why").first().click();
+    await inPanel("Ask Hazel why").first().click();
     await inPanel("Chat with Bracken").click();
     await besidePage.waitForTimeout(500);
     await expect(hobName, "a question for one hob took focus in another's chat").toBeFocused();
@@ -160,8 +160,8 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await panel.getByRole("textbox", { name: "Message", exact: true }).fill("Is this finished?");
     await besidePage.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Files", exact: true }).click();
     await main.getByRole("link", { name: /What people keep asking us/ }).first().click();
-    await main.getByRole("button", { name: "Ask Pip", exact: true }).click();
-    const pipVersion = Number(await main.getByLabel("Version", { exact: true }).inputValue());
+    await main.getByRole("button", { name: "Ask Quill", exact: true }).click();
+    const quillVersion = Number(await main.getByLabel("Version", { exact: true }).inputValue());
     await about(panel, "What people keep asking us").waitFor();
     await inPanel("Chat with Bracken").click();
     await about(panel, "Long brief").waitFor();
@@ -172,9 +172,9 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
     await besidePage.waitForURL(url => url.pathname === "/bots/bracken" && url.searchParams.get("report") === "long-brief" && url.searchParams.get("version") === "1");
     await about(main, "Long brief").waitFor();
     await sends(main, "long-brief", 1, "the Chat link lost the report");
-    await besidePage.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: /Pip/ }).click();
+    await besidePage.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: /Quill/ }).click();
     await about(main, "What people keep asking us").waitFor();
-    await sends(main, "support-report", pipVersion, "opening a hob from the list lost its report");
+    await sends(main, "support-report", quillVersion, "opening a hob from the list lost its report");
 
     // A link to a gone version leaves the draft's report alone.
     const follow = to => besidePage.evaluate(to => {
@@ -236,13 +236,13 @@ await workshop(async ({ browser, origin, post, snapshot }) => {
   await page.waitForURL(origin + "/artifacts/pricing-scan?version=1");
   await page.getByRole("main").getByRole("heading", { name: "Findings" }).waitFor();
   // Beside the report first, then widened to the full chat.
-  await button("Ask Fern").click();
+  await button("Ask Hazel").click();
   const reportChat = page.getByRole("complementary", { name: "Chat", exact: true });
   await reportChat.getByText("Asking about", { exact: true }).waitFor();
   await expect(reportChat.getByRole("textbox", { name: "Message" })).toBeFocused();
   await reportChat.getByRole("button", { name: "Widen chat", exact: true }).click();
   await page.getByRole("button", { name: "Put chat back beside the page", exact: true }).waitFor();
-  assert.match(page.url(), /\/bots\/fern\?report=pricing-scan&version=1$/);
+  assert.match(page.url(), /\/bots\/hazel\?report=pricing-scan&version=1$/);
   assert.equal(await message.inputValue(), "");
   await message.fill("What were the findings?");
   const reportRequest = page.waitForRequest(r => r.method() === "POST" && r.url().endsWith("/v1/chat-turns"));

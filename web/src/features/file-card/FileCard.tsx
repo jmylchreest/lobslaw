@@ -5,7 +5,7 @@ import { fileTime, type FileItem } from "../../lib/presentation";
 import { Icon } from "../../ui/icon";
 import "./file-card.css";
 
-// In the order of the drawn hobs: Bracken, Fern, Pip.
+// In the order of the drawn hobs: Bracken, Hazel, Quill.
 const TINTS = ["green", "peach", "blue"];
 
 /** A card on wide screens, a row on phones. */

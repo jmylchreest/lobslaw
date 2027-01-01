@@ -435,7 +435,7 @@ func TestQueueReclaimsOldTerminalHistoryOnly(t *testing.T) {
 
 // Files treats a report with no delivery left as archived.
 func TestFullInboxClearsOnlyArchivedDeliveries(t *testing.T) {
-	s, err := Open(t.TempDir(), SampleOptions())
+	s, err := Open(t.TempDir(), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
