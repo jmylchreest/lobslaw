@@ -124,7 +124,7 @@ export function Schedules() {
             const history = hearthHistories.get(a.id);
             const done = isFinished(a);
             const waiting = busy.has(`schedules/${a.id}`);
-            const detail = [done ? "Finished" : a.paused && "Paused", routineFrequency(a, zone), a.status !== "Queued" && a.status].filter(Boolean).join(" · ");
+            const detail = [...new Set([done ? "Finished" : a.paused && "Paused", routineFrequency(a, zone), a.status !== "Queued" && a.status])].filter(Boolean).join(" · ");
             return <Row key={a.id} lead={<HobPortrait bot={a.bot} size={38} />} title={a.title} detail={detail}
               end={!done && <Switch aria-label={a.title} aria-disabled={waiting || undefined} checked={!a.paused} onChange={on => acts("schedules", a.id, on ? "resume" : "pause")} />}>
               <p>{botName(bots, a.bot)} · Hearth schedule{history?.owner && ` · ${history.owner}`} · {(a.formats || []).map(f => f.toUpperCase()).join(" / ") || "Note in Files"}</p>

@@ -139,11 +139,11 @@ describe("schedule labels", () => {
   });
 
   it.each<[Listed, string]>([
-    [{ cadence: "daily", time: "06:30", timezone: "Asia/Tokyo" }, "Every day at 06:30 · Asia/Tokyo"],
-    [{ cadence: "once", time: "09:00", date: "2027-01-15", timezone: "America/Chicago" }, "Once, on Friday 15 January 2027, at 09:00 · America/Chicago"],
-    [{ cadence: "custom", time: "07:15", days: [4, 1], timezone: "America/Chicago" }, "On Mondays and Thursdays at 07:15 · America/Chicago"],
+    [{ cadence: "daily", time: "06:30", timezone: "Asia/Tokyo" }, "Every day at 06:30 (Asia/Tokyo)"],
+    [{ cadence: "once", time: "09:00", date: "2027-01-15", timezone: "America/Chicago" }, "Once, on Friday 15 January 2027, at 09:00 (America/Chicago)"],
+    [{ cadence: "custom", time: "07:15", days: [4, 1], timezone: "America/Chicago" }, "On Mondays and Thursdays at 07:15 (America/Chicago)"],
     // The server reads an unset zone as UTC.
-    [{ cadence: "weekdays", time: "06:30", timezone: "" }, "Every weekday at 06:30 · UTC"],
+    [{ cadence: "weekdays", time: "06:30", timezone: "" }, "Every weekday at 06:30 (UTC)"],
     // Quick runs have no time of day to misread.
     [{ cadence: "quick", time: "06:30", timezone: "Asia/Tokyo" }, "Every 30 seconds, as a test"],
   ])("names a different zone: %o as %s", (routine, label) => {
