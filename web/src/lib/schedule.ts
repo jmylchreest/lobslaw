@@ -140,7 +140,7 @@ export function routineFrequency(routine: Pick<Routine, "cadence" | "time" | "da
   const zone = routine.timezone || FALLBACK_TIMEZONE;
   const phrase = cadencePhrase({ cadence: routine.cadence, time: clockTime(routine.time), date: routine.date ?? "", days: routine.days ?? [] }) ?? routine.cadence;
   const when = phrase.charAt(0).toUpperCase() + phrase.slice(1);
-  return routine.cadence === "quick" || zone === workspaceZone ? when : `${when} · ${zone}`;
+  return routine.cadence === "quick" || zone === workspaceZone ? when : `${when} (${zone})`;
 }
 
 /** A run instant as the Summary lists it, in the schedule's zone; after a run in the same month, the month is left out. */
