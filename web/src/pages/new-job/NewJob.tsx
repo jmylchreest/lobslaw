@@ -59,7 +59,7 @@ export function JobForm({ editing, editMemory }: { editing?: Routine; editMemory
 
   const [opening] = useState(() => {
     if (editing) return { draft: { text: editing.outcome, title: editing.title, bot: editing.bot, context: editing.context,
-      formats: editing.formats, when: editing.cadence, time: clockTime(editing.time), date: editing.date, days: editing.days,
+      formats: editing.formats ?? [], when: editing.cadence, time: clockTime(editing.time), date: editing.date, days: editing.days,
       zone: editing.timezone || "UTC" } satisfies FormDraft, focus: false };
     const brought = arrival(query, memory.handover, { jobs: state.jobs ?? [], team: team?.id, demo: state.demo });
     return { draft: asRepeat(openingDraft(memory.draft, brought), query.get("repeat"), state.demo), focus: !!memory.handover };
