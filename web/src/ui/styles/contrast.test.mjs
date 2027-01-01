@@ -106,7 +106,7 @@ describe("Hob contrast", () => {
       it("checks text on solid fills, badges, counts, account initials and primary buttons", () => {
         for (const [fg, bg] of [["--hb-ember-fill-ink", "--hb-ember-fill"], ["--hb-danger-ink", "--hb-danger"],
           ["--hb-danger", "--hb-danger-light"], ["--primary-ink", "--hb-button-hover"], ["--hb-moss-deep", "--hb-moss-light"],
-          ["--hb-card", "--hb-ink"]]) {
+          ["--hb-card", "--hb-ink"], ["--hb-ink", "--hb-bar"], ["--hb-muted", "--hb-bar"], ["--hb-tint-blue-ink", "--hb-bar"], ["--hb-bar-active-ink", "--hb-bar-active"], ["--hb-ask-ink", "--hb-ask"]]) {
           expect(contrast(`var(${fg})`, `var(${bg})`, values), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
         }
         for (const selector of [".hb-count", ".hb-tab-count", ".hb-tab-count.attention", ".hb-decision-pill",
