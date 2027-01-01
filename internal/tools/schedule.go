@@ -74,7 +74,7 @@ func ScheduleToolDefs() []*types.ToolDef {
 					"name": {"type": "string", "description": "Human-readable name."},
 					"when": {"type": "string", "description": "Repeating cron expression or cadence: 'every 5m', 'daily 08:00', 'hourly'. One-time delays belong in commitment_create."},
 					"prompt": {"type": "string", "description": "Self-instruction fired each tick."},
-					"timezone": {"type": "string", "description": "IANA timezone, e.g. Europe/London. Defaults to the caller's timezone or UTC."},
+					"timezone": {"type": "string", "description": "IANA timezone, e.g. Europe/London. Leave it out to use the owner's own time zone (user_zone in current_time); never pass the server's zone. Set it only when the owner names another place."},
 					"notify_on": {"type": "string", "enum": ["always", "match", "never"], "description": "Notification policy. Default: match."}
 				},
 				"required": ["name", "when", "prompt"],
@@ -88,7 +88,7 @@ func ScheduleToolDefs() []*types.ToolDef {
 		{
 			Name: "schedule_update", Path: compute.BuiltinScheme + "schedule_update",
 			Description:      "Edit your recurring work: pause/resume with enabled, change when/prompt/notify_on, or save a bounded checkpoint of what you last processed. Checkpoints survive restarts and are provided to subsequent runs. Pausing stops future occurrences, not work already queued. Use schedule_get/list to inspect results and dispatch errors.",
-			ParametersSchema: []byte(`{"type":"object","properties":{"id":{"type":"string"},"enabled":{"type":"boolean"},"when":{"type":"string"},"timezone":{"type":"string"},"prompt":{"type":"string"},"notify_on":{"type":"string","enum":["always","match","never"]},"checkpoint":{"type":"string","description":"Progress to preserve across runs; maximum 4000 characters."}},"required":["id"],"additionalProperties":false}`),
+			ParametersSchema: []byte(`{"type":"object","properties":{"id":{"type":"string"},"enabled":{"type":"boolean"},"when":{"type":"string"},"timezone":{"type":"string","description":"Only with when. Leave it out to keep the owner's own time zone; never pass the server's zone."},"prompt":{"type":"string"},"notify_on":{"type":"string","enum":["always","match","never"]},"checkpoint":{"type":"string","description":"Progress to preserve across runs; maximum 4000 characters."}},"required":["id"],"additionalProperties":false}`),
 			RiskTier:         types.RiskReversible,
 			// Pausing and checkpoint saves stay unprompted; only edits to what a routine does or says need approval.
 			ConfirmWhenExposedArgs: []string{"prompt", "when", "notify_on"},
