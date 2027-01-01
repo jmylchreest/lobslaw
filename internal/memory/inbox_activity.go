@@ -161,6 +161,11 @@ func (s *Store) rebuildInboxActivity(tx *bolt.Tx) error {
 // Rebuild existing projections too: an older binary may have changed the source
 // records without maintaining them. This runs before publication, never on reads.
 func (s *Store) rebuildDerived(tx *bolt.Tx) error {
+	if tx.Bucket([]byte(devRetiredWaitingBucket)) != nil {
+		if err := tx.DeleteBucket([]byte(devRetiredWaitingBucket)); err != nil {
+			return err
+		}
+	}
 	if err := s.rebuildChatSchedules(tx); err != nil {
 		return err
 	}

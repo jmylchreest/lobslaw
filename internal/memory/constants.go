@@ -113,3 +113,6 @@ const ContractSessionFloor = contractSessionFloor
 
 // promptResolveAttempts bounds retries when only the delivery status changed underneath an answer.
 const promptResolveAttempts = 3
+
+// devRetiredWaitingBucket is a dev-only index from before the approvals review; never on main.
+const devRetiredWaitingBucket = "task_waiting_v1"

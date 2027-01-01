@@ -66,6 +66,10 @@ func validateStateFormat(tx *bolt.Tx, cipher *crypto.Cipher, validateRecords boo
 		if err := checkBucketAtContract(string(name), b, state.Active); err != nil {
 			return err
 		}
+		// Dev builds next-5 to next-8 wrote this derived index; open and restore drop it.
+		if string(name) == devRetiredWaitingBucket {
+			return nil
+		}
 		if !slices.Contains(allBuckets, string(name)) {
 			return fmt.Errorf("unsupported state bucket %q; use a binary supporting the source features", name)
 		}
