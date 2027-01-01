@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -64,7 +65,12 @@ func (h *TelegramHandler) withdrawPromptDecisions(ctx context.Context, chat int6
 			break
 		}
 		if receipt.MessageID != 0 {
-			if err := h.botPost(ctx, "editMessageText", map[string]any{"chat_id": chat, "message_id": receipt.MessageID, "text": "This approval is no longer waiting. If it expired or the work stopped, open the conversation and send your request again.", "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{}}}); err != nil {
+			p, err := h.cfg.Prompts.Get(strings.TrimPrefix(key, "prompt:"))
+			if err != nil && !errors.Is(err, ErrPromptNotFound) {
+				errs = append(errs, err)
+				continue
+			}
+			if err := h.botPost(ctx, "editMessageText", map[string]any{"chat_id": chat, "message_id": receipt.MessageID, "text": withdrawnPromptText(p), "reply_markup": map[string]any{"inline_keyboard": [][]map[string]string{}}}); err != nil {
 				errs = append(errs, err)
 				continue
 			}
@@ -92,14 +98,7 @@ func (h *TelegramHandler) deliverPromptDecision(ctx context.Context, chat int64,
 	if current.RaisedFor == "" || current.RaisedFor == types.AnonymousUserID || canonicalUserPrincipal(current.RaisedFor) != owner || !pendingPrompt(current) {
 		return nil
 	}
-	text := "Your approval is needed.\n" + current.Reason
-	if current.Resource != "" {
-		resource := current.Resource
-		if current.Action == "tool:exposed_turn" {
-			resource = strings.ReplaceAll(resource, "_", " ")
-		}
-		text += "\nAction: " + resource
-	}
+	text := h.promptDecisionText(ctx, current)
 	buttons := []map[string]string{{"text": "Approve", "callback_data": "decision:approve:" + p.ID}, {"text": "Deny", "callback_data": "decision:deny:" + p.ID}}
 	if len(text) > reviewInlineBytes || (current.Channel != "rest" && current.Channel != botChannel && current.Channel != "telegram") {
 		buttons = nil
@@ -158,8 +157,109 @@ func (h *TelegramHandler) handleOwnerDecision(ctx context.Context, q *tgCallback
 		h.answerCallback(q, "The decision could not be recorded. Check Requests in the console.")
 		return
 	}
-	h.answerCallback(q, "Your decision has been recorded.")
+	h.answerCallback(q, promptDecisionAnswer(p, decision))
 	h.WakeTaskDecisions()
+}
+
+func promptActionLabel(p *Prompt) string {
+	tool := p.Resource
+	if name, ok := strings.CutPrefix(p.Action, "tool:"); ok && name != "exposed_turn" && name != "exec" {
+		tool = name
+	}
+	switch tool {
+	case "commitment_create":
+		return "set a reminder"
+	case "schedule_create":
+		return "set up a schedule"
+	case "watch_create":
+		return "set up a watch"
+	case "notify", "notify_telegram":
+		return "send a message"
+	case "fetch_url":
+		return "read a web page"
+	case "web_search":
+		return "search the web"
+	case "write_file":
+		return "write a file"
+	case "edit_file":
+		return "edit a file"
+	case "shell_command":
+		return "run a shell command"
+	case "":
+		return "continue this task"
+	default:
+		return strings.ReplaceAll(tool, "_", " ")
+	}
+}
+
+func (h *TelegramHandler) promptDecisionText(ctx context.Context, p *Prompt) string {
+	name := "Your assistant"
+	botID := ""
+	if p.Channel == botChannel {
+		botID = p.SessionID
+	} else if p.Continuation != nil {
+		botID = p.Continuation.Request.BotID
+	}
+	if botID != "" && h.cfg.Bots != nil {
+		if bot, err := h.cfg.Bots.Get(ctx, botID); err == nil && bot.GetOwner() == canonicalUserPrincipal(p.RaisedFor) && strings.TrimSpace(bot.GetDisplayName()) != "" {
+			name = strings.Join(strings.Fields(bot.DisplayName), " ")
+		}
+	}
+	text := name + " wants to " + promptActionLabel(p) + "."
+	if p.Reason != "" {
+		text += "\n" + plainPromptReason(p.Reason)
+	}
+	if p.Resource != "" && p.Action != "tool:exposed_turn" && p.Action != "tool:exec" {
+		text += "\nFor: " + p.Resource
+	}
+	return text
+}
+
+func plainPromptReason(reason string) string {
+	switch reason {
+	case "this turn read untrusted content":
+		return "It read outside content first, so it’s checking with you."
+	case "this turn holds private data and read untrusted content":
+		return "It has private information and read outside content, so it’s checking with you."
+	case "budget exceeded on tool_calls":
+		return "It reached its tool call limit, so it’s checking before continuing."
+	case "budget exceeded on spend":
+		return "It reached its spending limit, so it’s checking before continuing."
+	case "budget exceeded on egress_bytes":
+		return "It reached its data transfer limit, so it’s checking before continuing."
+	}
+	if source, ok := strings.CutPrefix(reason, "this turn read untrusted content from "); ok {
+		if source == "fetch_url" {
+			return "It read a web page first (fetch_url), so it’s checking with you."
+		}
+		return "It read outside content first (" + source + "), so it’s checking with you."
+	}
+	return reason
+}
+
+func promptDecisionAnswer(p *Prompt, decision PromptDecision) string {
+	verb := "Denied"
+	if decision == PromptApproved {
+		verb = "Approved"
+	}
+	return verb + ": " + promptActionLabel(p) + "."
+}
+
+func withdrawnPromptText(p *Prompt) string {
+	if p != nil {
+		switch p.Decision {
+		case PromptApproved:
+			return "Approved"
+		case PromptDenied:
+			return "Denied"
+		case PromptTimedOut:
+			return "Expired"
+		}
+		if !p.ExpiresAt.IsZero() && !time.Now().Before(p.ExpiresAt) {
+			return "Expired"
+		}
+	}
+	return "This approval is no longer waiting. If it expired or the work stopped, open the conversation and send your request again."
 }
 
 // A working binding cannot hide another bound channel's failed delivery.
