@@ -2317,6 +2317,14 @@ func (a *Agent) logToolFailure(req ProcessMessageRequest, tool, reason string, e
 	a.cfg.Logger.Warn("agent: tool call failed", attrs...)
 }
 
+// toolCallError keeps policy diagnostics in operator logs rather than model context.
+func toolCallError(err error) string {
+	if errors.Is(err, ErrPolicyDenied) {
+		return "You don't have permission to use this tool."
+	}
+	return err.Error()
+}
+
 func (a *Agent) runToolCall(ctx context.Context, req ProcessMessageRequest, tc ToolCall) (ToolInvocation, *pendingConfirmation, error) {
 	return a.runToolCallWithPrepared(ctx, req, tc, nil)
 }
@@ -2479,7 +2487,7 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 				Resource: resource, Grantable: grantable, Labels: labels, AlwaysWithheld: alwaysWithheld(err),
 			}, nil
 		}
-		inv.Error = err.Error()
+		inv.Error = toolCallError(err)
 		a.logToolFailure(req, tc.Name, "invocation failed", -1, err.Error())
 		return inv, nil, nil
 	}
@@ -2617,6 +2625,8 @@ func (a *Agent) runSkillToolCall(ctx context.Context, req ProcessMessageRequest,
 					Resource: resource, Grantable: grantable, Labels: labels, AlwaysWithheld: alwaysWithheld(err),
 				}, nil
 			}
+			inv.Error = toolCallError(err)
+			a.logToolFailure(req, tc.Name, "skill policy refused", -1, err.Error())
 			return inv, nil, nil
 		}
 	}

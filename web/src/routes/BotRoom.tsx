@@ -1036,10 +1036,10 @@ export function Knows({ botId }: { botId: string }) {
       else await api.editMemory(botId, id, replacement.trim());
       setEditing(null);
       setDeleting(null);
-      reload();
+      await reload();
     } catch {
       setFailure("The change could not be completed. Refresh the list before trying again.");
-      reload();
+      await reload();
     } finally {
       setBusy(false);
     }
