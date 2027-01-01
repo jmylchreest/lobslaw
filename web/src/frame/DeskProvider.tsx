@@ -62,6 +62,7 @@ export interface Desk {
   check: () => Promise<void>;
   reload: () => Promise<void>;
   reloadTeam: () => Promise<void>;
+  arrive: (bot: Bot) => void;
   setRoster: (update: (bots: Bot[]) => Bot[]) => void;
   /** Shows a saved note, unless the page has read a later one. */
   showNote: (bot: string, saved: ReadNote, over: string | undefined) => void;
@@ -103,6 +104,11 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   const [roster, setRoster] = useState<Bot[]>([]);
   // Goes up when a hob changes, so slower reads are dropped.
   const rosterEpoch = useRef(0);
+  // A saved arrival stays until a list read includes it.
+  const arrivals = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    for (const id of arrivals.current) if (!roster.some(bot => bot.id === id && stillHere(bot))) arrivals.current.delete(id);
+  }, [roster]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [user, setUser] = useState("");
   const [userName, setUserName] = useState("");
@@ -200,7 +206,9 @@ export function DeskProvider({ children }: { children: ReactNode }) {
       const [bots, teams, session] = await Promise.all([api.listBots(inTime()), api.listGroups(inTime()), api.session(inTime())]);
       if (epoch === rosterEpoch.current && turn > listShown.current) {
         listShown.current = turn;
-        setRoster(old => keepChanging(bots, old));
+        for (const bot of bots) arrivals.current.delete(bot.id);
+        const pending = new Set(arrivals.current);
+        setRoster(old => keepChanging([...bots, ...old.filter(bot => pending.has(bot.id) && stillHere(bot))], old));
       }
       setGroups(teams);
       setUser(session.user_id);
@@ -216,6 +224,10 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   }, [mark]);
 
   const updateRoster = useCallback((update: (bots: Bot[]) => Bot[]) => { rosterEpoch.current++; setRoster(update); }, []);
+  const arrive = useCallback((bot: Bot) => {
+    arrivals.current.add(bot.id);
+    updateRoster(bots => [...bots.filter(other => other.id !== bot.id), bot]);
+  }, [updateRoster]);
 
   useEffect(() => {
     void loadContext();
@@ -223,7 +235,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
     const timer = setInterval(() => {
       if (document.hidden) return;
       void load();
-      if (hobsFailed.current) void loadContext();
+      if (hobsFailed.current || arrivals.current.size) void loadContext();
     }, 2200);
     return () => clearInterval(timer);
   }, [load, loadContext]);
@@ -315,7 +327,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const desk = {
     state, user, team, bots, roster, jobStops, restarting, setRestarting, coordinator, inbox: summary, approvals: summary.requests, taskRecords: approvals, work, threads, read, check,
-    reload: load, reloadTeam: loadContext, setRoster: updateRoster, showNote, mutate, setMessage, newJob, jobForm, watchForm,
+    reload: load, reloadTeam: loadContext, arrive, setRoster: updateRoster, showNote, mutate, setMessage, newJob, jobForm, watchForm,
     debug, setDebug, topActions, setTopActions, prefSaving,
     error, retry, message, groups, setGroup, userName,
     keptAdd, keptFollowUp, keptLearned,

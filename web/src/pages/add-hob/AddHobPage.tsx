@@ -16,12 +16,12 @@ function room(hobs: number) {
 }
 
 export function AddHobPage() {
-  const { team, bots, read, reloadTeam, setRoster, setMessage, keptAdd } = useDesk();
+  const { team, bots, read, reloadTeam, arrive, setMessage, keptAdd } = useDesk();
   const [params] = useSearchParams();
   return <ScenePage title="Who would you like?" intro={team && room(team.bots ?? 0)}>
     {team || read.hobs
       ? <AddHob key={team?.id} team={team} hobs={bots} asked={params.get("starter")} reload={reloadTeam} say={setMessage}
-        kept={keptAdd(team?.id ?? "")} arrive={bot => setRoster(list => [...list.filter(other => other.id !== bot.id), bot])} />
+        kept={keptAdd(team?.id ?? "")} arrive={arrive} />
       : read.hobs === undefined ? <Surface><p role="status">Checking who lives here…</p></Surface>
       : <KeepFocus><Card title="Couldn’t read your workshop" foot={<Button onClick={() => void reloadTeam()}>Try again</Button>}>
         <p>We need to know who lives here before anyone can join.</p>
