@@ -239,7 +239,7 @@
 @media (max-width: 660px) {
   .hb { --hb-gap: 6px; --hb-margin: 14px; --hb-heading-page: 28px; --hb-heading-hero: 28px; --hb-heading-report: 28px; }
   .hb-layout { display: block; min-height: auto; padding: var(--hb-gap) var(--hb-gap) calc(var(--hb-phone-bar) + 16px); }
-  .hb-layout > main { min-height: calc(100dvh - var(--hb-chrome) - var(--hb-phone-bar)); }
+  .hb-layout > main { min-height: calc(100dvh - var(--hb-chrome) - var(--hb-phone-bar) - 16px); }
   .hb-paused-note { display: block; }
   .hb-account-workshop { display: none; }
   .hb-focused .hb-top { display: none; }
