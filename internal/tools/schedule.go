@@ -161,6 +161,10 @@ func newScheduleCreateHandler(raft memoryRaftApplier) compute.BuiltinFunc {
 		if !ok || caller.Principal.IsZero() {
 			return nil, 2, errors.New("schedule_create: authenticated identity required")
 		}
+		// Bot schedules use durable inbox approvals; user schedules run unattended.
+		if caller.BotID == "" && turn.ExposureFrom(ctx) {
+			return nil, 2, errors.New("schedule_create: work cannot run unattended later after this conversation read outside content. Tell the user it can't be scheduled from this conversation; if a one-time reminder's text is already known, use commitment_create with reminder")
+		}
 		cron, err := scheduleCron(ctx, when, args["timezone"])
 		if err != nil {
 			return nil, 2, fmt.Errorf("schedule_create: %w", err)

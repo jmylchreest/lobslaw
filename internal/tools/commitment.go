@@ -120,6 +120,9 @@ func newCommitmentCreateHandler(raft memoryRaftApplier, hearthReminders bool) co
 		if prompt == "" && reminder == "" {
 			return nil, 2, errors.New("commitment_create: supply a reminder message or a prompt")
 		}
+		if prompt != "" && reminder == "" && turn.ExposureFrom(ctx) {
+			return nil, 2, errors.New("commitment_create: work cannot run unattended later after this conversation read outside content; if the reminder text is already known, call again with reminder; otherwise tell the user it can't be scheduled from this conversation")
+		}
 		userTZ := identityTimezone(ctx)
 		dueAt, err := parseWhen(when, userTZ)
 		if err != nil {

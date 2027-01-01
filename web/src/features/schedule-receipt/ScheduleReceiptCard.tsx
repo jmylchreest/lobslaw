@@ -33,7 +33,7 @@ export function ScheduleReceiptCard({ receipt, bot, timezone, stale, reload }: {
   const cadence = once ? undefined : receiptCadence(receipt.schedule);
   const zone = receiptZone(cadence?.timezone || timezone);
   const time = once ? receipt.due_at : status === "scheduled" ? receipt.next_run : undefined;
-  const label = ({ cancelled: "Cancelled", paused: "Paused", done: "Dispatched", dispatching: "Starting" } as Record<string, string>)[status];
+  const label = ({ cancelled: "Cancelled", paused: "Paused", done: "Dispatched", dispatching: "Starting", needs_approval: "Didn't run: needed your approval" } as Record<string, string>)[receipt.outcome || status];
   function act() {
     if (action) run(saveChange);
   }

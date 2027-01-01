@@ -1351,7 +1351,12 @@ func (n *Node) runTaskAsAgentTurn(ctx context.Context, task *lobslawv1.Scheduled
 		return fmt.Errorf("agent loop: %w", err)
 	}
 	if resp.NeedsConfirmation {
-		return fmt.Errorf("scheduled task %q requires interactive approval; scheduled run did not complete: %s", task.Id, resp.ConfirmationReason)
+		at := time.Now()
+		if task.NextRun != nil {
+			at = task.NextRun.AsTime()
+		}
+		n.reportScheduledApproval(ctx, &lobslawv1.AgentCommitment{Id: req.TurnID, Owner: task.Owner, CreatedFor: claims.UserID, Params: task.Params}, "scheduled task", at, req.WorkRestrictions.GetLocalOnly() || resp.WorkRestrictions.GetLocalOnly())
+		return fmt.Errorf("scheduled task %q %w; scheduled run did not complete: %s", task.Id, scheduler.ErrNeedsApproval, resp.ConfirmationReason)
 	}
 	n.log.Info("scheduler: agent task completed",
 		"task_id", task.Id,
@@ -1391,7 +1396,12 @@ func (n *Node) runCommitmentAsAgentTurn(ctx context.Context, c *lobslawv1.AgentC
 		return fmt.Errorf("agent loop: %w", err)
 	}
 	if resp.NeedsConfirmation {
-		return fmt.Errorf("commitment %q requires interactive approval; scheduled run did not complete: %s", c.Id, resp.ConfirmationReason)
+		at := time.Now()
+		if c.DueAt != nil {
+			at = c.DueAt.AsTime()
+		}
+		n.reportScheduledApproval(ctx, c, "reminder", at, req.WorkRestrictions.GetLocalOnly() || resp.WorkRestrictions.GetLocalOnly())
+		return fmt.Errorf("commitment %q %w; scheduled run did not complete: %s", c.Id, scheduler.ErrNeedsApproval, resp.ConfirmationReason)
 	}
 	if n.hearth != nil && c.Params["channel"] == "bot" && strings.TrimSpace(resp.Reply) != "" {
 		// A turn that escalated to local-only mid-flight must keep that restriction on its reply.
