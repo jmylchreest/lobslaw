@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -39,6 +40,9 @@ func OpenReplicated(dir string, opts Options, store WorkspaceStore) (*Service, e
 	return s, nil
 }
 
+// refreshEvery bounds how often a request rereads every workspace.
+const refreshEvery = 2 * time.Second
+
 // Initialize after Raft can serve writes. Do not expose or execute legacy jobs
 // until migration has committed. Existing replicated state always wins.
 func (s *Service) ready(ctx context.Context) error {
@@ -46,9 +50,17 @@ func (s *Service) ready(ctx context.Context) error {
 		return nil
 	}
 	if s.loaded.Load() {
+		// Pick up other nodes' writes, at most every refreshEvery; a failed reread keeps serving what is loaded.
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return s.loadReplicated(ctx)
+		if time.Since(s.refreshed) < refreshEvery {
+			return nil
+		}
+		s.refreshed = time.Now()
+		if err := s.loadReplicated(ctx); err != nil {
+			slog.Warn("hearth: refreshing replicated state", "err", err)
+		}
+		return nil
 	}
 	s.initMu.Lock()
 	defer s.initMu.Unlock()

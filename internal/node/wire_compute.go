@@ -1373,7 +1373,7 @@ func (n *Node) runCommitmentAsAgentTurn(ctx context.Context, c *lobslawv1.AgentC
 		}
 	}
 	if text := c.Params["reminder"]; text != "" {
-		return n.deliverHearthReminder(ctx, c, text, c.GetWorkRestrictions().GetLocalOnly() || turn.RestrictionsFrom(ctx).GetLocalOnly())
+		return n.deliverHearthReminder(ctx, c, text, c.GetWorkRestrictions().GetLocalOnly() || turn.RestrictionsFrom(ctx).GetLocalOnly(), true)
 	}
 	prompt := c.Params["prompt"]
 	if prompt == "" {
@@ -1396,7 +1396,7 @@ func (n *Node) runCommitmentAsAgentTurn(ctx context.Context, c *lobslawv1.AgentC
 	if n.hearth != nil && c.Params["channel"] == "bot" && strings.TrimSpace(resp.Reply) != "" {
 		// A turn that escalated to local-only mid-flight must keep that restriction on its reply.
 		localOnly := c.GetWorkRestrictions().GetLocalOnly() || resp.WorkRestrictions.GetLocalOnly()
-		return n.deliverHearthReminder(ctx, c, resp.Reply, localOnly)
+		return n.deliverHearthReminder(ctx, c, resp.Reply, localOnly, false)
 	}
 	n.log.Info("scheduler: agent commitment completed",
 		"commitment_id", c.Id,

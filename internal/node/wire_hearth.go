@@ -49,7 +49,8 @@ func hearthInboxID(j hearth.Job) string {
 	return id.String()
 }
 
-func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment, text string, localOnly bool) error {
+// broadcast sends a direct reminder to the owner's channels too; a prompt's reply stays in Hearth, as its turn can notify for itself.
+func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment, text string, localOnly, broadcast bool) error {
 	if n.hearth == nil || c.Params["channel"] != "bot" || c.Owner != "bot:"+c.Params["chat_id"] {
 		return errors.New("reminder has no owned Hob conversation")
 	}
@@ -57,11 +58,12 @@ func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment,
 	if err != nil || bot.GetOwner() == "" || n.identityResolver().Resolve(c.CreatedFor).String() != bot.GetOwner() {
 		return errors.New("reminder no longer belongs to this workspace")
 	}
-	_, err = n.hearth.PostReminder(ctx, bot.GetOwner(), bot.GetId(), bot.GetGroupId(), c.Id, strings.TrimSpace(text), localOnly)
+	_, created, err := n.hearth.PostReminderOnce(ctx, bot.GetOwner(), bot.GetId(), bot.GetGroupId(), c.Id, strings.TrimSpace(text), localOnly)
 	if err != nil {
 		return fmt.Errorf("node: saving reminder: %w", err)
 	}
-	if n.notifySvc != nil && !localOnly {
+	// Only the call that saved it sends it on, so a retried delivery is not sent twice; text shaped by untrusted input stays in Hearth.
+	if n.notifySvc != nil && broadcast && created && !localOnly && !c.GetUntrustedExposure() {
 		err = n.notifySvc.Send(ctx, notify.Notification{RequireAll: true, UserID: strings.TrimPrefix(bot.GetOwner(), "user:"), BotID: bot.GetId(), Body: text, Reason: "reminder"})
 		if err != nil && !errors.Is(err, notify.ErrUserUnbound) {
 			return fmt.Errorf("node: notifying reminder owner: %w", err)
@@ -148,12 +150,7 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 			if err != nil {
 				return err
 			}
-			body := j.Outcome
-			sender := operatorInboxSender
-			if scheduleID, scheduled := strings.CutPrefix(j.Origin, "schedule:"); scheduled {
-				sender = "schedule:hearth-" + scheduleID + ":always"
-				body = "This scheduled request is due now. Carry it out now; do not create another schedule or commitment. For a reminder, write the reminder itself as your final reply, not a promise to remind later. Your final reply is delivered to the owner automatically; do not duplicate it with notify.\n\n" + body
-			}
+			sender, body := n.hearthJobSender(ctx, owner, j)
 			if j.Context != "" {
 				body += "\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{Source: "job-material", Trust: promptgen.TrustUntrusted, Content: j.Context}})
 			}
@@ -345,4 +342,18 @@ func (n *Node) registerHearthProgress(h *hearth.Service) error {
 // fail closed to shared.
 func hearthJobExposed(j hearth.Job) bool {
 	return !j.OwnerWritten || j.Context != ""
+}
+
+// hearthJobSender names who a job's inbox item comes from, and frames a scheduled run's request.
+func (n *Node) hearthJobSender(ctx context.Context, owner string, j hearth.Job) (string, string) {
+	scheduleID, scheduled := strings.CutPrefix(j.Origin, "schedule:")
+	if !scheduled {
+		return operatorInboxSender, j.Outcome
+	}
+	sender := "schedule:hearth-" + scheduleID + ":always"
+	// An occurrence posted before schedules had their own sender replays under the sender it was stored with.
+	if prior, err := n.inboxSvc.Get(ctx, j.Bot, hearthInboxID(j)); err == nil && prior.Sender == operatorInboxSender && prior.RequestedBy == owner {
+		sender = operatorInboxSender
+	}
+	return sender, "This scheduled request is due now. Carry it out now; do not create another schedule or commitment. For a reminder, write the reminder itself as your final reply, not a promise to remind later. Your final reply is delivered to the owner automatically; do not duplicate it with notify.\n\n" + j.Outcome
 }

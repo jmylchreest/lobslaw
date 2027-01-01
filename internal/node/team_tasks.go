@@ -342,13 +342,8 @@ func (n *Node) reconcileTeamTask(ctx context.Context, item *pb.BotInboxItem, tas
 	}
 	switch task.State {
 	case pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED:
-		if strings.HasPrefix(item.Sender, "schedule:hearth-") {
-			for _, receipt := range task.Receipts {
-				if receipt.ExitCode != 0 || receipt.Error != "" {
-					outcome.Err = errors.New("scheduled request could not be completed; review the task before trying again")
-					break
-				}
-			}
+		if strings.HasPrefix(item.Sender, "schedule:hearth-") && scheduledRunFailed(task.Receipts) {
+			outcome.Err = errors.New("scheduled request could not be completed; review the task before trying again")
 		}
 	case pb.TaskApprovalState_TASK_APPROVAL_STATE_OUTCOME_UNKNOWN:
 		if task.Recoverable {
@@ -362,4 +357,14 @@ func (n *Node) reconcileTeamTask(ctx context.Context, item *pb.BotInboxItem, tas
 	}
 	_, err := n.inboxSvc.Resolve(ctx, item.Recipient, item.Id, outcome)
 	return err
+}
+
+// scheduledRunFailed judges a run by its last executed call, so a run that recovered from an earlier failed call still counts as done.
+func scheduledRunFailed(receipts []*pb.TurnToolInvocation) bool {
+	for _, receipt := range slices.Backward(receipts) {
+		if receipt.ExecutionStatus == turn.ReceiptExecuted {
+			return receipt.ExitCode != 0 || receipt.Error != ""
+		}
+	}
+	return false
 }
