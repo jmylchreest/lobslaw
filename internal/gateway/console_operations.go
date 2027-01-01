@@ -10,7 +10,7 @@ import (
 
 // Transport authentication supplies claims; operations repeat resource authorization.
 func (s *Server) consoleOperations() *console.Service {
-	cfg := console.Config{Bots: s.cfg.Bots, Groups: s.cfg.Groups, Inbox: s.cfg.Inbox, Transcripts: s.cfg.Transcripts, Routines: s.cfg.Routines, Memory: s.cfg.Memory, Tools: s.cfg.Tools, Plan: s.cfg.Plan, Reviews: s.cfg.Reviews, ReviewSkills: s.cfg.ReviewSkills, Prompts: consolePromptAdapter{s.cfg.Prompts}, Logger: s.log}
+	cfg := console.Config{Bots: s.cfg.Bots, Groups: s.cfg.Groups, Inbox: s.cfg.Inbox, Transcripts: s.cfg.Transcripts, Routines: s.cfg.Routines, Memory: s.cfg.Memory, Tools: s.cfg.Tools, Plan: s.cfg.Plan, Reviews: s.cfg.Reviews, ReviewSkills: s.cfg.ReviewSkills, Prompts: consolePromptAdapter{inner: s.cfg.Prompts, server: s}, Logger: s.log}
 	if s.cfg.Config != nil {
 		cfg.Chains = s.cfg.Config.Compute.Chains
 	}
@@ -42,7 +42,10 @@ func (s *Server) consoleOperationError(w http.ResponseWriter, err error, fallbac
 	s.jsonErr(w, fallback, err.Error())
 }
 
-type consolePromptAdapter struct{ inner Prompts }
+type consolePromptAdapter struct {
+	inner  Prompts
+	server *Server
+}
 
 func (a consolePromptAdapter) Get(id string) (console.PromptRecord, error) {
 	if a.inner == nil {
@@ -50,9 +53,13 @@ func (a consolePromptAdapter) Get(id string) (console.PromptRecord, error) {
 	}
 	p, err := a.inner.Get(id)
 	if err != nil {
-		return console.PromptRecord{}, err
+		if errors.Is(err, ErrPromptNotFound) {
+			return console.PromptRecord{}, err
+		}
+		a.server.log.Warn("console: read approval failed", "prompt_id", id, "err", err)
+		return console.PromptRecord{}, console.ErrUnavailable
 	}
-	return console.PromptRecord{RaisedFor: p.RaisedFor, View: console.PromptView{ID: p.ID, TurnID: p.TurnID, Reason: p.Reason, Channel: p.Channel, Decision: p.Decision.String(), CreatedAt: p.CreatedAt, ExpiresAt: p.ExpiresAt}}, nil
+	return console.PromptRecord{RaisedFor: p.RaisedFor, View: console.PromptView{Action: p.Action, Resource: p.Resource, SessionID: p.SessionID, DeliveryFailed: p.DeliveryFailed, ID: p.ID, TurnID: p.TurnID, Reason: p.Reason, Channel: p.Channel, Decision: p.Decision.String(), CreatedAt: p.CreatedAt, ExpiresAt: p.ExpiresAt}}, nil
 }
 func (a consolePromptAdapter) Resolve(id string, approve bool, scope string) error {
 	if a.inner == nil {
@@ -62,7 +69,28 @@ func (a consolePromptAdapter) Resolve(id string, approve bool, scope string) err
 	if approve {
 		decision = PromptApproved
 	}
-	return a.inner.Resolve(id, decision, ParsePromptScope(scope))
+	p, err := a.inner.Get(id)
+	if err != nil {
+		if errors.Is(err, ErrPromptNotFound) {
+			return err
+		}
+		a.server.log.Warn("console: read approval before answering failed", "prompt_id", id, "err", err)
+		return console.ErrUnavailable
+	}
+	if approve && p.Continuation != nil && !a.server.canResumePrompt(p.Channel) {
+		return console.ErrUnavailable
+	}
+	if err := a.inner.Resolve(id, decision, ParsePromptScope(scope)); err != nil {
+		if errors.Is(err, ErrPromptNotFound) || errors.Is(err, ErrPromptResolved) {
+			return err
+		}
+		a.server.log.Warn("console: recording approval answer failed", "prompt_id", id, "err", err)
+		return console.ErrUnavailable
+	}
+	if approve && p.Continuation != nil {
+		a.server.resumeResolvedPrompt(p)
+	}
+	return nil
 }
 
 func (s *Server) consolePromptError(w http.ResponseWriter, err error) {

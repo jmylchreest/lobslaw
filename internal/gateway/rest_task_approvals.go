@@ -53,7 +53,7 @@ func (s *Server) handleTaskApprovals(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		out, err = api.ListTaskApproval(r.Context(), &pb.ListTaskApprovalRequest{Owner: owner, Limit: int32(limit), AfterId: r.URL.Query().Get("after")})
+		out, err = api.ListTaskApproval(r.Context(), &pb.ListTaskApprovalRequest{Owner: owner, Limit: int32(limit), WaitingOnly: r.URL.Query().Get("waiting_only") == "true", AfterId: r.URL.Query().Get("after")})
 	} else {
 		parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 		switch {
@@ -90,20 +90,7 @@ func (s *Server) handleTaskApprovals(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		code := http.StatusServiceUnavailable
-		switch status.Code(err) {
-		case codes.NotFound:
-			code = http.StatusNotFound
-		case codes.PermissionDenied:
-			code = http.StatusForbidden
-		case codes.InvalidArgument:
-			code = http.StatusBadRequest
-		case codes.Aborted, codes.FailedPrecondition:
-			code = http.StatusConflict
-		case codes.ResourceExhausted:
-			code = http.StatusRequestEntityTooLarge
-		}
-		http.Error(w, status.Convert(err).Message(), code)
+		s.writeTaskApprovalError(w, err)
 		return
 	}
 	raw, err := protojson.Marshal(out)
@@ -153,4 +140,26 @@ func decodeTaskDecision(w http.ResponseWriter, r *http.Request) (taskDecisionBod
 		return body, 0, status.Error(codes.InvalidArgument, "valid revision required")
 	}
 	return body, revision, nil
+}
+
+func (s *Server) writeTaskApprovalError(w http.ResponseWriter, err error) {
+	code := http.StatusServiceUnavailable
+	switch status.Code(err) {
+	case codes.NotFound:
+		code = http.StatusNotFound
+	case codes.PermissionDenied:
+		code = http.StatusForbidden
+	case codes.InvalidArgument:
+		code = http.StatusBadRequest
+	case codes.Aborted, codes.FailedPrecondition:
+		code = http.StatusConflict
+	case codes.ResourceExhausted:
+		code = http.StatusRequestEntityTooLarge
+	}
+	message := status.Convert(err).Message()
+	if code == http.StatusServiceUnavailable {
+		s.log.Warn("task approvals unavailable", "err", err)
+		message = "task approvals unavailable"
+	}
+	http.Error(w, message, code)
 }

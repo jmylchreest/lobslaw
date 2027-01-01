@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -79,8 +80,10 @@ func TestTaskMessagesSayWhenPartIsHidden(t *testing.T) {
 				if _, err := h.listTasks(t.Context(), 1, "alice", ""); err != nil {
 					t.Fatal(err)
 				}
-				check("Telegram", (*messages)[0].Text)
-				check("Telegram buttons", (*messages)[1].Text)
+				// Short details share the message with the buttons.
+				for i, m := range *messages {
+					check(fmt.Sprintf("Telegram %d", i), m.Text)
+				}
 			})
 			w := httptest.NewRecorder()
 			new(WebhookHandler).writeTask(w, &pb.TaskApprovalRecord{State: pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING, Operation: tc.op})

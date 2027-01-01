@@ -147,6 +147,8 @@ type RESTConfig struct {
 	// an outbound WebSocket, which is the whole reason this channel
 	// needs no public ingress.
 	Slack *SlackHandler
+	// Signal keeps console answers attached to the channel that owns the continuation.
+	Signal *SignalHandler
 
 	// Webhooks are generic inbound-webhook channels (Zapier,
 	// IFTTT, n8n, GitHub Actions, etc.). Each is mounted at its
@@ -302,6 +304,27 @@ func NewServer(cfg RESTConfig, runner turn.Runner) *Server {
 		uploads:   newRESTUploads(cfg.IncomingDir),
 		chatTurns: chatTurns,
 	}
+	if cfg.Prompts != nil {
+		chatTurns.retirePrompt = func(ctx context.Context, owner, id string) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			p, err := cfg.Prompts.Get(id)
+			if errors.Is(err, ErrPromptNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if p.RaisedFor == "" || p.RaisedFor == types.AnonymousUserID || p.RaisedFor != owner {
+				return ErrPromptNotFound
+			}
+			if err := cfg.Prompts.Resolve(id, PromptDenied, PromptScopeOnce); err != nil && !errors.Is(err, ErrPromptResolved) {
+				return err
+			}
+			return nil
+		}
+	}
 	s.ReloadServices(cfg.Services)
 	return s
 }
@@ -385,7 +408,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if err := s.initPush(); err != nil {
 		return fmt.Errorf("rest: web push: %w", err)
 	}
-	if s.cfg.Telegram != nil && s.cfg.Telegram.NotificationsEnabled() {
+	if s.cfg.Telegram != nil && (s.cfg.Telegram.NotificationsEnabled() || s.cfg.Telegram.TaskDecisionsEnabled() || s.cfg.Telegram.promptDecisionsEnabled()) {
 		s.cfg.Telegram.cfg.NotificationBotCheck = s.validateNotificationBot
 		if s.cfg.Hearth != nil {
 			s.cfg.Telegram.cfg.NotificationHold = s.cfg.Hearth.Quiet
@@ -425,7 +448,7 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.push != nil {
 		notificationWorkers.Go(func() { s.runPush(uploadCtx) })
 	}
-	if s.cfg.Telegram != nil && s.cfg.Telegram.NotificationsEnabled() {
+	if s.cfg.Telegram != nil && (s.cfg.Telegram.NotificationsEnabled() || s.cfg.Telegram.TaskDecisionsEnabled() || s.cfg.Telegram.promptDecisionsEnabled()) {
 		notificationWorkers.Go(func() { s.runTelegramNotifications(uploadCtx) })
 	}
 
@@ -876,6 +899,15 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 
 	// Parse path: /v1/prompts/<id>[/resolve]
 	path := strings.TrimPrefix(r.URL.Path, "/v1/prompts/")
+	if path == "" && r.Method == http.MethodGet {
+		rows, err := s.consoleOperations().PendingPrompts(r.Context(), authn.Claims)
+		if err != nil {
+			s.consolePromptError(w, err)
+			return
+		}
+		respondJSON(w, http.StatusOK, rows)
+		return
+	}
 	if path == "" {
 		s.jsonErr(w, http.StatusNotFound, "missing prompt id")
 		return
@@ -919,7 +951,8 @@ func (s *Server) handlePromptGet(w http.ResponseWriter, r *http.Request, id stri
 			s.jsonErr(w, http.StatusNotFound, "prompt not found")
 			return
 		}
-		s.jsonErr(w, http.StatusInternalServerError, err.Error())
+		s.log.Warn("rest: approval request failed", "prompt_id", id, "err", err)
+		s.jsonErr(w, http.StatusServiceUnavailable, console.ErrUnavailable.Error())
 		return
 	}
 	if !s.promptVisible(p, authn) {
@@ -949,7 +982,8 @@ func (s *Server) handlePromptResolve(w http.ResponseWriter, r *http.Request, id 
 			s.jsonErr(w, http.StatusNotFound, "prompt not found")
 			return
 		}
-		s.jsonErr(w, http.StatusInternalServerError, err.Error())
+		s.log.Warn("rest: approval request failed", "prompt_id", id, "err", err)
+		s.jsonErr(w, http.StatusServiceUnavailable, console.ErrUnavailable.Error())
 		return
 	}
 	if !s.promptVisible(p, authn) {
@@ -973,7 +1007,7 @@ func (s *Server) handlePromptResolve(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 
-	if s.cfg.RequireAuth || authn.FromPeer {
+	if !callerCannotAnswerPrompts(authn.Claims) {
 		decision, scope, err := s.consoleOperations().ResolvePrompt(r.Context(), authn.Claims, id, body.Approve, body.Scope)
 		if err != nil {
 			s.consolePromptError(w, err)
@@ -994,7 +1028,8 @@ func (s *Server) handlePromptResolve(w http.ResponseWriter, r *http.Request, id 
 		case errors.Is(err, ErrPromptResolved):
 			s.jsonErr(w, http.StatusConflict, "prompt already resolved")
 		default:
-			s.jsonErr(w, http.StatusInternalServerError, err.Error())
+			s.log.Warn("rest: approval request failed", "prompt_id", id, "err", err)
+			s.jsonErr(w, http.StatusServiceUnavailable, console.ErrUnavailable.Error())
 		}
 		return
 	}

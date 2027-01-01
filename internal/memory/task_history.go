@@ -36,6 +36,9 @@ func taskHistoryKey(id string, task *pb.TaskApprovalRecord) []byte {
 // This runs inside the record's transaction, including admission and FSM CAS
 // writes. No second proposal or asynchronous projection can lag a resumed turn.
 func (s *Store) updateTaskHistory(tx *bolt.Tx, id string, raw []byte) error {
+	if err := s.updateWaitingTaskIndex(tx, id, raw); err != nil {
+		return err
+	}
 	index := tx.Bucket([]byte(bucketTaskHistory))
 	if index == nil {
 		state, err := readContract(tx)

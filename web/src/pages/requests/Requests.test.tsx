@@ -1,8 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
-import type { TaskApproval } from "../../api";
+import type { PendingDecision, TaskApproval } from "../../api";
 import { Requests } from "./Requests";
+
+const decisions = vi.hoisted(() => ({ prompts: [] as PendingDecision[], loaded: true, failed: false, check: async () => {} }));
+vi.mock("../../features/pending-decisions", async original => ({ ...await original<typeof import("../../features/pending-decisions")>(), usePendingDecisions: () => decisions }));
 
 const desk = vi.hoisted(() => ({ taskRecords: [] as unknown[], roster: [], user: "user:8805536611", userName: "Stephen", read: { approvals: true as boolean }, check: async () => {} }));
 vi.mock("../../frame/DeskProvider", () => ({ useDesk: () => desk }));
@@ -19,14 +22,15 @@ it.each([
   expect(render(`/approvals${query}`)).toContain(empty);
 });
 
-it("links every request to its page and decides nothing here", () => {
+it("links every request to its page and offers answers for waiting work", () => {
   desk.taskRecords = [record("a/b", "WAITING", "Send the summary"), record("done", "COMPLETED", "Read the rates"), record("lost", "OUTCOME_UNKNOWN", "Post it")];
   try {
     const html = render();
     expect([...html.matchAll(/<a [^>]*href="([^"]+)"[^>]*><span class="hb-btn-text">(\w+)<\/span>/g)].map(m => [m[1], m[2]]))
       .toEqual([["/approvals/a%2Fb", "Review"], ["/approvals/done", "Open"], ["/approvals/lost", "Review"]]);
     expect(html).toContain('aria-label="Review: Send the summary, fern · Needs approval"');
-    expect(html).not.toMatch(/Approve|Allow|Deny/);
+    expect(html).toContain(">Approve</button>");
+    expect(html).toContain(">Deny</button>");
     for (const [name, count] of [["All", 3], ["Needs you", 2], ["Finished", 1]]) expect(html).toContain(`>${name} ${count}</button>`);
   } finally { desk.taskRecords = []; }
 });
@@ -78,4 +82,17 @@ it("names the session owner and tidies other people's ids in request rows", () =
     expect(html).toContain("Unknown · Needs approval");
     expect(html).not.toMatch(/user:|8805536611/);
   } finally { desk.taskRecords = []; }
+});
+
+it("shows a server-held chat approval after a fresh page load, with Approve and Deny", () => {
+  decisions.prompts = [{ id: "chat-approval", turn_id: "turn", reason: "This action needs your approval.", channel: "bot", session_id: "fern", delivery_failed: true }];
+  try {
+    const html = render("/approvals?show=needs");
+    expect(html).toContain("This action needs your approval.");
+    expect(html).toMatch(/>Approve<\/button>/);
+    expect(html).toMatch(/>Deny<\/button>/);
+    expect(html).toContain("Telegram could not receive this approval.");
+    expect(html).not.toContain("Nothing is waiting on you");
+    expect(html).toContain(">Needs you 1</button>");
+  } finally { decisions.prompts = []; }
 });

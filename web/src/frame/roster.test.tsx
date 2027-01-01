@@ -210,3 +210,8 @@ it("lists job threads under the hobs in the channel list, which Inbox, Hobs and 
   expect(list).toContain('<a class="hb-thread-row attention" href="/threads/scan"><span class="hb-thread-number">HOB-142</span><span class="hb-thread-title"><bdi dir="auto">Pricing scan</bdi></span><span class="sr-only">, needs you, 1 request</span>');
   for (const route of ["/", "/hobs", "/schedules"]) expect(render(route, "waiting")).not.toContain("hb-thread-row");
 });
+
+it("shows every owned waiting decision even when its actor is outside the loaded roster", () => {
+  const task = { id: "routine-decision", actor: "bot:off-roster", revision: "8", state: "TASK_APPROVAL_STATE_WAITING", operation: { summary: "Review the prepared invocation" } };
+  expect(render("/approvals", "done", {}, "", [task])).toContain("Review the prepared invocation");
+});

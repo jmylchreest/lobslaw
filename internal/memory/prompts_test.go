@@ -432,3 +432,57 @@ type failingApplier struct{}
 func (failingApplier) ApplyOrForward(context.Context, []byte, time.Duration) (any, error) {
 	return nil, errors.New("no leader")
 }
+
+func TestKeptPromptSurvivesSweepAndDeliveryStatus(t *testing.T) {
+	t.Parallel()
+	factory := newPromptStack(t)
+	author := factory(5 * time.Minute)
+	rec, err := author.Create(&lobslawv1.PromptRecord{TurnId: "turn", Channel: "bot", SessionId: "worker", RaisedFor: "alice", KeepWaiting: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := factory(time.Minute)
+	if count, err := peer.Sweep(time.Now().Add(time.Hour)); err != nil || count != 0 {
+		t.Fatalf("owner decision expired while waiting: %d %v", count, err)
+	}
+	if err := peer.SetDeliveryFailed(rec.Id, true); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := author.Get(rec.Id)
+	if err != nil || stored.ExpiresAt != nil || !stored.DeliveryFailed || stored.Decision != lobslawv1.PromptDecision_PROMPT_DECISION_PENDING {
+		t.Fatalf("lost durable waiting state: %v %v", stored, err)
+	}
+	if _, err := peer.Resolve(rec.Id, lobslawv1.PromptDecision_PROMPT_DECISION_DENIED, lobslawv1.PromptScope_PROMPT_SCOPE_ONCE, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	if err := author.SetDeliveryFailed(rec.Id, false); err != nil {
+		t.Fatal(err)
+	}
+	stored, err = author.Get(rec.Id)
+	if err != nil || stored.Decision != lobslawv1.PromptDecision_PROMPT_DECISION_DENIED || stored.DeliveryFailed {
+		t.Fatalf("answer lost: %v %v", stored, err)
+	}
+}
+
+func TestPromptReadsDistinguishMissingInvalidAndFailedStore(t *testing.T) {
+	t.Parallel()
+	p := newPromptStack(t)(time.Minute)
+	if _, err := p.Get("missing"); !errors.Is(err, ErrPromptNotFound) {
+		t.Fatalf("missing prompt: %v", err)
+	}
+	if err := p.store.Put(BucketPrompts, "empty", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Get("empty"); !errors.Is(err, ErrPromptRecordInvalid) {
+		t.Fatalf("empty prompt treated as a record: %v", err)
+	}
+	if _, err := p.List(); !errors.Is(err, ErrPromptRecordInvalid) {
+		t.Fatalf("invalid prompt hidden by listing: %v", err)
+	}
+	if err := p.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Get("missing"); !errors.Is(err, ErrStorage) || errors.Is(err, ErrPromptNotFound) {
+		t.Fatalf("failed read treated as missing: %v", err)
+	}
+}

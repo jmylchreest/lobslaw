@@ -226,6 +226,9 @@ func (e *Executor) Invoke(ctx context.Context, req InvokeRequest) (result *Invok
 	if err := hardlineCheck(req.Params); err != nil {
 		return nil, err
 	}
+	if err := validateBuiltin(ctx, e.builtins, tool.Path, req.Params); err != nil {
+		return nil, err
+	}
 	// Keep preparation across every confirmation (including a second gate on
 	// resume). No hook or caller retains the map that will be persisted.
 	preparedParams := maps.Clone(req.Params)
@@ -283,19 +286,7 @@ func (e *Executor) Invoke(ctx context.Context, req InvokeRequest) (result *Invok
 	}
 
 	ctx = turn.WithExposureTool(ctx, tool.Name)
-	if name, isBuiltin := isBuiltinPath(tool.Path); isBuiltin {
-		result, err = e.runBuiltin(ctx, req, name)
-	} else {
-		resolvedPath, rerr := resolveToolPath(tool.Path, e.cfg.AllowedPathRoots)
-		if rerr != nil {
-			return nil, fmt.Errorf("%w: %q: %v", ErrToolPathInvalid, tool.Path, rerr)
-		}
-		argv, aerr := substituteArgv(tool.ArgvTemplate, req.Params)
-		if aerr != nil {
-			return nil, aerr
-		}
-		result, err = e.runSubprocess(ctx, req, resolvedPath, argv)
-	}
+	result, err = e.dispatchTool(ctx, req, tool)
 	if err != nil {
 		return result, err
 	}
@@ -324,6 +315,39 @@ func (e *Executor) Invoke(ctx context.Context, req InvokeRequest) (result *Invok
 	}
 
 	return result, nil
+}
+
+// validateBuiltin runs the builtin's built-in validation (if it exposes one)
+// before the tool is dispatched. A nil or non-validating dispatcher is a no-op.
+func validateBuiltin(ctx context.Context, builtins BuiltinDispatcher, path string, params map[string]string) error {
+	name, builtin := isBuiltinPath(path)
+	if !builtin {
+		return nil
+	}
+	validator, ok := builtins.(interface {
+		ValidateBuiltin(context.Context, string, map[string]string) error
+	})
+	if !ok {
+		return nil
+	}
+	return validator.ValidateBuiltin(ctx, name, maps.Clone(params))
+}
+
+// dispatchTool routes a tool call to either the in-process builtin runner or a
+// subprocess, resolving and substituting the argv for the latter.
+func (e *Executor) dispatchTool(ctx context.Context, req InvokeRequest, tool *types.ToolDef) (*InvokeResult, error) {
+	if name, isBuiltin := isBuiltinPath(tool.Path); isBuiltin {
+		return e.runBuiltin(ctx, req, name)
+	}
+	resolvedPath, rerr := resolveToolPath(tool.Path, e.cfg.AllowedPathRoots)
+	if rerr != nil {
+		return nil, fmt.Errorf("%w: %q: %v", ErrToolPathInvalid, tool.Path, rerr)
+	}
+	argv, aerr := substituteArgv(tool.ArgvTemplate, req.Params)
+	if aerr != nil {
+		return nil, aerr
+	}
+	return e.runSubprocess(ctx, req, resolvedPath, argv)
 }
 
 // runBuiltin dispatches to an in-process handler resolved via the

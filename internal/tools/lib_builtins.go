@@ -20,8 +20,9 @@ import (
 const BuiltinScheme = "builtin:"
 
 type Builtins struct {
-	mu       sync.RWMutex
-	handlers map[string]compute.BuiltinFunc
+	mu         sync.RWMutex
+	handlers   map[string]compute.BuiltinFunc
+	validators map[string]func(context.Context, map[string]string) error
 
 	// health is shared by every modality failover chain registered
 	// here. It lives on the registry rather than being threaded
@@ -139,4 +140,15 @@ func identityTimezone(ctx context.Context) string {
 		return ""
 	}
 	return identity.Timezone
+}
+
+// ValidateBuiltin checks effective arguments before a confirmation can hide a refusal.
+func (b *Builtins) ValidateBuiltin(ctx context.Context, name string, args map[string]string) error {
+	b.mu.RLock()
+	validate := b.validators[name]
+	b.mu.RUnlock()
+	if validate != nil {
+		return validate(ctx, args)
+	}
+	return nil
 }

@@ -188,24 +188,37 @@ func (h *TelegramHandler) botPost(ctx context.Context, method string, body any) 
 }
 
 func (h *TelegramHandler) botRequest(ctx context.Context, method, contentType string, body io.Reader) error {
+	_, err := h.botRequestMessage(ctx, method, contentType, body)
+	return err
+}
+
+func (h *TelegramHandler) botRequestMessage(ctx context.Context, method, contentType string, body io.Reader) (int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/bot%s/%s", h.base, h.cfg.BotToken, method), body)
 	if err != nil {
-		return err
+		return 0, fmt.Errorf("invalid Telegram review request")
 	}
 	req.Header.Set("Content-Type", contentType)
 	resp, err := h.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("review delivery failed")
+		return 0, fmt.Errorf("review delivery failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var result struct {
-		OK bool `json:"ok"`
+		OK          bool   `json:"ok"`
+		Description string `json:"description"`
+		Result      struct {
+			MessageID int64 `json:"message_id"`
+		} `json:"result"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, telegramAPIResponseMaxBytes)).Decode(&result); err != nil {
-		return fmt.Errorf("invalid Telegram response")
+		return 0, fmt.Errorf("invalid Telegram response")
+	}
+	// A retried withdrawal is complete when Telegram already changed or removed the message.
+	if method == "editMessageText" && resp.StatusCode == http.StatusBadRequest && (strings.HasPrefix(result.Description, "Bad Request: message is not modified") || result.Description == "Bad Request: message to edit not found") {
+		return 0, nil
 	}
 	if resp.StatusCode != http.StatusOK || !result.OK {
-		return fmt.Errorf("telegram did not accept the review message")
+		return 0, fmt.Errorf("telegram did not accept the review message")
 	}
-	return nil
+	return result.Result.MessageID, nil
 }

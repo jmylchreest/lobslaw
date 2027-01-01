@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/turn"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -33,6 +34,9 @@ var (
 	// under a double-tap or two channels racing, not an error worth
 	// alarming about.
 	ErrPromptResolved = turn.ErrPromptResolved
+
+	// ErrPromptRecordInvalid marks a stored prompt with a missing or mismatched identity.
+	ErrPromptRecordInvalid = errors.New("prompt: invalid stored record")
 )
 
 // DefaultPromptTTL bounds how long a question waits for an answer.
@@ -78,7 +82,7 @@ func (p *PromptStore) Create(rec *lobslawv1.PromptRecord) (*lobslawv1.PromptReco
 	}
 	out.Decision = lobslawv1.PromptDecision_PROMPT_DECISION_PENDING
 	out.CreatedAt = timestamppb.Now()
-	if out.ExpiresAt == nil {
+	if out.ExpiresAt == nil && !out.KeepWaiting {
 		out.ExpiresAt = timestamppb.New(time.Now().Add(p.ttl))
 	}
 
@@ -109,12 +113,18 @@ func (p *PromptStore) Create(rec *lobslawv1.PromptRecord) (*lobslawv1.PromptReco
 
 func (p *PromptStore) Get(id string) (*lobslawv1.PromptRecord, error) {
 	raw, err := p.store.Get(BucketPrompts, id)
-	if err != nil {
+	if errors.Is(err, types.ErrNotFound) {
 		return nil, ErrPromptNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("prompt %q: read: %w", id, err)
 	}
 	var rec lobslawv1.PromptRecord
 	if err := proto.Unmarshal(raw, &rec); err != nil {
 		return nil, fmt.Errorf("prompt %q: decode: %w", id, err)
+	}
+	if rec.Id != id {
+		return nil, fmt.Errorf("prompt %q: %w", id, ErrPromptRecordInvalid)
 	}
 	return &rec, nil
 }
@@ -360,4 +370,40 @@ func (p *PromptStore) ExpireTurn(channel, sessionID, turnID string) error {
 		}
 	}
 	return nil
+}
+
+// List returns independent records, so callers cannot mutate stored prompt state.
+func (p *PromptStore) List() ([]*lobslawv1.PromptRecord, error) {
+	records := make([]*lobslawv1.PromptRecord, 0)
+	err := p.store.ForEach(BucketPrompts, func(id string, raw []byte) error {
+		rec := new(lobslawv1.PromptRecord)
+		if err := proto.Unmarshal(raw, rec); err != nil {
+			return fmt.Errorf("prompt: decode listing: %w", err)
+		}
+		if rec.Id != id {
+			return fmt.Errorf("prompt %q: %w", id, ErrPromptRecordInvalid)
+		}
+		records = append(records, rec)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("prompt: list: %w", err)
+	}
+	return records, nil
+}
+
+// SetDeliveryFailed uses the decision's revision so a receipt cannot overwrite an answer.
+func (p *PromptStore) SetDeliveryFailed(id string, failed bool) error {
+	rec, err := p.Get(id)
+	if err != nil {
+		return err
+	}
+	if rec.DeliveryFailed == failed {
+		return nil
+	}
+	if failed && rec.Decision != lobslawv1.PromptDecision_PROMPT_DECISION_PENDING {
+		return ErrPromptResolved
+	}
+	rec.DeliveryFailed = failed
+	return p.apply(context.Background(), &lobslawv1.LogEntry{Op: lobslawv1.LogOp_LOG_OP_CLAIM, Id: id, Payload: &lobslawv1.LogEntry_Prompt{Prompt: rec}, ExpectedClaimer: rec.ClaimedBy, ExpectedRevision: &rec.Revision})
 }

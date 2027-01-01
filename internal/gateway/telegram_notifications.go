@@ -123,11 +123,24 @@ func (h *TelegramHandler) DispatchNotifications(ctx context.Context, source noti
 func (h *TelegramHandler) DispatchNotificationPages(ctx context.Context, source notify.EventPages) error {
 	h.notificationDispatchMu.Lock()
 	defer h.notificationDispatchMu.Unlock()
-	if !h.cfg.NotifyTasks || (h.cfg.Gate != nil && !h.cfg.Gate.Owned("telegram-notifications")) {
+	if (!h.cfg.NotifyTasks && !h.TaskDecisionsEnabled() && !h.promptDecisionsEnabled()) || (h.cfg.Gate != nil && !h.cfg.Gate.Owned("telegram-notifications")) {
 		return nil
 	}
 	var errs []error
 	for chat, owner := range h.cfg.NotificationRecipients {
+		if h.promptDecisionsEnabled() {
+			if err := h.dispatchPromptDecisions(ctx, chat, owner); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if h.TaskDecisionsEnabled() {
+			if err := h.dispatchTaskDecisions(ctx, chat, owner); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if !h.cfg.NotifyTasks {
+			continue
+		}
 		if err := h.dispatchChatPages(ctx, chat, owner, source); err != nil {
 			errs = append(errs, err)
 		}

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UploadsProvider } from "../components/Uploads";
 import { api } from "../api";
 import { CONTINUE_INTERRUPTED } from "../components/ChatSessions";
-import { BotRoom, composerCommands, modelRolePatch, useStoredConversation, type ConversationPresentation } from "./BotRoom";
+import { Approval, BotRoom, composerCommands, modelRolePatch, useStoredConversation, type ConversationPresentation } from "./BotRoom";
 
 const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], layout: [] as (() => void | (() => void))[], resize: undefined as (() => void) | undefined, work: [] as unknown[], loadIndex: 0 }));
 vi.mock("react", async original => ({
@@ -229,4 +229,12 @@ it("uses the session display name for the owner of a chat job card", () => {
     expect(html).toContain("asked by Stephen");
     expect(html).not.toMatch(/user:|8805536611/);
   } finally { hooks.work = []; }
+});
+
+it("shows exposure approval in plain words without its internal policy name", () => {
+  const html = renderToStaticMarkup(<Approval ask={{ id: "plain-approval", reason: "This turn read untrusted content.", action: "tool:exposed_turn", resource: "shell_command" }} onAnswered={() => {}} />);
+  expect(html).toContain("Shell command");
+  expect(html).toContain("Approve");
+  expect(html).toContain("Deny");
+  expect(html).not.toContain("tool:exposed_turn");
 });

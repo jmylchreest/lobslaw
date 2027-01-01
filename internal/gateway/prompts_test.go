@@ -409,6 +409,42 @@ func TestPromptRegistryReapExpiresPendingAndUnblocksWaiters(t *testing.T) {
 	})
 }
 
+// TestDefaultPromptTTLIsFifteenMinutes guards against expiry tightening below 15 minutes,
+// which contradicts docs/user/configuration/channels.md (claims 15m default) and breaks
+// the user-facing expectation that approvals stay live long enough to answer.
+func TestDefaultPromptTTLIsFifteenMinutes(t *testing.T) {
+	t.Parallel()
+	if DefaultPromptTTL != 15*time.Minute {
+		t.Fatalf("DefaultPromptTTL = %v, want 15m (docs say 15m)", DefaultPromptTTL)
+	}
+}
+
+func TestPromptRegistryCreateKeepsPendingAtSixMinutes(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		r := NewPromptRegistry()
+		// Create prompt with default TTL; advance clock past 5m but under 15m.
+		p, err := r.Create(NewPrompt{TurnID: "t", Reason: "r", Channel: "rest", TTL: 0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// synctest advances the virtual clock: six minutes pass so the old
+		// five-minute expiry would have fired while the fifteen-minute one has not.
+		<-time.After(6 * time.Minute)
+		snap, err := r.Get(p.ID)
+		if err != nil {
+			t.Fatalf("prompt reaped or timed out at 6m (TTL should be 15m): %v", err)
+		}
+		if snap.Decision != PromptPending {
+			t.Fatalf("prompt expired: got %s, want pending", snap.Decision)
+		}
+		untilExpiry := time.Until(snap.ExpiresAt)
+		if untilExpiry < 5*time.Minute {
+			t.Fatalf("expiresAt too soon: %v from now, want >= 5m", untilExpiry)
+		}
+	})
+}
+
 func TestPromptRegistryCreateReapsExpiredPrompts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := NewPromptRegistry()

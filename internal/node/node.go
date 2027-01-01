@@ -514,7 +514,8 @@ type Node struct {
 	promptRegistry  gateway.Prompts
 
 	// signal supervises signal-cli for a signal channel; nil without one.
-	signal *signalChannel
+	signal        *signalChannel
+	signalHandler *gateway.SignalHandler
 	// email polls the mailbox for an email channel; nil without one.
 	email *emailChannel
 

@@ -506,7 +506,7 @@ preflight = "minimax-m2.7"
 [gateway]
 enabled              = true
 http_port            = 8443
-confirmation_timeout = "5m"
+confirmation_timeout = "15m"
 # Host requests reach the container from the bridge address, and docker-compose.yml and
 # cluster.yml both publish 8443 on the host's loopback only, so the port binding does the
 # restricting. Turn this off once [auth] require_auth is on, and before publishing the

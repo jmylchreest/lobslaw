@@ -90,7 +90,11 @@ func (s *taskApprovalServer) CreateTaskApproval(ctx context.Context, q *pb.Creat
 }
 
 func (s *taskApprovalServer) PauseTaskApproval(ctx context.Context, q *pb.PauseTaskApprovalRequest) (*pb.PauseTaskApprovalResponse, error) {
-	return forwardTaskApproval(ctx, s.backend, q, s.store.PauseTaskApproval, pb.TaskApprovalServiceClient.PauseTaskApproval)
+	out, err := forwardTaskApproval(ctx, s.backend, q, s.store.PauseTaskApproval, pb.TaskApprovalServiceClient.PauseTaskApproval)
+	if err == nil && s.n.telegramHandler != nil {
+		s.n.telegramHandler.WakeTaskDecisions()
+	}
+	return out, err
 }
 
 func (s *taskApprovalServer) GetTaskApproval(ctx context.Context, q *pb.GetTaskApprovalRequest) (*pb.GetTaskApprovalResponse, error) {
@@ -102,7 +106,11 @@ func (s *taskApprovalServer) ListTaskApproval(ctx context.Context, q *pb.ListTas
 }
 
 func (s *taskApprovalServer) DecideTaskApproval(ctx context.Context, q *pb.DecideTaskApprovalRequest) (*pb.DecideTaskApprovalResponse, error) {
-	return forwardTaskApproval(ctx, s.backend, q, s.store.DecideTaskApproval, pb.TaskApprovalServiceClient.DecideTaskApproval)
+	out, err := forwardTaskApproval(ctx, s.backend, q, s.store.DecideTaskApproval, pb.TaskApprovalServiceClient.DecideTaskApproval)
+	if err == nil && s.n.telegramHandler != nil {
+		s.n.telegramHandler.WakeTaskDecisions()
+	}
+	return out, err
 }
 
 func (s *taskApprovalServer) ClaimTaskApproval(ctx context.Context, q *pb.ClaimTaskApprovalRequest) (*pb.ClaimTaskApprovalResponse, error) {
@@ -114,11 +122,19 @@ func (s *taskApprovalServer) FinishTaskApproval(ctx context.Context, q *pb.Finis
 }
 
 func (s *taskApprovalServer) CancelTaskApproval(ctx context.Context, q *pb.CancelTaskApprovalRequest) (*pb.CancelTaskApprovalResponse, error) {
-	return forwardTaskApproval(ctx, s.backend, q, s.store.CancelTaskApproval, pb.TaskApprovalServiceClient.CancelTaskApproval)
+	out, err := forwardTaskApproval(ctx, s.backend, q, s.store.CancelTaskApproval, pb.TaskApprovalServiceClient.CancelTaskApproval)
+	if err == nil && s.n.telegramHandler != nil {
+		s.n.telegramHandler.WakeTaskDecisions()
+	}
+	return out, err
 }
 
 func (s *taskApprovalServer) RecoverTaskApproval(ctx context.Context, q *pb.RecoverTaskApprovalRequest) (*pb.RecoverTaskApprovalResponse, error) {
-	return forwardTaskApproval(ctx, s.backend, q, s.store.RecoverTaskApproval, pb.TaskApprovalServiceClient.RecoverTaskApproval)
+	out, err := forwardTaskApproval(ctx, s.backend, q, s.store.RecoverTaskApproval, pb.TaskApprovalServiceClient.RecoverTaskApproval)
+	if err == nil && s.n.telegramHandler != nil {
+		s.n.telegramHandler.WakeTaskDecisions()
+	}
+	return out, err
 }
 
 func (s *taskApprovalServer) RestartTaskApproval(ctx context.Context, q *pb.RestartTaskApprovalRequest) (*pb.RestartTaskApprovalResponse, error) {

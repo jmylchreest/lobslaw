@@ -56,6 +56,9 @@ sequenceDiagram
         Server->>Prompts: Create(..., RaisedFor=claims.UserID)
         Prompts-->>Server: Prompt{ID,...}
         Server-->>Client: SSE needs_confirmation with prompt_id
+        Server->>Prompts: List owner decisions for Home and Requests
+        Server-->>Client: Waiting decisions with Approve and Deny
+        Server->>Server: Push owner-bound Telegram notice
         Client->>Server: POST /v1/prompts/id/resolve
         Server->>Runner: Resume with one-shot approval
         Runner-->>Client: final reply
@@ -83,6 +86,7 @@ User-data routes (`/v1/*` except login's Bearer exchange) return **401** when `R
 | `POST /v1/messages` | Main user entry — sends a message to the agent | 200, 400, 401, 403 (cookie CSRF), 409 (JSON confirmation needs SSE), 500, 503 (no agent) |
 | `GET  /healthz` | Liveness — process alive | 200 |
 | `GET  /readyz` | Readiness — server bound + agent configured | 200, 503 |
+| `GET /v1/prompts/` | Owner-visible waiting chat decisions, without execution continuations | 200, 401, 503 |
 | `GET  /v1/prompts/<id>` | Fetch prompt state | 200, 401, 404, 409 (expired) |
 | `POST /v1/prompts/<id>/resolve` | Approve/deny a confirmation | 200, 400, 401, 404, 409 |
 | `GET /v1/hearth/routine-history` | Owner-authorised Hearth and bot occurrence histories, with referenced execution and approvals | 200, 401, 503 |
@@ -646,7 +650,9 @@ Each prompt has:
 - `Decision` — transitions once from `Pending` to `Approved` / `Denied` / `TimedOut`. First writer wins.
 - `Scope` — `once` / `session` / `always`. Meaningless until `Decision` leaves Pending, and forced to `once` on a denial: "no, and never again" is not something any button offers.
 - `Continuation` — the paused turn (see below).
-- `ExpiresAt` — after this the prompt times out. In-memory uses a timer; raft-backed closes it when a waiter notices, with a leader-pinned sweeper as the backstop for prompts nobody is waiting on.
+- `KeepWaiting` — web chat decisions have no prompt expiry. Cancellation of the work closes them explicitly, with guidance to open the conversation and send the request again. The retained turn’s execution and credential deadlines still cancel the work.
+- `DeliveryFailed` — a fixed console notice reports a failed Telegram send; transport details remain in WARN logs. A revision-checked update cannot overwrite an answer.
+- `ExpiresAt` — for other prompts, after this the prompt times out. In-memory uses a timer; raft-backed closes it when a waiter notices, with a leader-pinned sweeper as the backstop for prompts nobody is waiting on.
 
 ### Registry semantics
 
@@ -1185,3 +1191,20 @@ configured operator can own approvals. POST returns 202 with an approval ID;
 the same secret authenticates GET outcome polling, which resumes ready work.
 See [webhook task approvals](TASK_APPROVALS.md#webhook-invocations) for authority,
 budget and checkpoint handling. Other confirmations return an explicit 409.
+
+### Owner decision surfaces
+
+Web chat confirmations are listed separately from durable task approvals through
+`GET /v1/prompts/` and the typed `QueryConsole.prompts` peer query. Both Home and
+Requests read this owner-filtered list on mount and poll it; browser chat state
+is not evidence that nothing is waiting. One-time answers use the existing prompt
+resolution endpoint. Telegram's bound-recipient dispatcher reads these same
+prompts even when ordinary task notifications are disabled, retains delivery
+receipts, retries failed sends and removes buttons when a decision closes. An unsent task
+review remains closed; its delivery warning is retained separately from its
+decision state. Journal recovery closes an interrupted turn’s own waiting prompt
+before offering a new conversation, without executing its saved work.
+
+Bot chat does not automatically attach unrelated inbox work. Explicit
+job context, attached reports, exposed recalled memory and tool output retain
+their existing trust restrictions. A selected job still receives the existing progress context.

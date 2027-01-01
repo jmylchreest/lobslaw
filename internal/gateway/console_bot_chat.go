@@ -178,14 +178,15 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 			ttl = 5 * time.Minute
 		}
 		p, perr := s.cfg.Prompts.Create(NewPrompt{
-			TurnID:    turnID,
-			Reason:    resp.ConfirmationReason,
-			Channel:   botChannel,
-			SessionID: botID,
-			TTL:       ttl,
-			Action:    resp.ConfirmationAction,
-			Resource:  resp.ConfirmationResource,
-			RaisedFor: userID,
+			KeepWaiting: true,
+			TurnID:      turnID,
+			Reason:      resp.ConfirmationReason,
+			Channel:     botChannel,
+			SessionID:   botID,
+			TTL:         ttl,
+			Action:      resp.ConfirmationAction,
+			Resource:    resp.ConfirmationResource,
+			RaisedFor:   userID,
 		})
 		if perr != nil {
 			s.log.Warn("console bot chat: prompt registration failed", "turn_id", turnID, "err", perr)
@@ -200,26 +201,32 @@ func (s *Server) runBotChat(ctx context.Context, claims *types.Claims, botID, me
 			Reason:           resp.ConfirmationReason,
 			Action:           resp.ConfirmationAction,
 			Resource:         resp.ConfirmationResource,
-			ExpiresInSeconds: int32(ttl.Seconds()),
+			ExpiresInSeconds: 0,
 		})
 
 		decision, werr := s.cfg.Prompts.Wait(ctx, p.ID)
 		werr = leaseExecutionError(ctx, werr)
 		if werr != nil {
+			s.cancelPrompt(p)
 			emit("error", &pb.ConsoleFailure{
-				Message: "the approval request was aborted: " + werr.Error(),
+				Message: approvalCancelledReply,
 			})
 			return nil
 		}
 		if decision != PromptApproved {
+			text := fmt.Sprintf("Confirmation %s: %s", decision.String(), resp.ConfirmationReason)
+			if decision == PromptTimedOut {
+				text = approvalCancelledReply
+			}
 			emit("reply", &pb.ConsoleBotReply{
-				Text:           fmt.Sprintf("Confirmation %s: %s", decision.String(), resp.ConfirmationReason),
+				Text:           text,
 				ToolsUsed:      invokedToolNames(resp.ToolCalls),
 				ToolsAttempted: unconfirmedToolNames(resp.ToolCalls),
 			})
 			return nil
 		}
 
+		emit("started", &pb.ConsoleProgress{Bot: botID, TurnId: turnID})
 		req = continuationRequest(req, resp)
 		resumeCtx := turn.WithTurnApproval(ctx, resp.ConfirmationAction, resp.ConfirmationResource)
 		resumed, rerr := s.runner.Resume(resumeCtx, req, resp.Messages)
@@ -254,11 +261,12 @@ func (s *Server) noteJobReply(userID string, job botChatJob, turnID string) erro
 
 // botChatHistory adds the visible work, a saved report and a job's context to the hob's history.
 func (s *Server) botChatHistory(ctx context.Context, claims *types.Claims, botID string, history []turn.Message, report string, job botChatJob) []turn.Message {
-	if s.cfg.Hearth != nil {
+	// Only a selected job needs inbox context; unrelated work must not taint a request.
+	if s.cfg.Hearth != nil && job.ID != "" {
 		history = s.withHearthWork(ctx, claims, botID, history)
 	}
 	if report != "" {
-		history = append(slices.Clone(history), turn.Message{Role: "user", Content: "I attached this saved report version as reference for my next message:\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{Source: "saved-report", Trust: promptgen.TrustUntrusted, Content: report}})})
+		history = append(slices.Clone(history), turn.Message{UntrustedExposure: true, Role: "user", Content: "I attached this saved report version as reference for my next message:\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{Source: "saved-report", Trust: promptgen.TrustUntrusted, Content: report}})})
 	}
 	if job.ID != "" {
 		// Job context carries hob-authored text, so it stays in an untrusted block.

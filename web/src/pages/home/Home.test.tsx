@@ -3,9 +3,13 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { matchPage } from "../../frame/page";
 import { Hearth } from "../../frame/Hearth";
+import type { PendingDecision } from "../../api";
 import type { Snapshot } from "../../lib/model";
 import type { Reads } from "../../lib/standing";
 import { pages } from "../../pages";
+
+const decisions = vi.hoisted(() => ({ prompts: [] as PendingDecision[], loaded: true, failed: false, check: async () => {} }));
+vi.mock("../../features/pending-decisions", async original => ({ ...await original<typeof import("../../features/pending-decisions")>(), usePendingDecisions: () => decisions }));
 
 const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[], phone: false, sessions: {} as object }));
 vi.mock("../../frame/useSettled", () => ({ useSettled: () => true }));
@@ -114,4 +118,19 @@ it("calls nothing clear while a read is unanswered or failed", () => {
   expect(failed).toContain("Some records did not load: task approvals, recent hob activity.");
   expect(failed).toContain("Couldn’t check what is running.");
   expect(failed).not.toContain("Nothing running.");
+});
+
+it("shows a server-held chat approval after a fresh page load, with Approve and Deny", () => {
+  decisions.prompts = [{ id: "chat-approval", turn_id: "turn", reason: "This action needs your approval.", channel: "bot", session_id: "fern", delivery_failed: true }];
+  try {
+    for (const phone of [false, true]) {
+      harness.phone = phone;
+      const html = main(render("/"));
+      expect(html).toContain("This action needs your approval.");
+      expect(html).toMatch(/>Approve<\/button>/);
+      expect(html).toMatch(/>Deny<\/button>/);
+      expect(html).toContain("Telegram could not receive this approval.");
+      expect(html).not.toContain("All clear");
+    }
+  } finally { decisions.prompts = []; }
 });
