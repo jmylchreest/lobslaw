@@ -75,7 +75,7 @@ it("draws a page added to the list at its address, titled and lit in the header"
   expect(tabs).toMatch(/<a [^>]*aria-current="page"[^>]*href="\/sample-page"[^>]*><svg.*?<\/svg><span>Sample page<\/span><\/a>/);
 });
 
-it("puts it under More on a phone, past the four tabs the bar holds", () => {
+it("puts it under More on a phone, past the tabs the bar holds", () => {
   harness.phone = true;
   const bar = render("/sample-page").match(/<nav class="hb-tabbar".*?<\/nav>/s)![0];
   expect(bar).not.toContain('href="/sample-page"');
@@ -83,6 +83,17 @@ it("puts it under More on a phone, past the four tabs the bar holds", () => {
   harness.values = [];
   const sheet = renderToStaticMarkup(<MemoryRouter><MoreSheet name="" demo places={morePages(withSample)} page={sample} onClose={vi.fn()} onSearch={vi.fn()} /></MemoryRouter>);
   expect(sheet).toMatch(/<a [^>]*aria-current="page"[^>]*href="\/sample-page"/);
+});
+
+it("puts Ask in the middle of the phone bar, between Jobs and Files", () => {
+  harness.phone = true;
+  const bar = render("/").match(/<nav class="hb-tabbar".*?<\/nav>/s)![0];
+  const stops = [...bar.matchAll(/<(a|button)\b[^>]*?(?:href="([^"]+)"|aria-haspopup)/g)].map(([, tag, href]) => tag === "button" ? "More" : href);
+  expect(stops).toHaveLength(5);
+  expect(stops.slice(0, 2)).toEqual(["/", "/jobs"]);
+  expect(stops[2]).toMatch(/^\/(bots\/|hobs$)/);
+  expect(stops.slice(3)).toEqual(["/artifacts", "More"]);
+  expect(bar).toMatch(/class="hb-tab-ask" aria-label="(Ask [^"]+|Add a hob to ask)"/);
 });
 
 it("lists it under Go to in the search bar", () => {
