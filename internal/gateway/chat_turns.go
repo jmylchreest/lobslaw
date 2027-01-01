@@ -672,6 +672,21 @@ func (t *chatTurns) noteHistory(owner, id string, seq uint64) {
 	}
 }
 
+// forget drops a conversation's finished turns, so a reload after New chat
+// does not bring the last exchange back. A running turn holds the lease
+// the reset waits for, so none is active here; any that is stays.
+func (t *chatTurns) forget(owner, bot, session string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for key, turn := range t.entries {
+		if turn.Owner != owner || turn.Bot != bot || turn.SessionID != session || activeChatTurn(turn.State) {
+			continue
+		}
+		delete(t.entries, key)
+		t.discard(turn)
+	}
+}
+
 // supersede retires the checkpoints of interrupted turns in a conversation that has moved on:
 // a resume would continue a transcript that no longer ends where the checkpoint does.
 func (t *chatTurns) supersede(owner, bot, session string) error {

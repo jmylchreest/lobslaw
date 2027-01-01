@@ -159,11 +159,8 @@ func (s *Server) handleBotChatReset(w http.ResponseWriter, r *http.Request, botI
 		s.jsonErr(w, http.StatusInternalServerError, "could not reset this conversation")
 		return
 	}
-	// Interrupted replies from the old conversation must not resume into the new one.
-	if err := s.chatTurns.supersede(userID, botID, ""); err != nil {
-		s.jsonErr(w, http.StatusInternalServerError, "could not reset this conversation")
-		return
-	}
+	// Replies from the old conversation must neither resume nor reappear in the new one.
+	s.chatTurns.forget(userID, botID, "")
 	respondJSON(w, http.StatusOK, map[string]any{"ok": true, "bot": botID})
 }
 

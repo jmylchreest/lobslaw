@@ -77,7 +77,11 @@ func (s *Server) handleChatTurns(w http.ResponseWriter, r *http.Request) {
 		if !s.chatTurnVisible(r.Context(), authn.Claims, bot, w) {
 			return
 		}
-		respondJSON(w, http.StatusOK, s.chatTurns.discover(owner, bot, session))
+		found := s.chatTurns.discover(owner, bot, session)
+		if bot != "" && session == "" && s.conversationCleared(r.Context(), SessionRef{Channel: botChannel, ChannelID: bot, UserID: owner}) {
+			found = clearedDiscovery(found)
+		}
+		respondJSON(w, http.StatusOK, found)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -519,4 +523,26 @@ func leaseLost(ctx context.Context, err error) bool {
 	}
 	st, ok := status.FromError(err)
 	return ok && st.Code() == codes.Aborted && strings.HasPrefix(st.Message(), ErrLeaseLost.Error())
+}
+
+// conversationCleared reports a hob conversation whose stored transcript is
+// empty, as after New chat. The chat journal is kept per server, so another
+// server may still hold the last exchange from before the reset.
+func (s *Server) conversationCleared(ctx context.Context, ref SessionRef) bool {
+	if s.conv == nil || s.conv.durable == nil {
+		return false
+	}
+	t, err := s.conv.durable.LoadTranscript(ctx, ref)
+	if errors.Is(err, types.ErrNotFound) {
+		return true
+	}
+	return err == nil && len(t.Messages) == 0 && t.Summary == ""
+}
+
+// clearedDiscovery keeps only a turn still running; a finished one belongs to the cleared conversation.
+func clearedDiscovery(found chatDiscovery) chatDiscovery {
+	if found.Turn != nil && activeChatTurn(found.Turn.State) {
+		return chatDiscovery{Turn: found.Turn}
+	}
+	return chatDiscovery{}
 }
