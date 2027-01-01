@@ -82,8 +82,12 @@ func (p *PromptStore) Create(rec *lobslawv1.PromptRecord) (*lobslawv1.PromptReco
 	}
 	out.Decision = lobslawv1.PromptDecision_PROMPT_DECISION_PENDING
 	out.CreatedAt = timestamppb.Now()
-	if out.ExpiresAt == nil && !out.KeepWaiting {
-		out.ExpiresAt = timestamppb.New(time.Now().Add(p.ttl))
+	if out.ExpiresAt == nil {
+		ttl := p.ttl
+		if out.KeepWaiting {
+			ttl = keepWaitingBackstop
+		}
+		out.ExpiresAt = timestamppb.New(time.Now().Add(ttl))
 	}
 
 	if err := p.put(out); err != nil {
@@ -140,40 +144,46 @@ func (p *PromptStore) Resolve(id string, decision lobslawv1.PromptDecision, scop
 		decision == lobslawv1.PromptDecision_PROMPT_DECISION_UNSPECIFIED {
 		return nil, fmt.Errorf("prompt: %s is not a resolution", decision)
 	}
-	current, err := p.Get(id)
-	if err != nil {
-		return nil, err
-	}
-	if current.Decision != lobslawv1.PromptDecision_PROMPT_DECISION_PENDING {
-		return nil, ErrPromptResolved
-	}
+	// A delivery-status write also bumps the revision, so a refused CAS on a still-pending prompt is retried.
+	for attempt := 0; ; attempt++ {
+		current, err := p.Get(id)
+		if err != nil {
+			return nil, err
+		}
+		if current.Decision != lobslawv1.PromptDecision_PROMPT_DECISION_PENDING {
+			return nil, ErrPromptResolved
+		}
 
-	updated := proto.Clone(current).(*lobslawv1.PromptRecord)
-	updated.Decision = decision
-	updated.Scope = scope
-	updated.ResolvedBy = by
-	// claimed_by is what the FSM compares. Setting it to the resolver
-	// while expecting the empty string is the whole CAS: a second
-	// resolver reads a non-empty value and its apply is refused.
-	updated.ClaimedBy = by
+		updated := proto.Clone(current).(*lobslawv1.PromptRecord)
+		updated.Decision = decision
+		updated.Scope = scope
+		updated.ResolvedBy = by
+		// claimed_by is what the FSM compares. Setting it to the resolver
+		// while expecting the empty string is the whole CAS: a second
+		// resolver reads a non-empty value and its apply is refused.
+		updated.ClaimedBy = by
 
-	entry := &lobslawv1.LogEntry{
-		Op:               lobslawv1.LogOp_LOG_OP_CLAIM,
-		Id:               id,
-		Payload:          &lobslawv1.LogEntry_Prompt{Prompt: updated},
-		ExpectedClaimer:  "",
-		ExpectedRevision: &current.Revision,
-	}
-	if err := p.apply(context.Background(), entry); err != nil {
+		entry := &lobslawv1.LogEntry{
+			Op:               lobslawv1.LogOp_LOG_OP_CLAIM,
+			Id:               id,
+			Payload:          &lobslawv1.LogEntry_Prompt{Prompt: updated},
+			ExpectedClaimer:  "",
+			ExpectedRevision: &current.Revision,
+		}
+		err = p.apply(context.Background(), entry)
+		if err == nil {
+			return updated, nil
+		}
 		// Only a refused CAS means somebody answered first. Collapsing
 		// every failure into that would tell a user "someone else
 		// already decided" when the truth was a raft timeout.
-		if errors.Is(err, ErrClaimConflict) {
+		if !errors.Is(err, ErrClaimConflict) {
+			return nil, err
+		}
+		if attempt == promptResolveAttempts-1 {
 			return nil, ErrPromptResolved
 		}
-		return nil, err
 	}
-	return updated, nil
 }
 
 // Sweep times out every prompt past its expiry and returns how many

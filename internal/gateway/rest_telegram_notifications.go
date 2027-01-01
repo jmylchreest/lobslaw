@@ -46,7 +46,7 @@ func (s *Server) telegramNotificationPage(ctx context.Context, owner, cursor str
 	kept := page.Events[:0]
 	for _, event := range page.Events {
 		if event.TaskID != "" && strings.Contains(event.ID, ":attention:") {
-			_, err := s.cfg.Telegram.cfg.TaskApprovals.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Owner: owner, Id: event.TaskID})
+			current, err := s.cfg.Telegram.cfg.TaskApprovals.GetTaskApproval(ctx, &pb.GetTaskApprovalRequest{Owner: owner, Id: event.TaskID})
 			if err != nil {
 				s.log.Warn("telegram: attention task lookup failed", "err", err)
 				if status.Code(err) != codes.NotFound && status.Code(err) != codes.PermissionDenied {
@@ -54,7 +54,8 @@ func (s *Server) telegramNotificationPage(ctx context.Context, owner, cursor str
 					continue
 				}
 			}
-			if err == nil || status.Code(err) == codes.PermissionDenied {
+			// Waiting tasks get their own decision message; a task needing recovery has none, so it still alerts here.
+			if err == nil && current.GetRecord().GetState() != pb.TaskApprovalState_TASK_APPROVAL_STATE_OUTCOME_UNKNOWN || status.Code(err) == codes.PermissionDenied {
 				continue
 			}
 		}

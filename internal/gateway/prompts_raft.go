@@ -61,7 +61,10 @@ func (r *RaftPrompts) Create(np NewPrompt) (*Prompt, error) {
 		RaisedFor: np.RaisedFor,
 		Enrolment: np.Enrolment,
 	}
-	if np.TTL > 0 && !np.KeepWaiting {
+	switch {
+	case np.KeepWaiting:
+		rec.ExpiresAt = timestamppb.New(time.Now().Add(KeepWaitingBackstop))
+	case np.TTL > 0:
 		rec.ExpiresAt = timestamppb.New(time.Now().Add(np.TTL))
 	}
 	out, err := r.store.Create(rec)

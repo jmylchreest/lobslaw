@@ -213,6 +213,7 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		lastPromptID = p.ID
 		if err := responder.Prompt(turnCtx, Confirmation{ID: p.ID, Reason: resp.ConfirmationReason, Action: resp.ConfirmationAction, Resource: resp.ConfirmationResource}); err != nil {
 			s.log.Warn("rest: send confirmation", "err", err)
+			s.cancelPrompt(p)
 			break
 		}
 
@@ -248,9 +249,9 @@ func (s *Server) runConsoleChat(reqCtx context.Context, claims *types.Claims, re
 		// The turn approval is the policy half of the same idea: the
 		// operation the user just answered for does not get asked again
 		// inside the turn they answered it in.
+		// The answer is already spent, so a gone client must not stop the approved work.
 		if err := responder.event("started", &pb.ConsoleProgress{TurnId: req.TurnID}); err != nil {
 			s.log.Warn("rest: sending approval answer", "err", err)
-			return messageResponse{}, consoleRPCError(err)
 		}
 		agentReq = continuationRequest(agentReq, resp)
 		resumeCtx := turn.WithTurnApproval(turnCtx, resp.ConfirmationAction, resp.ConfirmationResource)

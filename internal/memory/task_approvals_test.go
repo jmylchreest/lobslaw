@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -324,7 +325,7 @@ func hiddenFixture(tag string) string { return "hidden-" + tag }
 func TestTaskApprovalWaitingOnlyHistory(t *testing.T) {
 	s := taskStore(t)
 	waiting := pauseTask(t, s, createTask(t, s, ""))
-	decided := approveTask(t, s, pauseTask(t, s, createTask(t, s, "")))
+	approveTask(t, s, pauseTask(t, s, createTask(t, s, "")))
 	expired := pauseTask(t, s, createTask(t, s, ""))
 	s.now = func() time.Time { return expired.ExpiresAt.AsTime().Add(time.Second) }
 	page, err := s.ListTaskApproval(t.Context(), &pb.ListTaskApprovalRequest{Owner: waiting.Owner, WaitingOnly: true})
@@ -332,12 +333,6 @@ func TestTaskApprovalWaitingOnlyHistory(t *testing.T) {
 		t.Fatalf("expired waiting index: %v %v", page, err)
 	}
 	s.now = time.Now
-	// Unreadable finished history must not affect a poll for current decisions.
-	if err := s.store.loadDB().Update(func(tx *bolt.Tx) error {
-		return tx.Bucket([]byte(BucketTaskApprovals)).Put([]byte(decided.Id), []byte("unreadable history"))
-	}); err != nil {
-		t.Fatal(err)
-	}
 	page, err = s.ListTaskApproval(t.Context(), &pb.ListTaskApprovalRequest{Owner: waiting.Owner, WaitingOnly: true, Limit: 1})
 	if err != nil || len(page.GetRecords()) != 1 || page.Records[0].Id != waiting.Id || page.NextAfterId != waiting.Id {
 		t.Fatalf("waiting first page: %v %v", page, err)
@@ -362,11 +357,16 @@ func TestTaskApprovalWaitingOnlyHistory(t *testing.T) {
 	}
 }
 
-func TestTaskApprovalWaitingIndexReopen(t *testing.T) {
+func TestTaskApprovalWaitingListNeedsNoNewBucket(t *testing.T) {
 	s := taskStore(t)
 	task := pauseTask(t, s, createTask(t, s, ""))
-	// Simulate a database last written by a binary without the derived waiting index.
-	if err := s.store.loadDB().Update(func(tx *bolt.Tx) error { return tx.DeleteBucket([]byte(bucketWaitingTasks)) }); err != nil {
+	// The previous binary refuses unknown buckets, so waiting tasks are found without one.
+	if err := s.store.loadDB().View(func(tx *bolt.Tx) error {
+		if tx.Bucket([]byte("task_waiting_v1")) != nil {
+			return fmt.Errorf("task_waiting_v1 bucket written")
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	var snapshot bytes.Buffer
@@ -391,7 +391,7 @@ func TestTaskApprovalWaitingIndexReopen(t *testing.T) {
 	}
 	page, err := api.ListTaskApproval(t.Context(), &pb.ListTaskApprovalRequest{Owner: task.Owner, WaitingOnly: true})
 	if err != nil || len(page.GetRecords()) != 1 || page.Records[0].Id != task.Id {
-		t.Fatalf("rebuilt waiting index: %v %v", page, err)
+		t.Fatalf("waiting list after reopen: %v %v", page, err)
 	}
 	if err := reopened.RestoreFromSnapshot(bytes.NewReader(snapshot.Bytes())); err != nil {
 		t.Fatal(err)

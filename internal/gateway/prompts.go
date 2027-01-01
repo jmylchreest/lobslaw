@@ -111,7 +111,8 @@ type NewPrompt struct {
 	Channel   string
 	// ChannelID is where the resolution gets delivered. Without it a
 	// node that did not ask the question has no way to reply to it.
-	ChannelID   string
+	ChannelID string
+	// KeepWaiting holds the question open while its turn waits, up to KeepWaitingBackstop.
 	KeepWaiting bool
 	TTL         time.Duration
 
@@ -238,6 +239,9 @@ func (r *PromptRegistry) Create(np NewPrompt) (*Prompt, error) {
 	if ttl <= 0 {
 		ttl = DefaultPromptTTL
 	}
+	if np.KeepWaiting {
+		ttl = KeepWaitingBackstop
+	}
 	now := time.Now()
 	p := &Prompt{
 		ID:           id,
@@ -256,22 +260,17 @@ func (r *PromptRegistry) Create(np NewPrompt) (*Prompt, error) {
 		Decision:     PromptPending,
 		resolved:     make(chan struct{}),
 	}
-	if np.KeepWaiting {
-		p.ExpiresAt = time.Time{}
-	}
 	r.Reap()
 	r.mu.Lock()
 	r.prompts[id] = p
 	r.mu.Unlock()
 	// Auto-timeout fires a separate goroutine so Wait() callers
 	// don't need to plumb their own deadline — the registry handles it.
-	if !np.KeepWaiting {
-		time.AfterFunc(ttl, func() {
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			r.transitionLocked(p, PromptTimedOut)
-		})
-	}
+	time.AfterFunc(ttl, func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.transitionLocked(p, PromptTimedOut)
+	})
 	return p, nil
 }
 

@@ -449,7 +449,7 @@ func TestKeptPromptSurvivesSweepAndDeliveryStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored, err := author.Get(rec.Id)
-	if err != nil || stored.ExpiresAt != nil || !stored.DeliveryFailed || stored.Decision != lobslawv1.PromptDecision_PROMPT_DECISION_PENDING {
+	if err != nil || stored.ExpiresAt == nil || !stored.DeliveryFailed || stored.Decision != lobslawv1.PromptDecision_PROMPT_DECISION_PENDING {
 		t.Fatalf("lost durable waiting state: %v %v", stored, err)
 	}
 	if _, err := peer.Resolve(rec.Id, lobslawv1.PromptDecision_PROMPT_DECISION_DENIED, lobslawv1.PromptScope_PROMPT_SCOPE_ONCE, "owner"); err != nil {
@@ -484,5 +484,19 @@ func TestPromptReadsDistinguishMissingInvalidAndFailedStore(t *testing.T) {
 	}
 	if _, err := p.Get("missing"); !errors.Is(err, ErrStorage) || errors.Is(err, ErrPromptNotFound) {
 		t.Fatalf("failed read treated as missing: %v", err)
+	}
+}
+
+func TestKeptPromptBackstopRetiresLostTurn(t *testing.T) {
+	t.Parallel()
+	factory := newPromptStack(t)
+	author := factory(5 * time.Minute)
+	rec, err := author.Create(&lobslawv1.PromptRecord{TurnId: "lost", Channel: "bot", RaisedFor: "alice", KeepWaiting: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := factory(time.Minute)
+	if count, err := peer.Sweep(rec.ExpiresAt.AsTime().Add(time.Second)); err != nil || count != 1 {
+		t.Fatalf("backstop did not retire a lost turn's prompt: %d %v", count, err)
 	}
 }
