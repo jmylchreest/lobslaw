@@ -40,3 +40,12 @@
   /* The house moves up to clear the card. */
   .hb:has(.hb-gate) .hb-scenery { --scene-lift: 40vh; }
 }
+
+/* On a phone the card should not cover the house picture. */
+@media (max-width: 660px) {
+  .hb-gate { align-content: end; padding: 38vh 12px 14px; }
+  .hb-gate-card { gap: 10px; padding: 20px; }
+  .hb-gate-card .hb-wordmark img { width: 110px; }
+  .hb .hb-gate-card h1 { font-size: 36px; }
+  .hb .hb-sign-in input { min-height: 48px; font-size: 20px; }
+}
