@@ -123,6 +123,8 @@ export function Schedules() {
       setEditingRoutine(undefined);
       refresh();
       void reload();
+      // Another server may take a moment to see the change, so read again shortly.
+      setTimeout(() => { refresh(); void reload(); }, 1500);
     }} />}
     <Columns>
       <Section title={schedules.length ? "On repeat" : "Start with an example"}>
