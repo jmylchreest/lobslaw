@@ -46,5 +46,5 @@ export function receiptTime(value: string, timezone: string, now = new Date()) {
 /** A cron schedule in words, with its time zone when it names one. */
 export function cadenceText(schedule = "") {
   const { label, timezone } = receiptCadence(schedule);
-  return timezone ? `${label} · ${timezone}` : label;
+  return timezone ? `${label} (${timezone})` : label;
 }

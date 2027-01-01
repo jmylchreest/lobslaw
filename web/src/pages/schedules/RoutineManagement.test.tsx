@@ -69,7 +69,7 @@ afterEach(() => {
 it.each([false, true])("opens the routine editor and reads a fresh list after saving on phone=%s", async phone => {
   fixture.phone = phone;
   await render();
-  expect(await render()).toContain("Mondays at 09:00 · Europe/London");
+  expect(await render()).toContain("Mondays at 09:00 (Europe/London)");
   const edit = fixture.buttons.find(button => button.children === "Edit or delete");
   expect(edit).toBeDefined();
   edit!.onClick!();

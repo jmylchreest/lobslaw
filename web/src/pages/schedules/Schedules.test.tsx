@@ -211,7 +211,7 @@ it.each([false, true])("offers editing for every Hearth schedule on phone=%s", p
 it.each([false, true])("describes bot timing in words and offers its editor on phone=%s", phone => {
   fixture.phone = phone;
   const html = render({}, [{ ...botRoutine, schedule: "CRON_TZ=Europe/London 0 9 * * 1", timezone: "Europe/London" }]);
-  expect(html).toContain("Mondays at 09:00 · Europe/London");
+  expect(html).toContain("Mondays at 09:00 (Europe/London)");
   expect(html).not.toContain("CRON_TZ=");
   expect(html).not.toContain("0 9 * * 1");
   expect(html).not.toContain("Europe/London · Europe/London");
