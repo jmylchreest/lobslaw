@@ -44,6 +44,8 @@
 /* On a phone the card should not cover the house picture. */
 @media (max-width: 660px) {
   .hb-gate { align-content: end; padding: 38vh 12px 14px; }
+  /* A short phone has no room to spare above the card, so it sits at the bottom as before. */
+  @media (max-height: 720px) { .hb-gate { padding-top: 14px; } }
   .hb-gate-card { gap: 10px; padding: 20px; }
   .hb-gate-card .hb-wordmark img { width: 110px; }
   .hb .hb-gate-card h1 { font-size: 36px; }
