@@ -223,7 +223,8 @@ describe("interrupted replies", () => {
 });
 
 it.each([
-  ["notify:chief:1798649436", "Scheduled work"],
+  ["notify:chief:1798649436", "from Bracken"],
+  ["schedule:daily:always", "Scheduled work"],
   ["user:8805536611", "asked by 8805536611"],
   ["bot:chief", "asked by Bracken"],
   ["operator", "you asked for this"],
@@ -233,6 +234,15 @@ it.each([
     const html = renderToStaticMarkup(<MemoryRouter><UploadsProvider><BotRoom conversationId="bracken" onChanged={() => {}} /></UploadsProvider></MemoryRouter>);
     expect(html).toContain(label);
     expect(html).not.toMatch(/notify:|user:|1798649436/);
+  } finally { hooks.work = []; }
+});
+
+it("shows where outside work came from rather than calling it scheduled", () => {
+  hooks.work = [{ id: "hook", recipient: "bracken", sender: "service:github-hook", kind: "task", subject: "Check the build", status: "done", created_at: "2026-12-31T13:14:00Z", attempts: 1 }];
+  try {
+    const html = renderToStaticMarkup(<MemoryRouter><UploadsProvider><BotRoom conversationId="bracken" onChanged={() => {}} /></UploadsProvider></MemoryRouter>);
+    expect(html).toContain("from service:github-hook");
+    expect(html).not.toContain("Scheduled work");
   } finally { hooks.work = []; }
 });
 

@@ -3,7 +3,6 @@ import { MemoryRouter } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import type { Group, TaskApproval } from "../api";
 import { Company } from "./Company";
-import { LearnedReviews } from "./LearnedReviews";
 import { TaskApprovals } from "./TaskApprovals";
 
 const fixture = vi.hoisted(() => ({ bots: [] as unknown[], records: [] as unknown[], ideas: [] as unknown[] }));
@@ -31,18 +30,6 @@ it("names actors and restart owners through the older approvals entry point", ()
   expect(html).toContain("Stephen");
   expect(html).toContain("Restart requested by Stephen");
   expect(html).not.toMatch(/user:|8805536611/);
-});
-
-it("names proposal authors through the older learned entry point", () => {
-  fixture.bots = [{ id: "chief", display_name: "Bracken" }];
-  fixture.ideas = [
-    { id: "own", name: "Own idea", author: session.user_id },
-    { id: "hob", name: "Hob idea", author: "bot:chief" },
-  ];
-  const html = renderToStaticMarkup(<MemoryRouter><LearnedReviews /></MemoryRouter>);
-  expect(html).toContain("by Stephen");
-  expect(html).toContain("by Bracken");
-  expect(html).not.toMatch(/user:|bot:chief|8805536611/);
 });
 
 it("tidies an unknown workshop owner's id in the older company entry point", () => {

@@ -846,7 +846,9 @@ function Work({
   const requester = item.sender === "operator" ? "you asked for this"
     : item.sender.startsWith("bot:") ? `asked by ${names.get(item.sender.slice(4)) || item.sender.slice(4)}`
     : item.sender.startsWith("user:") ? `asked by ${personName(item.sender, presentation?.user, presentation?.you)}`
-    : "Scheduled work";
+    : item.sender.startsWith("notify:") ? `from ${names.get(item.sender.split(":")[1]) || item.sender.split(":")[1]}`
+    : item.sender.startsWith("schedule:") ? "Scheduled work"
+    : `from ${item.sender}`;
   const d = full ?? item;
   const returnMessage = !!presentation && (item.kind === "answer" || item.kind === "result") && item.status === "done";
   // A synchronous answer is in Body; its legacy result is a transport receipt.
