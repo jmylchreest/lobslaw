@@ -6,7 +6,7 @@ import { MascotPortrait } from "../components/Mascot";
 import { RequestActionsProvider } from "../features/request-actions";
 import { CommandBar } from "./CommandBar";
 import { isCommandShortcut } from "./commandItems";
-import { PortraitSlots, renderHearthPortrait, workshopPortraits } from "../features/hob-portrait";
+import { PortraitFaces, PortraitSlots, renderHearthPortrait, workshopFaces, workshopPortraits } from "../features/hob-portrait";
 import { Icon } from "../ui/icon";
 import { pageTitle } from "./pageTitle";
 import { NeedsYouBanner, PhoneChips } from "./PhoneBar";
@@ -67,7 +67,7 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
   if (page?.bare) return <Stage><title>{title}</title>{routes}</Stage>;
 
   return (
-    <PortraitSlots value={workshopPortraits(bots)}>
+    <PortraitSlots value={workshopPortraits(bots)}><PortraitFaces value={workshopFaces(bots, coordinator?.id)}>
       <title>{title}</title>
       <Stage className={`${mobileDetail ? "hb-focused " : ""}${chat ? "hb-chat-workspace" : ""}`.trim()}>
         <a className="hb-skip" href="#hearth-main">Skip to content</a>
@@ -113,6 +113,6 @@ export function AppFrame({ pages }: { pages: readonly Page[] }) {
         {phone && sectionNav}
         <CommandBar pages={pages} open={commandOpen} onClose={() => setCommandOpen(false)} bots={bots} coordinator={coordinator} demo={state.demo} onNewJob={newJob} />
       </Stage>
-    </PortraitSlots>
+    </PortraitFaces></PortraitSlots>
   );
 }

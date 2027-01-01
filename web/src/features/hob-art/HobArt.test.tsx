@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { Bot } from "../../api";
-import { HobPortrait, PortraitSlots, workshopCapacity, workshopPortraits } from "../hob-portrait";
+import { HobPortrait, PortraitFaces, PortraitSlots, workshopCapacity, workshopFaces, workshopPortraits } from "../hob-portrait";
 import { HobArt } from "./HobArt";
 import { painting } from "./paintings";
 
@@ -38,8 +38,11 @@ it("draws the painting for the hob's slot, as decoration", () => {
 });
 
 it("draws the small face's own artwork large where no painting is of them", () => {
-  const big = (slot: number) => renderToStaticMarkup(<PortraitSlots value={new Map([["x", slot]])}><HobArt bot="x" /></PortraitSlots>).replace(/^<div[^>]*>|<\/div>$/g, "");
-  const small = (slot: number) => renderToStaticMarkup(<HobPortrait bot="x" slot={slot} size={190} />);
-  for (let slot = 3; slot < workshopCapacity; slot++) expect(big(slot)).toBe(small(slot));
-  expect(new Set(Array.from({ length: 7 }, (_, i) => big(3 + i))).size).toBe(7);
+  const faces = workshopFaces(full);
+  for (const bot of full.slice(3)) {
+    const slots = workshopPortraits(full);
+    const big = renderToStaticMarkup(<PortraitSlots value={slots}><PortraitFaces value={faces}><HobArt bot={bot.id} /></PortraitFaces></PortraitSlots>).replace(/^<div[^>]*>|<\/div>$/g, "");
+    const small = renderToStaticMarkup(<PortraitFaces value={faces}><HobPortrait bot={bot.id} size={190} /></PortraitFaces>);
+    expect(big).toBe(small);
+  }
 });

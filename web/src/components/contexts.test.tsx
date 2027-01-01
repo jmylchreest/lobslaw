@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { BotDirectory, useBotName } from "./BotDirectory";
 import { ChatSessionsProvider, useChatSessions } from "./ChatSessions";
 import { UploadsProvider, useUploads } from "./Uploads";
-import { HobPortrait, PortraitSlots } from "../features/hob-portrait";
+import { HobPortrait, PortraitFaces } from "../features/hob-portrait";
 
 function Name({ id }: { id: string }) {
   return <span>{useBotName(id)}</span>;
@@ -46,10 +46,10 @@ describe("React 19 context providers and reads", () => {
     expect(() => renderToStaticMarkup(<Uploads />)).toThrow("UploadsProvider is required");
   });
 
-  it("reads the workshop portrait slot instead of using the id fallback", () => {
+  it("reads the workshop portrait face instead of using the id fallback", () => {
     const html = renderToStaticMarkup(
-      <PortraitSlots value={new Map([["worker", 1]])}><HobPortrait bot="worker" state="waiting" /></PortraitSlots>,
+      <PortraitFaces value={new Map([["worker", "researcher"]])}><HobPortrait bot="worker" state="waiting" /></PortraitFaces>,
     );
-    expect(html).toContain('src="/hob/fern-waiting.webp"');
+    expect(html).toContain('src="/hob/portrait-researcher.webp"');
   });
 });
