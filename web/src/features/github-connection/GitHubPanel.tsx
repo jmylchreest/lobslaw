@@ -27,6 +27,7 @@ function GitHubConnection() {
   const [status, setStatus] = useState<GitHubStatus>();
   const [info, setInfo] = useState<GitHubConnectInfo>();
   const [absent, setAbsent] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   // Not a transition, which would hold back leaving the page.
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -100,8 +101,8 @@ function GitHubConnection() {
   }
 
   const linked = !!(status?.connected || status?.pending);
-  // Disconnect and Retry go once they work, taking focus with them.
-  useEffect(() => { if (pressed.current) moveFocus(null, connect.current); }, [linked, checkError]);
+  // Buttons swap as the connection changes; focus follows to the one that replaced them.
+  useEffect(() => { if (pressed.current) moveFocus(null, connect.current); }, [linked, status?.pending, confirming, checkError]);
 
   if (absent) return <Unavailable>GitHub is not set up on this node.</Unavailable>;
   const message =
@@ -110,10 +111,15 @@ function GitHubConnection() {
     <Section title="Connected to"><section className="hb-github" aria-label="GitHub connection" aria-busy={busy}>
       <SettingRow label="GitHub" hint={status ? (status.connected ? `Connected as ${status.login}` : "Not connected") : !checkError && "Checking your connection…"}
         control={<div className="hb-github-actions">
-          <Button ref={connect} tone={linked ? "" : "primary"} busy={busy || !status || status.pending} onClick={() => manage(true)}>Connect GitHub</Button>
-          {linked && <Button busy={busy} onClick={() => manage(false)}>Disconnect</Button>}
+          {!linked && <Button ref={connect} tone="primary" busy={busy || !status} onClick={() => manage(true)}>Connect GitHub</Button>}
+          {status?.pending && <Button ref={connect} busy={busy} onClick={() => manage(false)}>Cancel</Button>}
+          {status?.connected && !status.pending && (confirming
+            ? <><Button ref={connect} tone="danger" busy={busy} onClick={() => { setConfirming(false); manage(false); }}>Disconnect</Button>
+              <Button onClick={() => { setConfirming(false); pressed.current = true; }}>Keep connected</Button></>
+            : <Button ref={connect} tone="danger" busy={busy} onClick={() => { setConfirming(true); pressed.current = true; }}>Disconnect</Button>)}
         </div>}>
-        <p>Install the GitHub App on your chosen repositories, then connect your account for your Hobs.</p>
+        {!linked && <p>Install the GitHub App on your chosen repositories, then connect your account for your Hobs.</p>}
+        {confirming && <p role="status">Your Hobs lose access to GitHub until you connect again.</p>}
         {status?.pending && (
           <div role="status">
             <p>Waiting for GitHub authorisation.</p>
