@@ -209,7 +209,7 @@ func LexicalSearch(ctx context.Context, store *Store, terms []string, limit int,
 			return nil
 		}
 		// Ownership first, as in vectorSearch: an unreadable record is never lowercased or matched.
-		if !audienceAllows(audience, entry.owner, entry.visibility, entry.sessionRef) {
+		if !audience.allowsRetention(entry.retention) || !audienceAllows(audience, entry.owner, entry.visibility, entry.sessionRef) {
 			return nil
 		}
 		// The space keeps event's last word from running into context's first.
@@ -302,6 +302,7 @@ const (
 // episodicScanEntry holds views into one record's plaintext, valid only
 // inside the ForEachBytes callback that decoded it.
 type episodicScanEntry struct {
+	retention                         lobslawv1.Retention
 	event, context, owner, sessionRef []byte
 	importance                        int32
 	tsNano                            int64
@@ -319,6 +320,8 @@ func (e *episodicScanEntry) decode(b []byte, tagFilter string) error {
 		}
 		b = f.rest
 		switch {
+		case f.is(episodicFieldRetention, protowire.VarintType):
+			e.retention = lobslawv1.Retention(f.varint)
 		case f.is(episodicFieldEvent, protowire.BytesType):
 			e.event = f.bytes
 		case f.is(episodicFieldContext, protowire.BytesType):

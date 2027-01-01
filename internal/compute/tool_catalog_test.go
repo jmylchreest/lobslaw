@@ -389,7 +389,7 @@ func pauseCatalogResolvedCase(t *testing.T, tt catalogResolvedCase) *catalogReso
 		t.Fatalf("paused = %+v, err = %v", paused, err)
 	}
 	if executed+skill.calls != 0 || len(paused.ToolCalls) != 2 || paused.ToolCalls[0].ToolName != tt.denied ||
-		!strings.Contains(paused.ToolCalls[0].Error, ErrPolicyDenied.Error()) || paused.ToolCalls[1].ToolName != tt.name {
+		paused.ToolCalls[0].Error != "You don't have permission to use this tool." || paused.ToolCalls[1].ToolName != tt.name {
 		t.Fatalf("paused calls = %+v, executions = %d", paused.ToolCalls, executed+skill.calls)
 	}
 

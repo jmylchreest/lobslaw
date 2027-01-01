@@ -159,7 +159,7 @@ func TestPreparedCallStillChecksCurrentPolicy(t *testing.T) {
 		return policy.Decision{Effect: types.EffectDeny, Reason: "revoked"}, nil
 	}
 	next, again, err := a.runToolCallWithPrepared(WithTurnApproval(context.Background(), pending.Action, pending.Resource), req, tc, inv.prepared)
-	if err != nil || again != nil || !strings.Contains(next.Error, "policy denied") {
+	if err != nil || again != nil || next.Error != "You don't have permission to use this tool." {
 		t.Fatalf("revocation bypassed: %+v %+v %v", next, again, err)
 	}
 }

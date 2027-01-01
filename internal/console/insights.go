@@ -103,6 +103,10 @@ type MemoryAPI interface {
 	RecordsForOwner(ctx context.Context, owner string, limit int) ([]MemoryRecordView, int, error)
 }
 
+type memoryControl interface {
+	ChangeMemory(ctx context.Context, owner, id string, text *string) error
+}
+
 // MemoryRecordView is one remembered thing, flattened.
 type MemoryRecordView struct {
 	ID        string   `json:"id"`
@@ -240,4 +244,23 @@ func (s *Service) Memory(ctx context.Context, claims *types.Claims, botID string
 		rows = []MemoryRecordView{}
 	}
 	return rows, total, err
+}
+
+// ChangeMemory checks the human owner before allowing changes to a hob's saved facts.
+func (s *Service) ChangeMemory(ctx context.Context, claims *types.Claims, botID, id string, text *string) error {
+	if _, err := s.ownedBot(ctx, claims, botID); err != nil {
+		return err
+	}
+	if strings.TrimSpace(id) == "" || (text != nil && strings.TrimSpace(*text) == "") {
+		return ErrInvalid
+	}
+	control, ok := s.cfg.Memory.(memoryControl)
+	if !ok {
+		return ErrUnavailable
+	}
+	if err := control.ChangeMemory(ctx, "bot:"+botID, id, text); err != nil {
+		return err
+	}
+	s.audit(claims, "memory.change", id, botID)
+	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/jmylchreest/lobslaw/internal/console"
+	"github.com/jmylchreest/lobslaw/pkg/types"
 )
 
 // RoutineAPI lists the scheduled work a principal owns. Implemented by
@@ -98,6 +99,31 @@ func (s *Server) setBotRoutineEnabled(w http.ResponseWriter, r *http.Request, bo
 
 // handleBotMemory serves GET /v1/bots/{id}/memory.
 func (s *Server) handleBotMemory(w http.ResponseWriter, r *http.Request, botID string) {
+	if r.Method == http.MethodPatch || r.Method == http.MethodDelete {
+		var body struct {
+			ID   string  `json:"id"`
+			Text *string `json:"text"`
+		}
+		if r.Method == http.MethodDelete {
+			body.ID = r.URL.Query().Get("id")
+		} else if !s.decodeConsoleJSON(w, r, &body) {
+			return
+		}
+		if !chatRequestID.MatchString(body.ID) || (r.Method == http.MethodPatch && body.Text == nil) || (r.Method == http.MethodDelete && body.Text != nil) {
+			s.jsonErr(w, http.StatusBadRequest, "choose a memory and enter a fact to save")
+			return
+		}
+		if err := s.consoleOperations().ChangeMemory(r.Context(), s.consoleClaims(r), botID, body.ID, body.Text); err != nil {
+			if errors.Is(err, types.ErrNotFound) {
+				s.jsonErr(w, http.StatusNotFound, "that memory is no longer saved")
+				return
+			}
+			s.consoleOperationError(w, err, http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Method != http.MethodGet {
 		s.jsonErr(w, http.StatusMethodNotAllowed, "GET only")
 		return

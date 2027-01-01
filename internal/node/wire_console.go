@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
@@ -257,21 +258,26 @@ func (n *Node) newRoutineLister() gateway.RoutineAPI {
 // memoryAdapter answers "what does this principal remember" by
 // scanning the episodic bucket. Same read-only reasoning as routines.
 type memoryAdapter struct {
-	store *memory.Store
+	store    *memory.Store
+	raft     memory.RaftApplier
+	embedder memory.Embedder
 }
 
-func (a *memoryAdapter) RecordsForOwner(_ context.Context, owner string, limit int) ([]gateway.MemoryRecordView, int, error) {
+func (a *memoryAdapter) RecordsForOwner(ctx context.Context, owner string, limit int) ([]gateway.MemoryRecordView, int, error) {
 	type row struct {
 		view gateway.MemoryRecordView
 		at   time.Time
 	}
 	var all []row
 	err := a.store.ForEach(memory.BucketEpisodicRecords, func(_ string, raw []byte) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		var rec lobslawv1.EpisodicRecord
 		if err := proto.Unmarshal(raw, &rec); err != nil {
 			return nil
 		}
-		if rec.GetOwner() != owner {
+		if rec.GetOwner() != owner || rec.GetRetention() == lobslawv1.Retention_RETENTION_SESSION {
 			return nil
 		}
 		view := gateway.MemoryRecordView{
@@ -290,7 +296,7 @@ func (a *memoryAdapter) RecordsForOwner(_ context.Context, owner string, limit i
 		return nil
 	})
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, a.memoryFailure(err)
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].at.After(all[j].at) })
 	total := len(all)
@@ -310,7 +316,117 @@ func (n *Node) newMemoryLister() gateway.MemoryAPI {
 	if n.store == nil {
 		return nil
 	}
-	return &memoryAdapter{store: n.store}
+	a := &memoryAdapter{store: n.store, embedder: n.embedder}
+	if n.raft != nil {
+		a.raft = n.raft
+	}
+	return a
+}
+
+// ChangeMemory removes derived recall copies as well as the saved fact being changed.
+func (a *memoryAdapter) ChangeMemory(ctx context.Context, owner, id string, text *string) error {
+	raw, err := a.store.Get(memory.BucketEpisodicRecords, id)
+	if errors.Is(err, types.ErrNotFound) {
+		return types.ErrNotFound
+	}
+	if err != nil {
+		return a.memoryFailure(err)
+	}
+	var rec lobslawv1.EpisodicRecord
+	if err := proto.Unmarshal(raw, &rec); err != nil {
+		return a.memoryFailure(err)
+	}
+	if owner == "" || rec.Owner != owner || rec.Retention == lobslawv1.Retention_RETENTION_SESSION {
+		return console.ErrForbidden
+	}
+	if a.raft == nil {
+		return console.ErrUnavailable
+	}
+	plan, err := memory.PlanForgetFor(a.store, memory.ForgetQuery{IDs: []string{id}}, memory.Everyone())
+	if err != nil {
+		return a.memoryFailure(err)
+	}
+	replacementID := ""
+	if text != nil {
+		rec.Id = ""
+		rec.Event = strings.TrimSpace(*text)
+		rec.Context = ""
+		rec.SourceIds = nil
+		rec.Timestamp = nil
+		if _, err := memory.Remember(ctx, a.raft, a.embedder, 0, &rec); err != nil {
+			return a.memoryFailure(err)
+		}
+		replacementID = rec.Id
+	}
+	removed := slices.Concat(plan.Matched, plan.Swept)
+	for _, target := range removed {
+		for _, entry := range []*lobslawv1.LogEntry{
+			{Op: lobslawv1.LogOp_LOG_OP_DELETE, Id: target, Payload: &lobslawv1.LogEntry_VectorRecord{VectorRecord: &lobslawv1.VectorRecord{Id: target}}},
+			{Op: lobslawv1.LogOp_LOG_OP_DELETE, Id: target, Payload: &lobslawv1.LogEntry_EpisodicRecord{EpisodicRecord: &lobslawv1.EpisodicRecord{Id: target}}},
+		} {
+			raw, err := proto.Marshal(entry)
+			if err != nil {
+				return a.memoryFailure(err)
+			}
+			result, err := a.raft.ApplyOrForward(ctx, raw, memory.DefaultRememberTimeout)
+			if err != nil {
+				return a.memoryFailure(err)
+			}
+			if err, ok := result.(error); ok && err != nil {
+				return a.memoryFailure(err)
+			}
+		}
+	}
+	// Forwarded writes commit on the leader before this node's memory list sees them.
+	if err := a.waitForMemoryChange(ctx, replacementID, removed); err != nil {
+		return a.memoryFailure(err)
+	}
+	return nil
+}
+
+func (a *memoryAdapter) waitForMemoryChange(ctx context.Context, replacementID string, removed []string) error {
+	ctx, cancel := context.WithTimeout(ctx, memoryChangeWaitTimeout)
+	defer cancel()
+	ticker := time.NewTicker(memoryChangePollInterval)
+	defer ticker.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		ready := true
+		if replacementID != "" {
+			if _, err := a.store.Get(memory.BucketEpisodicRecords, replacementID); errors.Is(err, types.ErrNotFound) {
+				ready = false
+			} else if err != nil {
+				return err
+			}
+		}
+		for _, id := range removed {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			for _, bucket := range []string{memory.BucketEpisodicRecords, memory.BucketVectorRecords} {
+				if _, err := a.store.Get(bucket, id); err == nil {
+					ready = false
+				} else if !errors.Is(err, types.ErrNotFound) {
+					return err
+				}
+			}
+		}
+		if ready {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+func (*memoryAdapter) memoryFailure(err error) error {
+	slog.Error("console memory change failed", "error", err)
+	return console.ErrUnavailable
 }
 
 // consoleConfigView assembles the allowlisted view /v1/config serves.

@@ -148,7 +148,7 @@ func vectorSearch(ctx context.Context, store *Store, query []float32, limit int,
 		}
 		// Ownership before anything else: a record this audience may
 		// not read should not reach scoring, let alone a result set.
-		if !audienceAllows(audience, entry.owner, entry.visibility, entry.sessionRef) {
+		if !audience.allowsRetention(entry.retention) || !audienceAllows(audience, entry.owner, entry.visibility, entry.sessionRef) {
 			return nil
 		}
 		if scopeFilter != "" && string(entry.scope) != scopeFilter {

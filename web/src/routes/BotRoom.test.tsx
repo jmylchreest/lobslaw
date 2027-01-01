@@ -311,3 +311,11 @@ describe("new chat button", () => {
     expect(chat.send).toHaveBeenCalled();
   });
 });
+
+it("opens remembered facts directly from the hob page before opening settings", () => {
+  const { tree } = room();
+  const action = findButton(tree, "What it remembers");
+  expect(action).toBeDefined();
+  expect(action?.props["aria-expanded"]).toBe(false);
+  expect(action?.props["aria-controls"]).toBe("bot-memory");
+});

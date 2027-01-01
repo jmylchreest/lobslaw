@@ -410,6 +410,10 @@ export const api = {
   memory: (botId: string) =>
     request<{ records: MemoryRecord[]; total: number }>(
       `/v1/bots/${encodeURIComponent(botId)}/memory`),
+  editMemory: (botId: string, id: string, text: string) =>
+    request<void>(`/v1/bots/${encodeURIComponent(botId)}/memory`, { method: "PATCH", body: JSON.stringify({ id, text }) }),
+  deleteMemory: (botId: string, id: string) =>
+    request<void>(`/v1/bots/${encodeURIComponent(botId)}/memory?id=${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   /** Starts a fresh conversation with this bot. */
   resetBotChat: (botId: string) =>
