@@ -295,7 +295,22 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
   useEffect(() => {
     if (settings) threadPane.current?.scrollTo({ top: 0, behavior: "auto" });
   }, [settings]);
+  const startNewChat = async () => {
+    try {
+      await api.resetBotChat(botId);
+      history(botId, []);
+      notify(`Started a new chat with ${bot?.display_name || botId}`);
+    } catch {
+      notify("Could not start a new chat");
+    }
+  };
+
   const send = (ids: string[] = [], files: MessageFile[] = []) => {
+    if (!ids.length && draft.trim() === "/new") {
+      void startNewChat();
+      setDraft("");
+      return;
+    }
     const job = presentation?.onNewJob && !ids.length ? jobCommand(draft) : undefined;
     if (job === undefined) return void sendMessage(botId, draft.trim(), bot?.display_name || botId, ids, files, presentation?.report?.reference);
     presentation!.onNewJob!(job);
@@ -369,6 +384,9 @@ export function BotRoom({ onChanged, conversationId, presentation }: { onChanged
 
   const actions = <div className="room-actions">
     {presentation?.headerActions}
+    {!presentation?.demo && <button className={presentation ? "hb-btn hb-head-btn" : "btn ghost sm"} title="Start a new conversation with this hob. Past messages stay in the room; the hob only forgets what the conversation has said." onClick={() => { void startNewChat(); }}>
+      New chat
+    </button>}
     {!presentation?.demo && <button className={presentation ? "hb-btn hb-head-btn" : "btn ghost sm"} aria-expanded={settings} aria-controls="bot-settings" onClick={() => {
       setSettings((v) => !v);
       setVisitedSettings(true);

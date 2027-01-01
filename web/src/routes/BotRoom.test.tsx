@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UploadsProvider } from "../components/Uploads";
 import { api } from "../api";
 import { CONTINUE_INTERRUPTED } from "../components/ChatSessions";
+import { Composer } from "../components/Composer";
 import { Approval, BotRoom, composerCommands, modelRolePatch, useStoredConversation, type ConversationPresentation } from "./BotRoom";
 
 const hooks = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], layout: [] as (() => void | (() => void))[], resize: undefined as (() => void) | undefined, work: [] as unknown[], loadIndex: 0 }));
@@ -24,10 +25,11 @@ const chat = vi.hoisted(() => ({
   session: { messages: [] as never[], draft: "", busy: false, interrupted: false, error: null as Error | null },
   send: vi.fn(),
   saveDraft: vi.fn(),
+  history: vi.fn(),
 }));
 vi.mock("../components/ChatSessions", async original => ({
   ...await original<typeof import("../components/ChatSessions")>(),
-  useBotChat: () => ({ session: chat.session, send: chat.send, draft: chat.saveDraft, showsReplies: () => undefined }),
+  useBotChat: () => ({ session: chat.session, send: chat.send, draft: chat.saveDraft, history: chat.history, showsReplies: () => undefined }),
 }));
 
 // The room is rendered without its children so the test can supply measured DOM geometry.
@@ -79,6 +81,19 @@ it("omits a stored review continuation from the bot chat thread", async () => {
     expect.objectContaining({ from: "bot", text: "Review complete." }),
   ]);
 });
+
+// Generic element-tree search; findButton below is the label-specific case.
+function findElement(node: ReactElement | null, match: (element: ReactElement) => boolean): ReactElement | undefined {
+  if (!node) return;
+  if (match(node)) return node;
+  const props = node.props as { children?: unknown };
+  for (const child of [props.children].flat(Infinity)) {
+    if (child && typeof child === "object" && "props" in child) {
+      const found = findElement(child as ReactElement, match);
+      if (found) return found;
+    }
+  }
+}
 
 // The error row's buttons sit in the same element tree; find them the same way.
 function findButton(node: ReactElement | null, label: string): ReactElement<Record<string, unknown>> | undefined {
@@ -188,8 +203,8 @@ describe("interrupted replies", () => {
     expect(button).toBeDefined();
     (button!.props.onClick as () => void)();
     // The draft stays as typed: only the fixed continuation is sent.
-    expect(chat.send).toHaveBeenCalledExactlyOnceWith("bracken", CONTINUE_INTERRUPTED, "Bracken", [], [], undefined, undefined, true);
     expect(chat.saveDraft).not.toHaveBeenCalled();
+    expect(chat.send).toHaveBeenCalledExactlyOnceWith("bracken", CONTINUE_INTERRUPTED, "Bracken", [], [], undefined, undefined, true);
   });
 
   it("keeps the resend button and hides Continue for an ordinary error", () => {
@@ -237,4 +252,62 @@ it("shows exposure approval in plain words without its internal policy name", ()
   expect(html).toContain("Approve");
   expect(html).toContain("Deny");
   expect(html).not.toContain("tool:exposed_turn");
+});
+
+describe("new chat button", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    chat.session = { messages: [], draft: "", busy: false, interrupted: false, error: null };
+    chat.send.mockReset();
+    chat.saveDraft.mockReset();
+    chat.history.mockReset();
+  });
+
+  it("renders the New chat button in the header", () => {
+    const { tree } = room();
+    const button = findButton(tree!, "New chat");
+    expect(button).toBeDefined();
+    expect(button!.props.title).toContain("Start a new conversation");
+  });
+
+  it("resets the conversation when the New chat button is clicked", async () => {
+    const resetSpy = vi.spyOn(api, "resetBotChat").mockResolvedValue({ ok: true, bot: "bracken" });
+    const { tree } = room();
+    const button = findButton(tree!, "New chat");
+    expect(button).toBeDefined();
+    (button!.props.onClick as () => void)();
+    // resetBotChat resolves, then history(botId, []) runs in a microtask; poll
+    // for both together so the assertion isn't racing the promise continuation.
+    await vi.waitFor(() => {
+      expect(resetSpy).toHaveBeenCalledWith("bracken");
+      expect(chat.history).toHaveBeenCalledWith("bracken", []);
+    });
+  });
+
+  // The composer's send is a form submit, so drive the onSend prop that
+  // BotRoom wires the reset interception into.
+  it("intercepts /new in the composer to reset the conversation", async () => {
+    const resetSpy = vi.spyOn(api, "resetBotChat").mockResolvedValue({ ok: true, bot: "bracken" });
+    vi.stubGlobal("document", { activeElement: null, hidden: false, body: {} });
+    chat.session.draft = "/new";
+    const { tree } = room();
+    const composer = findElement(tree!, el => el.type === Composer);
+    expect(composer).toBeDefined();
+    (composer!.props as { onSend: (ids: string[]) => void }).onSend([]);
+    await vi.waitFor(() => expect(resetSpy).toHaveBeenCalledWith("bracken"));
+    expect(chat.send).not.toHaveBeenCalled();
+    expect(chat.saveDraft).toHaveBeenCalledWith("bracken", "");
+  });
+
+  it("sends a normal message through the composer instead of resetting", async () => {
+    const resetSpy = vi.spyOn(api, "resetBotChat").mockResolvedValue({ ok: true, bot: "bracken" });
+    vi.stubGlobal("document", { activeElement: null, hidden: false, body: {} });
+    chat.session.draft = "hello hob";
+    const { tree } = room();
+    const composer = findElement(tree!, el => el.type === Composer);
+    expect(composer).toBeDefined();
+    (composer!.props as { onSend: (ids: string[]) => void }).onSend([]);
+    expect(resetSpy).not.toHaveBeenCalled();
+    expect(chat.send).toHaveBeenCalled();
+  });
 });

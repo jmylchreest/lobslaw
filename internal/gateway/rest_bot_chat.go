@@ -126,6 +126,32 @@ func (s *Server) handleBotChat(w http.ResponseWriter, r *http.Request, botID str
 
 }
 
+// handleBotChatReset serves POST /v1/bots/{id}/chat/reset — the
+// console's "/new". It forgets the caller's own conversation with the
+// bot so the next turn starts fresh, exactly as /new does on the chat
+// channels: only the model's working context is dropped, and the stored
+// transcript is left to conv.Forget's own semantics. The session key is
+// built from the caller's own claims, so the only conversation this
+// endpoint can reach is the caller's own.
+func (s *Server) handleBotChatReset(w http.ResponseWriter, r *http.Request, botID string) {
+	if r.Method != http.MethodPost {
+		s.jsonErr(w, http.StatusMethodNotAllowed, "POST")
+		return
+	}
+	// Authentication and the bot-ownership check already ran in
+	// handleBots, before this route was reached.
+	claims := s.consoleClaims(r)
+	userID := ""
+	if claims != nil {
+		userID = claims.UserID
+	}
+	if err := s.conv.Forget(r.Context(), SessionRef{Channel: botChannel, ChannelID: botID, UserID: userID}); err != nil {
+		s.jsonErr(w, http.StatusInternalServerError, "could not reset this conversation")
+		return
+	}
+	respondJSON(w, http.StatusOK, map[string]any{"ok": true, "bot": botID})
+}
+
 func botTaskCommand(message string, available bool) (string, bool, error) {
 	fields := strings.Fields(message)
 	if len(fields) == 0 || fields[0] != "/task" {
