@@ -55,7 +55,7 @@ export function Schedules() {
   const schedules = asPressed("schedules", state.schedules || [], busy).filter(a => !team || a.team === team.id)
     .sort((a, b) => clockTime(a.time).localeCompare(clockTime(b.time)) || a.title.localeCompare(b.title));
   const monitors = asPressed("monitors", state.monitors || [], busy).filter(a => !team || a.team === team.id).sort((a, b) => a.name.localeCompare(b.name));
-  const botRoutines = histories.filter(row => row.source === "bot" && (!team || !row.team || row.team === team.id)).sort((a, b) => a.title.localeCompare(b.title));
+  const botRoutines = histories.filter(row => (row.source === "bot" || row.source === "commitment") && (!team || !row.team || row.team === team.id)).sort((a, b) => a.title.localeCompare(b.title));
   const hearthHistories = new Map(histories.filter(row => row.source === "hearth").map(row => [row.id, row]));
   // Runs can outlive their jobs, so link only kept ones.
   const keptJobs = new Set((state.jobs || []).map(j => j.id));
@@ -63,7 +63,7 @@ export function Schedules() {
 
   const entries = new Map([
     ...schedules.map(a => [a.id, { title: a.title, bot: a.bot, often: cadenceShort(a) }] as const),
-    ...botRoutines.map(row => [`bot:${row.id}`, { title: row.title, bot: row.bot, often: "Bot routine" }] as const),
+    ...botRoutines.map(row => [`bot:${row.id}`, { title: row.title, bot: row.bot, often: row.source === "commitment" ? "Once" : "Bot routine" }] as const),
   ]);
   // Runs are to the minute, so the week changes no faster.
   const now = Math.floor(Date.now() / 60_000) * 60_000;
@@ -83,7 +83,7 @@ export function Schedules() {
     .concat(botRoutines.filter(row => !row.paused && row.nextRun).map(row => row.nextRun!)).sort()[0];
   const due = (at: string) => Date.parse(at) <= Date.now();
   const nextOnly = [
-    botRoutines.some(row => !row.paused) && "bot routines",
+    botRoutines.some(row => row.source === "bot" && !row.paused) && "bot routines",
     schedules.some(a => !a.paused && !isFinished(a) && nextRunOnly(a)) && "schedules in zones this browser can’t read",
   ].filter(Boolean).join(" and ");
   const weekNote = [
@@ -143,10 +143,10 @@ export function Schedules() {
             end={<ButtonLink to={`/jobs/new?example=${encodeURIComponent(s.title)}`} label={`Use ${s.title}`}>Use this</ButtonLink>} />)}
         </RowList>}</KeepFocus>
         {history === "failed" && <p role="status">Routine history is unavailable. Try again shortly.</p>}
-        <KeepFocus>{!!botRoutines.length && <Section title="Bot routines">
+        <KeepFocus>{!!botRoutines.length && <Section title="Bot routines and reminders">
           <RowList>
             {botRoutines.map(row => <Row key={row.id} lead={<HobPortrait bot={row.bot} size={38} />} title={row.title}
-              detail={[row.paused && "Paused", receiptCadence(row.schedule).label, row.timezone !== "unknown" && row.timezone].filter(Boolean).join(" · ")}>
+              detail={[row.source === "commitment" ? ["Once", row.history[0]?.outcome && capital(row.history[0].outcome)].filter(Boolean).join(" · ") : row.paused && "Paused", row.source !== "commitment" && receiptCadence(row.schedule).label, row.timezone !== "unknown" && row.timezone].filter(Boolean).join(" · ")}>
               <p>{botName(bots, row.bot)} · {personName(row.owner, user, userName, bots)}</p>
               {!row.paused && row.nextRun && <p>{due(row.nextRun) ? "Due now" : `Next run ${date(row.nextRun, zone)}`}</p>}
               <RowActions><ButtonLink to={`/bots/${encodeURIComponent(row.bot)}`}>Open hob</ButtonLink></RowActions>

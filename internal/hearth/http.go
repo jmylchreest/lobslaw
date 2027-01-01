@@ -70,7 +70,29 @@ func (s *Service) snapshot(owner string) Snapshot {
 		out.Deliveries = append(out.Deliveries, *v)
 	}
 	for _, v := range w.Schedules {
-		out.Schedules = append(out.Schedules, *v)
+		a := *v
+		if !a.Completed.IsZero() {
+			a.Next = time.Time{}
+		}
+		if j := w.Jobs[a.Last]; j != nil && j.Origin == "schedule:"+a.ID && (len(a.History) == 0 || a.History[0].Job == a.Last) {
+			switch j.State {
+			case "queued", "admitted":
+				a.Status = "Queued"
+			case "working":
+				a.Status = "Running"
+			case "waiting":
+				a.Status = "Needs approval"
+			case "delivered":
+				a.Status = "Finished"
+			case "failed":
+				a.Status = "Failed"
+			case "cancelled", "denied":
+				a.Status = "Stopped"
+			case "uncertain":
+				a.Status = "Outcome uncertain"
+			}
+		}
+		out.Schedules = append(out.Schedules, a)
 	}
 	for _, v := range w.Monitors {
 		out.Monitors = append(out.Monitors, v.Monitor)

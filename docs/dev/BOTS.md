@@ -52,6 +52,9 @@ flowchart TB
   Channel -->|binding or this user's coordinator| Groups
   Tools -->|snapshot edge and inherited ceilings; return promptguard detectors in receipt| Inbox
   Workspace[Authenticated Hearth owner workspace] -->|private audience unless the job carries outside material| Inbox
+  Workspace -->|scheduled occurrence with always notification marker| Scheduled[Execute saved request now]
+  Scheduled --> Inbox
+  Completion -->|scheduled result or failure| Notices[Owner notification outbox]
   Drain -->|scan and persist finding; restore ceiling and audience; mint recipient principal and claims| Agent
   Agent -->|original claim revision and holder| Completion[Raft completion]
   Completion -->|one transaction| Receipt[terminal result in sender inbox]

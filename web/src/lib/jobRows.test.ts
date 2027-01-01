@@ -101,3 +101,21 @@ it("puts bot routines among the next runs", () => {
   const runs = runList({ state: {} as Snapshot, routines: [routine("digest"), routine("off", { paused: true }), routine("theirs", { team: "other" }), routine("hearth", { source: "hearth" })], team: "hollow", bots, hob: "", now, zone: "UTC" });
   expect(runs.rows.map(r => [r.title, r.detail, r.end])).toEqual([["digest", ["Bot routine"], "Fri 08:00"]]);
 });
+
+it("lists a one-off reminder as coming up, then done or failed, with owner and time filters", () => {
+  const reminder: RoutineHistory = { id: "stretch", source: "commitment", owner: "user:alice", bot: "fern", team: "hollow", title: "Time to stretch", timezone: "unknown", schedule: "", nextRun: ago(-3), paused: false, history: [] };
+  const pending = runList({ state: {} as Snapshot, routines: [reminder], team: "hollow", bots, hob: "", now, zone: "UTC" });
+  expect(pending.rows).toMatchObject([{ title: "Time to stretch", detail: ["Once"], end: "12:03" }]);
+  for (const outcome of ["done", "failed"]) {
+    const ended = { ...reminder, nextRun: undefined, paused: true, history: [{ at: ago(1), outcome }] };
+    expect(runList({ state: {} as Snapshot, routines: [ended], bots, hob: "", now, zone: "UTC" }).rows).toEqual([]);
+    const rows = list([], { routines: [ended], team: "hollow" }).finished;
+    expect(rows).toMatchObject([{ title: "Time to stretch", end: "11:59", to: "/bots/fern" }]);
+    expect(detail(rows[0])).toContain(outcome === "done" ? "Done" : "Reminder failed");
+    expect(list([], { routines: [ended], hob: "pip" }).finished).toEqual([]);
+    expect(list([], { routines: [ended], team: "other" }).finished).toEqual([]);
+    const old = { ...ended, history: [{ at: ago(60 * 24 * 30), outcome }] };
+    expect(list([], { routines: [old] }).hidden.older).toBe(1);
+    expect(list([], { routines: [old], time: "all" }).finished).toHaveLength(1);
+  }
+});

@@ -184,3 +184,19 @@ it.each([false, true])("N1 names owners in both expanded schedule types (phone %
   expect(html).toContain("Unknown");
   expect(html).not.toMatch(/user:|8805536611/);
 });
+
+it("shows one-off reminders in the week on desktop and phone, then their outcome", () => {
+  const reminder: RoutineHistory = { id: "stretch", source: "commitment", owner: "user:alice", bot: "fern", team: "ours", title: "Time to stretch", timezone: "unknown", schedule: "", nextRun: "2026-12-26T10:03:00Z", paused: false, history: [] };
+  for (const phone of [false, true]) {
+    fixture.phone = phone;
+    const pending = render({}, [reminder]);
+    expect(pending).toContain("Time to stretch");
+    expect(pending).toContain("10:03");
+    expect(pending).not.toContain("No upcoming runs");
+    for (const outcome of ["done", "failed"]) {
+      const finished = render({}, [{ ...reminder, paused: true, nextRun: undefined, history: [{ at: "2026-12-26T10:03:00Z", outcome }] }]);
+      expect(finished).toContain(outcome === "done" ? "Done" : "Failed");
+      expect(finished).not.toContain("Next run");
+    }
+  }
+});

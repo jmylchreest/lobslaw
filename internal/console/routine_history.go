@@ -41,6 +41,13 @@ func (s *Service) RoutineHistory(ctx context.Context, claims *types.Claims) ([]t
 		if bot.Owner != owner {
 			continue
 		}
+		if receipts, ok := s.cfg.Routines.(receiptStore); ok {
+			rows, err := receipts.ScheduleReceipts(ctx, owner, bot.Id)
+			if err != nil {
+				return nil, fmt.Errorf("list reminders: %w", err)
+			}
+			out = append(out, chatReminderHistory(rows, owner, bot)...)
+		}
 		for _, task := range byOwner["bot:"+bot.Id] {
 			if task.Owner != "bot:"+bot.Id || task.Params["requested_by"] != owner {
 				continue
@@ -76,6 +83,23 @@ func (s *Service) RoutineHistory(ctx context.Context, claims *types.Claims) ([]t
 	return out, nil
 }
 
+func chatReminderHistory(rows []ScheduleReceipt, owner string, bot *pb.BotRecord) []types.RoutineHistory {
+	out := []types.RoutineHistory{}
+	for _, receipt := range rows {
+		if receipt.Kind != "once" {
+			continue
+		}
+		row := types.RoutineHistory{ID: receipt.ID, Source: "commitment", Owner: owner, Bot: bot.Id, Team: bot.GroupId, Title: receipt.Title, Timezone: "unknown", Schedule: "", Paused: receipt.Status != "pending", History: []types.RoutineOccurrence{}}
+		if receipt.Status == "pending" {
+			row.NextRun = receipt.DueAt
+		} else {
+			row.History = append(row.History, types.RoutineOccurrence{At: receipt.DueAt, Outcome: receipt.Status, Execution: receipt.Status, Approval: "none pending", Delivery: "unknown"})
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
 // ResolveRoutineTasks reads only owner-bound tasks and exposes no continuation or result text.
 func (s *Service) ResolveRoutineTasks(ctx context.Context, owner string, rows []types.RoutineHistory, api TaskApprovalAPI) {
 	for i := range rows {
@@ -99,7 +123,9 @@ func (s *Service) ResolveRoutineTasks(ctx context.Context, owner string, rows []
 			if _, known := pb.TaskApprovalState_name[int32(task.State)]; !known || task.State == pb.TaskApprovalState_TASK_APPROVAL_STATE_UNSPECIFIED {
 				continue
 			}
-			h.Execution = strings.ToLower(strings.TrimPrefix(task.State.String(), "TASK_APPROVAL_STATE_"))
+			if h.Execution != "failed" || task.State != pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED {
+				h.Execution = strings.ToLower(strings.TrimPrefix(task.State.String(), "TASK_APPROVAL_STATE_"))
+			}
 			h.Approval = "none pending"
 			if task.State == pb.TaskApprovalState_TASK_APPROVAL_STATE_WAITING {
 				h.Approval = "pending"

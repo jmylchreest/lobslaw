@@ -17,6 +17,7 @@ import (
 	"github.com/jmylchreest/lobslaw/internal/gateway"
 	"github.com/jmylchreest/lobslaw/internal/hearth"
 	"github.com/jmylchreest/lobslaw/internal/memory"
+	"github.com/jmylchreest/lobslaw/internal/notify"
 	"github.com/jmylchreest/lobslaw/internal/turn"
 	"github.com/jmylchreest/lobslaw/pkg/promptgen"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
@@ -57,7 +58,17 @@ func (n *Node) deliverHearthReminder(ctx context.Context, c *pb.AgentCommitment,
 		return errors.New("reminder no longer belongs to this workspace")
 	}
 	_, err = n.hearth.PostReminder(ctx, bot.GetOwner(), bot.GetId(), bot.GetGroupId(), c.Id, strings.TrimSpace(text), localOnly)
-	return err
+	if err != nil {
+		return fmt.Errorf("node: saving reminder: %w", err)
+	}
+	if n.notifySvc != nil && !localOnly {
+		err = n.notifySvc.Send(ctx, notify.Notification{RequireAll: true, UserID: strings.TrimPrefix(bot.GetOwner(), "user:"), BotID: bot.GetId(), Body: text, Reason: "reminder"})
+		if err != nil && !errors.Is(err, notify.ErrUserUnbound) {
+			return fmt.Errorf("node: notifying reminder owner: %w", err)
+		}
+	}
+	n.log.Info("scheduler: reminder delivered", "commitment_id", c.Id, "bot_id", bot.GetId())
+	return nil
 }
 
 // ErrHearthLocalOnlyContract refuses persistence when members may discard local-only flags.
@@ -138,6 +149,11 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 				return err
 			}
 			body := j.Outcome
+			sender := operatorInboxSender
+			if scheduleID, scheduled := strings.CutPrefix(j.Origin, "schedule:"); scheduled {
+				sender = "schedule:hearth-" + scheduleID + ":always"
+				body = "This scheduled request is due now. Carry it out now; do not create another schedule or commitment. For a reminder, write the reminder itself as your final reply, not a promise to remind later. Your final reply is delivered to the owner automatically; do not duplicate it with notify.\n\n" + body
+			}
 			if j.Context != "" {
 				body += "\n\n" + promptgen.WrapContext([]promptgen.ContextBlock{{Source: "job-material", Trust: promptgen.TrustUntrusted, Content: j.Context}})
 			}
@@ -148,7 +164,7 @@ func (n *Node) openHearth(tasks gateway.TaskApprovalAPI) (*hearth.Service, error
 				restrictions = turn.CombineRestrictions(restrictions, &pb.WorkRestrictions{LocalOnly: true})
 			}
 			exposed := turn.ExposureFrom(ctx) || hearthJobExposed(j)
-			if _, err = n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{WorkRestrictions: restrictions, UntrustedExposure: exposed, ExposureClassified: true, ConnectorProvenance: turn.ProvenanceFrom(ctx), SharedConversation: new(exposed), Recipient: j.Bot, Sender: operatorInboxSender, RequestedBy: owner, TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: j.Title, Body: body}, hearthInboxID(j), j.Created); err == nil {
+			if _, err = n.inboxSvc.PostOnce(ctx, &pb.BotInboxItem{WorkRestrictions: restrictions, UntrustedExposure: exposed, ExposureClassified: true, ConnectorProvenance: turn.ProvenanceFrom(ctx), SharedConversation: new(exposed), Recipient: j.Bot, Sender: sender, RequestedBy: owner, TaskClaims: turn.ClaimsToProto(authority.Claims), Kind: pb.InboxKind_INBOX_KIND_TASK, Subject: j.Title, Body: body}, hearthInboxID(j), j.Created); err == nil {
 				n.wakeInboxDrain()
 			}
 			return err

@@ -49,7 +49,7 @@ export function Jobs() {
   const widen = (name: string, value: string, usual: string, label: string) => <Link to={{ search: `${changed(name, value, usual)}` }} replace>{label}</Link>;
 
   const reasons = Object.fromEntries(bots.map(bot => [bot.id, sessions[bot.id]?.ask?.reason]));
-  const lists = jobList({ threads, requests: homeRequests(inbox, taskRecords, reasons, state.demo), bots, state, approvals: taskRecords, time, hob, now, zone });
+  const lists = jobList({ threads, requests: homeRequests(inbox, taskRecords, reasons, state.demo), bots, state, approvals: taskRecords, routines: routines.histories, team: team?.id, time, hob, now, zone });
   const runs = runList({ state, routines: routines.histories, team: team?.id, bots, hob, now, zone });
 
   const name = hob && botName(bots, hob);

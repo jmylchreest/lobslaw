@@ -13,7 +13,7 @@ export interface SharedArtifact { id:string; title:string; versions:Pick<Version
 export type Cadence = "quick" | "daily" | "weekdays" | "weekly" | "once" | "custom";
 export interface Routine extends JobInput { id:string; request?:string; cadence:Cadence; time:string; timezone:string; date?:string; days?:number[]; paused:boolean; next:string; last?:string; status?:string; completed?:string; history?: RoutineOccurrence[] }
 export interface RoutineOccurrence { at:string; outcome:string; manual?:boolean; job?:string; inbox?:string; task?:string; execution?:string; approval?:string; delivery?:string }
-export interface RoutineHistory { id:string; source:"hearth"|"bot"; owner:string; bot:string; team?:string; title:string; timezone:string; schedule:string; nextRun?:string; paused:boolean; history:RoutineOccurrence[] }
+export interface RoutineHistory { id:string; source:"hearth"|"bot"|"commitment"; owner:string; bot:string; team?:string; title:string; timezone:string; schedule:string; nextRun?:string; paused:boolean; history:RoutineOccurrence[] }
 export interface SchedulePreview extends Routine { runs:string[] }
 // The server rejects date on any cadence but once and days on any but custom.
 type ScheduleTiming =

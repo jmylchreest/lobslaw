@@ -125,7 +125,12 @@ func newCommitmentCreateHandler(raft memoryRaftApplier, hearthReminders bool) co
 		if err != nil {
 			return nil, 2, fmt.Errorf("commitment_create: %w", err)
 		}
-		if dueAt.Before(time.Now()) {
+		relative, relativeErr := time.ParseDuration(when)
+		if relativeErr == nil && relative > 0 && !idn.RequestedAt.IsZero() {
+			dueAt = idn.RequestedAt.Add(relative)
+		}
+		late := dueAt.Before(time.Now())
+		if late && (relativeErr != nil || relative <= 0 || idn.RequestedAt.IsZero()) {
 			return nil, 2, fmt.Errorf("commitment_create: due time %s is in the past", formatTimeForUser(ctx, dueAt))
 		}
 
@@ -181,10 +186,11 @@ func newCommitmentCreateHandler(raft memoryRaftApplier, hearthReminders bool) co
 		if err := proposeCommitment(ctx, raft, lobslawv1.LogOp_LOG_OP_PUT, c); err != nil {
 			return nil, 1, fmt.Errorf("commitment_create: %w", err)
 		}
-		out, _ := json.Marshal(map[string]any{
-			"id":     id,
-			"due_at": formatTimeForUser(ctx, dueAt),
-		})
+		result := map[string]any{"id": id, "due_at": formatTimeForUser(ctx, dueAt), "due_now": late}
+		if late {
+			result["note"] = "The requested time has passed. The reminder will run now."
+		}
+		out, _ := json.Marshal(result)
 		return out, 0, nil
 	}
 }

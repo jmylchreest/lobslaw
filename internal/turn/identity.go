@@ -14,6 +14,7 @@ package turn
 
 import (
 	"context"
+	"time"
 
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/pkg/types"
@@ -89,6 +90,9 @@ type Identity struct {
 	// and suppress the user's reply, and "this turn" has to mean
 	// something for that to work.
 	TurnID string
+
+	// RequestedAt keeps relative reminder times anchored across approval resumes.
+	RequestedAt time.Time
 
 	// Channel and ChannelID address the conversation this turn is
 	// happening in — "telegram" and a chat id, say. Both empty for

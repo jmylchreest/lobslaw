@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oklog/ulid/v2"
+
 	"github.com/jmylchreest/lobslaw/internal/commandrisk"
 	"github.com/jmylchreest/lobslaw/internal/identity"
 	"github.com/jmylchreest/lobslaw/internal/ids"
@@ -2252,6 +2254,9 @@ func (a *Agent) TurnIdentityFor(req ProcessMessageRequest) turn.Identity {
 		Shared:         req.SharedConversation,
 		Timezone:       req.UserTimezone,
 		BotID:          req.BotID,
+	}
+	if stamp, err := ulid.ParseStrict(req.TurnID); err == nil {
+		t.RequestedAt = ulid.Time(stamp.Time())
 	}
 	if req.Claims != nil {
 		t.UserID = req.Claims.UserID

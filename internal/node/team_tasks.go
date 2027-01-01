@@ -342,6 +342,14 @@ func (n *Node) reconcileTeamTask(ctx context.Context, item *pb.BotInboxItem, tas
 	}
 	switch task.State {
 	case pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED:
+		if strings.HasPrefix(item.Sender, "schedule:hearth-") {
+			for _, receipt := range task.Receipts {
+				if receipt.ExitCode != 0 || receipt.Error != "" {
+					outcome.Err = errors.New("scheduled request could not be completed; review the task before trying again")
+					break
+				}
+			}
+		}
 	case pb.TaskApprovalState_TASK_APPROVAL_STATE_OUTCOME_UNKNOWN:
 		if task.Recoverable {
 			return nil

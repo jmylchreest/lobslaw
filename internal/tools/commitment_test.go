@@ -358,3 +358,46 @@ func TestCommitmentCancelAllowsOwn(t *testing.T) {
 		t.Fatalf("alice could not cancel her own commitment: %v", err)
 	}
 }
+
+func TestCommitmentRelativeTimeAfterLateApproval(t *testing.T) {
+	t.Parallel()
+	started := time.Now().Add(-4 * time.Minute).Truncate(time.Millisecond)
+	for _, tc := range []struct {
+		when      string
+		requested bool
+		wantError bool
+	}{
+		{"3m", true, false}, {"3m", false, false}, {"-1m", true, true}, {"0s", true, true}, {"2020-01-01T12:00:00Z", true, true},
+	} {
+		t.Run(fmt.Sprintf("%s/requested=%v", tc.when, tc.requested), func(t *testing.T) {
+			raft := &fakeApplier{}
+			b := NewBuiltins()
+			if err := RegisterCommitmentBuiltins(b, CommitmentConfig{Store: newMemoryStoreForTest(t), Raft: raft}); err != nil {
+				t.Fatal(err)
+			}
+			id, _ := turn.IdentityFrom(turnAs("alice"))
+			if tc.requested {
+				id.RequestedAt = started
+			}
+			fn, _ := b.Get("commitment_create")
+			out, _, err := fn(turn.WithIdentity(t.Context(), id), map[string]string{"when": tc.when, "prompt": "Stretch"})
+			if (err != nil) != tc.wantError {
+				t.Fatalf("create: %s, %v", out, err)
+			}
+			if tc.wantError {
+				if len(raft.entries) != 0 {
+					t.Fatal("invalid time was saved")
+				}
+				return
+			}
+			if tc.requested {
+				if got := raft.entries[0].GetCommitment().DueAt.AsTime(); !got.Equal(started.Add(3 * time.Minute)) {
+					t.Errorf("due time moved: %s", got)
+				}
+				if !strings.Contains(string(out), "The requested time has passed") {
+					t.Errorf("late approval hidden: %s", out)
+				}
+			}
+		})
+	}
+}

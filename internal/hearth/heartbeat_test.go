@@ -618,3 +618,65 @@ func TestScheduleDecodesPreCadenceRecord(t *testing.T) {
 		t.Fatalf("schedule changed on save:\n%s", saved.Data)
 	}
 }
+
+func TestScheduleSnapshotFollowsLatestJob(t *testing.T) {
+	s, err := Open(t.TempDir(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ state, status string }{
+		{"queued", "Queued"}, {"admitted", "Queued"}, {"working", "Running"},
+		{"waiting", "Needs approval"}, {"delivered", "Finished"}, {"failed", "Failed"},
+		{"cancelled", "Stopped"}, {"denied", "Stopped"}, {"uncertain", "Outcome uncertain"},
+	} {
+		t.Run(tc.state, func(t *testing.T) {
+			if err := s.edit(testOwner, func(w *workspace) error {
+				w.Schedules["once"] = &Schedule{ID: "once", Cadence: CadenceOnce, Completed: time.Now().UTC(), Next: time.Now().Add(-time.Hour), Last: "job", Status: "Queued"}
+				w.Jobs["job"] = &Job{ID: "job", Origin: "schedule:once", State: tc.state}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			s.Serve(w, httptest.NewRequest(http.MethodGet, "/v1/hearth", nil).WithContext(t.Context()), testOwner)
+			var snap Snapshot
+			if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil {
+				t.Fatal(err)
+			}
+			if len(snap.Schedules) != 1 || snap.Schedules[0].Status != tc.status || !snap.Schedules[0].Next.IsZero() {
+				t.Fatalf("stale one-off status: %+v", snap.Schedules)
+			}
+		})
+	}
+}
+
+func TestScheduleSnapshotKeepsLatestDispatchOutcome(t *testing.T) {
+	s, err := Open(t.TempDir(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"missing", "working", "delivered"} {
+		t.Run(state, func(t *testing.T) {
+			const skipped = "Skipped; previous run is still active"
+			if err := s.edit(testOwner, func(w *workspace) error {
+				w.Schedules["daily"] = &Schedule{ID: "daily", Last: "old", Status: skipped, History: []ScheduleRun{{Outcome: skipped}}}
+				delete(w.Jobs, "old")
+				if state != "missing" {
+					w.Jobs["old"] = &Job{ID: "old", Origin: "schedule:daily", State: state}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			s.Serve(w, httptest.NewRequest(http.MethodGet, "/v1/hearth", nil).WithContext(t.Context()), testOwner)
+			var snap Snapshot
+			if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil {
+				t.Fatal(err)
+			}
+			if snap.Schedules[0].Status != skipped {
+				t.Fatalf("older job hid latest dispatch: %+v", snap.Schedules[0])
+			}
+		})
+	}
+}

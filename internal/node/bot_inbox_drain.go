@@ -229,7 +229,7 @@ func (n *Node) drainOneInboxItem(ctx context.Context, recipient string) error {
 	req := compute.ProcessMessageRequest{
 		BotID:               recipient,
 		WorkRestrictions:    item.WorkRestrictions,
-		UntrustedExposure:   item.GetSender() != operatorInboxSender || !item.GetExposureClassified() || item.GetUntrustedExposure(),
+		UntrustedExposure:   (item.GetSender() != operatorInboxSender && !strings.HasPrefix(item.GetSender(), "schedule:hearth-")) || !item.GetExposureClassified() || item.GetUntrustedExposure(),
 		ConnectorProvenance: item.ConnectorProvenance,
 		SharedConversation:  turn.RestoreSharedConversation(item.SharedConversation, item.PrivateReviewOrigin),
 		Bot:                 profile,

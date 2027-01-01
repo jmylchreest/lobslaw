@@ -156,3 +156,13 @@ func TestRoutineHistorySkipsScheduleReadWithoutOwnedBots(t *testing.T) {
 		t.Fatalf("history without owned bots: %v %v", rows, err)
 	}
 }
+
+func TestRoutineHistoryKeepsFailedOccurrenceAfterModelCompletion(t *testing.T) {
+	t.Parallel()
+	rows := []types.RoutineHistory{{Owner: "user:alice", History: []types.RoutineOccurrence{{Task: "task", Execution: "failed"}}}}
+	api := &historyTasks{record: &pb.TaskApprovalRecord{Id: "task", Owner: "user:alice", State: pb.TaskApprovalState_TASK_APPROVAL_STATE_COMPLETED}}
+	New(Config{}).ResolveRoutineTasks(t.Context(), "user:alice", rows, api)
+	if got := rows[0].History[0]; got.Execution != "failed" || got.Approval != "none pending" {
+		t.Fatalf("model completion hid the failed occurrence: %+v", got)
+	}
+}
