@@ -151,6 +151,32 @@ const query: FileQuery = { show: "all", search: "", format: "", bot: "", sort: "
 const files = (change: Partial<FileQuery> = {}) => fileGroups(saved, "ours", { ...query, ...change }, now);
 const titles = (change: Partial<FileQuery> = {}) => files(change).groups.flatMap(g => g.files.map(f => f.title));
 
+it("excludes reminders without artifacts from every Files view and count", () => {
+  const state = { artifacts: [], deliveries: [sent("ping", { kind: "reminder", read: false }), sent("archived", { kind: "reminder", read: false, archived: true })] };
+  for (const change of [{}, { show: "unread" }, { show: "archived" }, { search: "ping" }, { format: "note" }, { bot: "pip" }] as Partial<FileQuery>[]) {
+    expect(fileGroups(state, "ours", { ...query, ...change }, now)).toEqual({ groups: [], unread: 0, total: 0 });
+  }
+  const attached = { artifacts: saved.artifacts.slice(0, 1), deliveries: [sent("report-ping", { kind: "reminder", artifact: "report", read: false })] };
+  const kept = fileGroups(attached, "ours", { ...query, show: "unread" }, now);
+  expect([kept.total, kept.unread]).toEqual([1, 1]);
+  expect(kept.groups[0].files[0]).toMatchObject({ to: "/artifacts/report", unread: [{ id: "report-ping" }] });
+  const missing = fileGroups({ artifacts: [], deliveries: attached.deliveries }, "ours", query, now);
+  expect([missing.total, missing.unread, missing.groups[0].files[0].to]).toEqual([1, 1, "/inbox/report-ping"]);
+});
+
+it.each(["", "  ", "Reminder", "Note", "Update", " nOtE "])("uses the first text line for a generic note title %j", title => {
+  const state = { artifacts: [], deliveries: [sent("note", { title, text: "  Bring the notebook to the meeting  \nA second line" })] };
+  expect(fileGroups(state, "ours", query, now).groups[0].files[0].title).toBe("Bring the notebook to the meeting");
+});
+
+it("shortens note titles at a word boundary, or within an unbroken word", () => {
+  const title = (text: string) => fileGroups({ artifacts: [], deliveries: [sent("note", { title: "Note", text })] }, "ours", query, now).groups[0].files[0].title;
+  expect(title("Bring the notebook to the meeting and remember to take the printed agenda")).toBe("Bring the notebook to the meeting and remember to take the…");
+  expect(title("a".repeat(70))).toBe(`${"a".repeat(59)}…`);
+  expect(title("x".repeat(60))).toBe("x".repeat(60));
+  expect(title("")).toBe("Note");
+});
+
 it("lists each saved file once beside notes, newest first and split at midnight", () => {
   const { groups, unread, total } = files();
   expect(groups.map(g => [g.title, g.files.map(f => f.title)])).toEqual([["Today", ["Support report", "Morning brief"]], ["Earlier", ["Old list"]]]);

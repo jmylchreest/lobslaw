@@ -219,6 +219,20 @@ export interface FileItem {
 
 const FORMAT_NAMES: Record<string, string> = { pdf: "PDF", csv: "CSV", md: "Markdown" };
 const formatName = (format: string) => FORMAT_NAMES[format] || format.toUpperCase();
+const NOTE_TITLE_LENGTH = 60;
+
+export const isFileDelivery = (delivery: Pick<Delivery, "kind" | "artifact">) => delivery.kind !== "reminder" || !!delivery.artifact;
+
+function noteTitle(delivery: Delivery) {
+  const title = delivery.title.trim();
+  if (title && !/^(reminder|note|update)$/i.test(title)) return title;
+  const line = delivery.text.trim().split(/\r?\n/, 1)[0].trim();
+  if (!line) return title || "Note";
+  if (line.length <= NOTE_TITLE_LENGTH) return line;
+  const start = line.slice(0, NOTE_TITLE_LENGTH - 1);
+  const boundary = start.search(/\s+\S*$/);
+  return `${boundary > 0 ? start.slice(0, boundary) : start}…`;
+}
 
 function artifactFile(artifact: Artifact, deliveries: readonly Delivery[], { search, format }: FileQuery) {
   const latest = artifact.versions.at(-1)!;
@@ -244,7 +258,7 @@ function artifactFile(artifact: Artifact, deliveries: readonly Delivery[], { sea
 function noteFile(delivery: Delivery, { search, format }: FileQuery) {
   const item: FileItem = {
     key: `delivery:${delivery.id}`, to: `/inbox/${encodeURIComponent(delivery.id)}`,
-    title: delivery.title, bot: delivery.bot, date: delivery.date, format: "Note",
+    title: noteTitle(delivery), bot: delivery.bot, date: delivery.date, format: "Note",
     approved: false, archived: delivery.archived, unread: delivery.read ? [] : [delivery],
   };
   const match = (!format || format === "note") && [delivery.title, delivery.text].some(t => t.toLowerCase().includes(search));
@@ -265,6 +279,7 @@ export function fileGroups(state: Pick<Snapshot, "artifacts" | "deliveries">, te
   // A delivery with no file listed here shows as a note.
   const notes: Delivery[] = [];
   for (const delivery of state.deliveries || []) {
+    if (!isFileDelivery(delivery)) continue;
     const saved = sent.get(delivery.artifact || "");
     if (saved) saved.push(delivery);
     else if (!team || delivery.team === team) notes.push(delivery);

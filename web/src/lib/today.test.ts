@@ -117,9 +117,16 @@ it("lists every report on its own, even under one title, and every note", () => 
     delivery("mon", { title: "Brief", artifact: "a", date: "2026-12-07T08:00:00Z" }),
     delivery("tue2", { title: "Brief", artifact: "b", date: "2026-12-09T09:00:00Z" }),
     delivery("tue1", { title: "Brief", artifact: "b", date: "2026-12-09T08:00:00Z" }),
-    delivery("ping", { title: "Brief", kind: "reminder" }),
+    delivery("ping", { title: "Brief", kind: "update" }),
   ] });
   expect(newForYou(state, "ours", now).items.map(item => [item.key, item.label])).toEqual([["tue2", "Brief · 2 versions"], ["ping", "Brief"], ["mon", "Brief"]]);
+});
+
+it("leaves reminders out of Home's Files links and unread state unless they carry an artifact", () => {
+  const ping = delivery("ping", { kind: "reminder" });
+  expect(newForYou(snapshot({ deliveries: [ping] }), "ours", now)).toEqual({ title: "New for you", unread: false, items: [] });
+  const state = snapshot({ deliveries: [ping, delivery("report", { kind: "reminder", artifact: "a" })] });
+  expect(newForYou(state, "ours", now)).toMatchObject({ unread: true, items: [{ key: "report" }] });
 });
 
 it("keeps a meeting that may still be on when five runs follow it", () => {
