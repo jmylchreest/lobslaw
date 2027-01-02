@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"iter"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -172,6 +173,14 @@ func (k ReviewKey) scope() string {
 	}
 	var sum [sha256.Size]byte
 	return hex.EncodeToString(h.Sum(sum[:0]))
+}
+
+// ReviewReportTurnID binds a Hearth delivery to a responsibility and its complete sorted plan; Hearth persists this identity with the attachment through Raft.
+func ReviewReportTurnID(responsibilityID string, key ReviewKey, planned []string) string {
+	ids := slices.Clone(planned)
+	slices.Sort(ids)
+	sum := sha256.Sum256([]byte(responsibilityID + "\x00" + key.scope() + "\x00" + strings.Join(ids, "\x00")))
+	return "review-report-" + hex.EncodeToString(sum[:])
 }
 
 func reviewObservationKey(o *lobslawv1.ReviewObservation) string { return ReviewKeyOf(o).scope() }

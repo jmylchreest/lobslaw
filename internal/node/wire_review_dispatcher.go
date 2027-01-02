@@ -92,6 +92,13 @@ func (n *Node) reviewDispatcher(state *memory.ReviewStateStore) readiness.Dispat
 			return nil, err
 		}
 		return got.Record, nil
+	}, Report: func(ctx context.Context, report readiness.ReviewReport) error {
+		return n.postReviewReport(ctx, state, report)
+	}, ReportExists: func(ctx context.Context, owner, bot, id string) (bool, error) {
+		if n.hearth == nil {
+			return false, errors.New("review report: Hearth unavailable")
+		}
+		return n.hearth.HasDelivery(ctx, owner, bot, id)
 	}}
 }
 

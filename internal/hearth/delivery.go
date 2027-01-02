@@ -21,6 +21,26 @@ func (s *Service) PostDelivery(ctx context.Context, owner, bot, team, turnID, ta
 	return s.postDelivery(ctx, owner, bot, team, turnID, task, title, text, filename, encoded, "update", localOnly)
 }
 
+func deliveryID(bot, turnID string) string {
+	sum := sha256.Sum256([]byte(bot + "\x00" + turnID))
+	return "note-" + hex.EncodeToString(sum[:16])
+}
+
+// HasDelivery checks the durable delivery identity before projecting task results that may since have been pruned.
+func (s *Service) HasDelivery(ctx context.Context, owner, bot, turnID string) (bool, error) {
+	if err := s.ready(ctx); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.state[owner]
+	if w == nil {
+		return false, nil
+	}
+	id := deliveryID(bot, turnID)
+	return w.Deliveries[id] != nil || w.Artifacts[id] != nil, nil
+}
+
 func (s *Service) PostReminder(ctx context.Context, owner, bot, team, id, text string, localOnly bool) (string, error) {
 	return s.postDelivery(ctx, owner, bot, team, "reminder-"+id, "", "Reminder", text, "", "", "reminder", localOnly)
 }
@@ -35,8 +55,7 @@ func (s *Service) postDelivery(ctx context.Context, owner, bot, team, turnID, ta
 	if err := s.validateJob(ctx, owner, JobInput{Title: title, Outcome: "Post a delivery", Bot: bot, Team: team, LocalOnly: localOnly}); err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256([]byte(bot + "\x00" + turnID))
-	id := "note-" + hex.EncodeToString(sum[:16])
+	id := deliveryID(bot, turnID)
 	var file File
 	var data []byte
 	if encoded != "" {
