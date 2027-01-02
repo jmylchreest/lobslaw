@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -50,6 +51,13 @@ func TestReviewProfilePinsAnImportBeforeTheLoaderTicks(t *testing.T) {
 	}
 	if version, ok, err := (reviewSkills{n: n}).ProfileVersion("tidy"); err != nil || !ok || version != "1.2.3" {
 		t.Fatalf("pin immediately after import: %q, %v, %v", version, ok, err)
+	}
+	upgrade := strings.Replace(plainManifest("print('hi again')"), "1.2.3", "1.2.4", 1)
+	if _, err := svc.ImportSkill(t.Context(), bundleRequest(upgrade, "print('hi again')")); err != nil {
+		t.Fatal(err)
+	}
+	if version, ok, err := (reviewSkills{n: n}).ProfileVersion("tidy"); err != nil || !ok || version != "1.2.4" {
+		t.Fatalf("pin immediately after upgrade: %q, %v, %v", version, ok, err)
 	}
 	if _, ok, err := (reviewSkills{n: n}).ProfileVersion("absent"); err != nil || ok {
 		t.Fatalf("missing profile: %v, %v", ok, err)
