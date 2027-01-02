@@ -11,7 +11,7 @@ import { useOpenPage } from "../../lib/openPage";
 interface Change { done: string; unsure: string; landed: (now: Artifact) => boolean }
 
 /** Every change to a report, one at a time. */
-export function useReportUpdates(artifactId: string, artifact: Artifact | undefined, version: Version | undefined, formShown: boolean) {
+export function useReportUpdates(artifactId: string, artifact: Artifact | undefined, version: Version | undefined, formShown: boolean, onFollowedUp?: () => void) {
   const { state, mutate, reload, setMessage, keptFollowUp } = useDesk();
   const form = keptFollowUp(artifactId);
   const followUpForm = useSyncExternalStore(form.subscribe, form.get, form.get);
@@ -23,11 +23,18 @@ export function useReportUpdates(artifactId: string, artifact: Artifact | undefi
   const formVersion = useRef(onForm);
   useLayoutEffect(() => { formVersion.current = onForm; }, [onForm]);
   const { pending: updating, run } = useAsyncAction();
-  const [, followUp, followingUp] = useActionState(async () => {
+  const [refused, followUp, followingUp] = useActionState(async () => {
     try {
       if (!artifact || !version) return;
+      const submitted = form.get();
       const said = await sendFollowUp(form, { version: version.number, once: !!state.followsOnce, shows: () => open() ? formVersion.current : undefined, post, read });
-      if (said) setMessage(said);
+      const unsettled = attemptFor({ ...submitted, attempts: form.get().attempts }, version.number);
+      if (!unsettled) {
+        if (said) setMessage(said);
+        if (open() && formVersion.current === version.number) onFollowedUp?.();
+      } else if (formVersion.current === version.number) {
+        return { text: submitted.text, target: submitted.target, version: version.number, said };
+      } else if (said) setMessage(said);
     } finally {
       running.current = false;
     }
@@ -97,7 +104,7 @@ export function useReportUpdates(artifactId: string, artifact: Artifact | undefi
     text, target, account, setAccount, updating, beginSubmit, followUp, followingUp: followingUp || sending, share, sharing,
     setText: (value: string) => form.set(now => ({ ...now, text: value })),
     setTarget: (value: string) => form.set(now => ({ ...now, target: value })),
-    problem: version && attemptFor(followUpForm, version.number)?.said,
+    problem: version && (attemptFor(followUpForm, version.number)?.said || (refused?.version === version.number && refused.text === text && refused.target === target ? refused.said : undefined)),
     keep: (done: () => void) => action("approve", {}, {
       done: `Version ${version?.number} kept.`,
       unsure: `No reply, so version ${version?.number} may have been kept. Keeping it again is safe.`,

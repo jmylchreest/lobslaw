@@ -1,0 +1,14 @@
+.hb-report-actions { display: grid; gap: 10px; }
+.hb-report-details { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; }
+.hb-report-aside { display: grid; gap: 16px; }
+.hb-report-actions > .hb-btn, .hb-report-actions .hb-download .hb-btn { width: 100%; min-height: 52px; }
+.hb-report-action-row { display: flex; gap: 10px; }
+.hb-report-action-row > .hb-btn { flex: 1; }
+.hb-report-details dt { color: var(--hb-muted); }
+.hb-report-details dd { margin: 0; }
+@media (max-width: 660px) {
+  .hb .hb-readpage-page.aside-after .hb-readpage-bar > :is(.hb-download, .hb-btn) { flex: 1 1 0; min-width: 0; }
+  .hb .hb-readpage-page.aside-after .hb-readpage-bar .hb-btn { min-height: 52px; padding-inline: 8px; }
+  .hb-readpage-page.aside-after .hb-download .hb-menu-list { top: auto; bottom: calc(100% + 8px); left: 0; right: auto; max-height: 50dvh; overflow-y: auto; }
+  .hb-readpage-page.aside-after .hb-readpage-body { padding-bottom: 74px; }
+}
