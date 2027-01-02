@@ -1,12 +1,14 @@
-import { type ComponentProps } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 import { SubmitButton } from "../../components/ui";
+import { Button } from "../../ui/button";
+import { Field } from "../../ui/field";
+import { PillChoice, Pills } from "../../ui/pills";
 import { Notice } from "../../ui/notice";
 import "./change-request.css";
 
-/** Brings the form into view, ready to type. */
+/** Opens the sheet for deep links and callers outside the report. */
 export function focusChangeRequest() {
-  document.getElementById("hb-followup")?.scrollIntoView({ block: "start" });
-  document.getElementById("hb-revision")?.focus({ preventScroll: true });
+  document.getElementById("hb-followup-open")?.click();
 }
 
 /** React resets forms after actions, which would undo the chosen hob. */
@@ -16,30 +18,51 @@ function keepFields(form: HTMLFormElement) {
   return () => form.removeEventListener("reset", keep);
 }
 
-export function ChangeRequest({ hob, others, text, onText, target, onTarget, action, onSubmit, busy, disabled, problem }: {
+export function ChangeRequest({ hob, others, text, onText, target, onTarget, action, onSubmit, busy, disabled, problem, onClose, onAsk }: {
   hob: string; others: readonly { id: string; name: string }[];
   text: string; onText: (value: string) => void; target: string; onTarget: (value: string) => void;
   action: () => void; onSubmit: ComponentProps<"form">["onSubmit"]; busy: boolean; disabled: boolean;
   /** What is known about a follow-up that got no clear answer. */
   problem?: string;
+  onClose: () => void; onAsk?: (question: string) => void;
 }) {
-  const label = target ? "Hand off" : "Ask for changes";
-  return <section className="hb-change-request" id="hb-followup" aria-labelledby="hb-followup-title">
-    <h2 id="hb-followup-title">Change this version</h2>
-    <form ref={keepFields} action={action} onSubmit={onSubmit}>
-      <label htmlFor="hb-revision">What would you like changed or reviewed?</label>
-      <textarea id="hb-revision" required maxLength={4000} rows={3} value={text} onChange={e => onText(e.target.value)} />
-      <div className="hb-change-row">
-        <label>
-          Who should take it?
-          <select value={target} onChange={e => onTarget(e.target.value)}>
-            <option value="">{hob}</option>
-            {others.map(other => <option value={other.id} key={other.id}>Hand off to {other.name}</option>)}
-          </select>
-        </label>
-        <SubmitButton className="hb-btn" busy={busy} disabled={disabled} pendingLabel={label}>{label}</SubmitButton>
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  const question = useRef<string>(undefined);
+  const [ask, setAsk] = useState(false);
+  useEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    if (!element.open) element.showModal();
+    return () => { if (element.open) element.close(); };
+  }, []);
+  const close = () => dialog.current?.close();
+  const label = ask ? "Send question" : target ? "Hand off" : "Ask for changes";
+  return <dialog ref={dialog} className="hb-change-request" aria-labelledby={heading} onClose={() => {
+    // Strict Mode can reopen the dialog before its cleanup close event arrives.
+    if (dialog.current?.open) return;
+    onClose();
+    if (question.current !== undefined) onAsk?.(question.current);
+  }}
+    onClick={event => { if (event.target === event.currentTarget) close(); }}>
+    <form ref={keepFields} action={ask ? () => { question.current = text; close(); } : action} onSubmit={ask ? undefined : onSubmit}>
+      <div className="hb-change-head">
+        <h2 id={heading}>{ask ? "Ask about this report" : "Change this report"}</h2>
+        <Button icon="close" iconOnly onClick={close}>Close</Button>
       </div>
-      {problem && <Notice>{problem}</Notice>}
+      <div className="hb-change-content">
+        {onAsk && <Pills label="What do you want?" value={ask ? "ask" : "change"} onChange={mode => setAsk(mode === "ask")}
+          options={[{ value: "ask", label: "Ask about it" }, { value: "change", label: "Change it" }]} />}
+        <Field label={ask ? "Your question" : "What should change?"}>{props => <textarea {...props} autoFocus required maxLength={4000} rows={3}
+          value={text} disabled={busy} onChange={e => onText(e.target.value)} />}</Field>
+        {!ask && <PillChoice label="Who should take it?" value={target} onChange={onTarget}
+          options={[{ value: "", label: hob }, ...others.map(other => ({ value: other.id, label: other.name }))]} />}
+        {problem && <Notice>{problem}</Notice>}
+      </div>
+      <div className="hb-change-footer">
+        <Button onClick={close}>Cancel</Button>
+        <SubmitButton className="hb-btn primary" busy={busy} disabled={disabled} pendingLabel={label}>{label}</SubmitButton>
+      </div>
     </form>
-  </section>;
+  </dialog>;
 }

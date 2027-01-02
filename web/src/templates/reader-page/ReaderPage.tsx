@@ -12,6 +12,8 @@ export interface ReaderPageProps extends Omit<PageLayoutProps, "actions" | "chil
   /** The main actions, which sit at the bottom on phones. */
   bar?: ReactNode;
   aside?: ReactNode;
+  /** Report actions follow the document when the columns wrap. */
+  asideAfter?: boolean;
   wide?: boolean;
   status?: string | false;
   /** Something new to look at, said once above the document. */
@@ -20,8 +22,8 @@ export interface ReaderPageProps extends Omit<PageLayoutProps, "actions" | "chil
 }
 
 /** A row of tools and one document. */
-export function ReaderPage({ back, start, end, bar, aside, wide, status, news, children, ...layout }: ReaderPageProps) {
-  return <div className={`hb-readpage-page${wide ? " wide" : ""}${aside ? " with-aside" : ""}`}>
+export function ReaderPage({ back, start, end, bar, aside, asideAfter, wide, status, news, children, ...layout }: ReaderPageProps) {
+  return <div className={`hb-readpage-page${wide ? " wide" : ""}${aside ? " with-aside" : ""}${asideAfter ? " aside-after" : ""}`}>
     <div className="hb-readpage-tools">
       <div className="hb-readpage-start">
         {back && <span className="hb-readpage-back"><ButtonLink to={back.to} icon="back" iconOnly>{back.label}</ButtonLink></span>}
@@ -33,8 +35,8 @@ export function ReaderPage({ back, start, end, bar, aside, wide, status, news, c
       </div>
     </div>
     <div className="hb-readpage-body">
-      {/* Beside the document when wide, above it when not. */}
-      {aside && <div className="hb-readpage-aside">{aside}</div>}
+      {/* Shared report panels keep their order when the columns wrap. */}
+      {aside && !asideAfter && <aside className="hb-readpage-aside">{aside}</aside>}
       <div className="hb-readpage-column">
         <PageLayout {...layout}>
           {/* Always present, so a new message is announced. */}
@@ -42,6 +44,7 @@ export function ReaderPage({ back, start, end, bar, aside, wide, status, news, c
           {children}
         </PageLayout>
       </div>
+      {aside && asideAfter && <aside className="hb-readpage-aside">{aside}</aside>}
     </div>
   </div>;
 }

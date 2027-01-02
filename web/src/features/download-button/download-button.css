@@ -1,0 +1,4 @@
+/* A wrapper keeps the label visible in the reader's compact phone tools. */
+.hb-download { display: inline-flex; min-width: 0; }
+.hb-download > .hb-menu { width: 100%; }
+.hb-download .hb-btn { width: 100%; }

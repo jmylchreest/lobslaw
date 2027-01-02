@@ -1,5 +1,17 @@
-.hb-change-request { display: grid; gap: 12px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--hb-rule); scroll-margin-top: 16px; }
-.hb .hb-change-request h2 { margin: 0; font-size: var(--hb-heading-card); }
-.hb-change-request form { display: grid; gap: 8px; }
-.hb-change-row { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }
-.hb-change-row label { flex: 1 1 220px; max-width: 320px; }
+.hb-change-request { box-sizing: border-box; width: min(560px, calc(100% - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: var(--hb-radius-lg); background: var(--hb-card); color: var(--hb-ink); box-shadow: var(--hb-shadow-float); overflow: hidden; }
+.hb-change-request::backdrop { background: var(--hb-scrim); }
+.hb-change-request form { display: flex; flex-direction: column; max-height: inherit; }
+.hb-change-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px 0; }
+.hb .hb-change-head h2 { margin: 0; font-size: var(--hb-heading-card); }
+.hb-change-content { display: grid; gap: 12px; min-height: 0; padding: 16px 20px; overflow-y: auto; overscroll-behavior: contain; }
+.hb .hb-change-request textarea { box-sizing: border-box; field-sizing: content; min-height: calc(3lh + 22px); max-height: calc(5lh + 22px); resize: none; overflow-y: auto; font: 16px/1.45 var(--hb-sans); }
+.hb-change-footer { display: grid; grid-template-columns: 1fr 2fr; flex: none; gap: 8px; padding: 12px 20px max(20px, env(safe-area-inset-bottom)); border-top: 1px solid var(--hb-rule); }
+.hb .hb-change-footer .hb-btn { width: 100%; min-height: 52px; }
+@media (max-width: 660px) {
+  .hb-change-request { position: fixed; inset: var(--visible-top, 0px) 0 auto; display: none; align-items: end; width: 100%; height: var(--visible-height, 100dvh); max-height: none; margin: 0; background: transparent; border-radius: 0; box-shadow: none; }
+  .hb-change-request[open] { display: grid; }
+  .hb-change-request form { max-height: 100%; min-height: 0; border-radius: var(--hb-radius-lg) var(--hb-radius-lg) 0 0; background: var(--hb-card); box-shadow: var(--hb-shadow-float); animation: hb-change-in var(--hb-slide) var(--hb-ease); }
+}
+@keyframes hb-change-in { from { transform: translateY(40px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .hb-change-request form { animation: none; } }
+.hb[data-still] .hb-change-request form { animation: none; }
