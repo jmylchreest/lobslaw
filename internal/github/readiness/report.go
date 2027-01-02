@@ -143,6 +143,21 @@ func findingLine(s ReportSlice, f finding) bool {
 
 // RenderReviewReport quotes all result text and constructs links solely from pinned metadata; it never interprets repository text as instructions.
 func RenderReviewReport(report ReviewReport) (title, markdown string, err error) {
+	return renderReviewReport(report, 0)
+}
+
+// RenderReviewReportPage omits the title already shown by the page and prioritises structured results over plain replies.
+func RenderReviewReportPage(report ReviewReport, limit int) (string, error) {
+	if limit < len(reportAttachmentNotice)+2 {
+		return "", errors.New("review report: page limit too small")
+	}
+	_, page, err := renderReviewReport(report, limit)
+	return page, err
+}
+
+const reportAttachmentNotice = "The full report is in the attached review.md."
+
+func renderReviewReport(report ReviewReport, pageLimit int) (title, markdown string, err error) {
 	if len(report.Slices) == 0 || len(report.Slices) > MaxPlanSlices {
 		return "", "", errors.New("review report: bounded non-empty slices required")
 	}
@@ -153,14 +168,20 @@ func RenderReviewReport(report ReviewReport) (title, markdown string, err error)
 	if r.GetOwner() != key.Owner || r.GetBotId() != key.BotID || !slices.Contains(r.GetRepositories(), key.Repository) || r.GetProfileSkill() != key.ProfileSkill || r.GetProfileVersion() != key.ProfileVersion {
 		return "", "", errors.New("review report: responsibility binding mismatch")
 	}
-	var body strings.Builder
+	var body, replies strings.Builder
 	complete, malformed := true, false
 	findingCount := 0
 	outcome := "approve"
 	for _, s := range sorted {
-		result, valid, err := renderSlice(&body, key, s)
+		var section strings.Builder
+		result, valid, err := renderSlice(&section, key, s)
 		if err != nil {
 			return "", "", err
+		}
+		if pageLimit > 0 && !valid {
+			replies.WriteString(section.String())
+		} else {
+			body.WriteString(section.String())
 		}
 		if !valid {
 			complete, malformed = false, true
@@ -175,10 +196,12 @@ func RenderReviewReport(report ReviewReport) (title, markdown string, err error)
 		}
 	}
 	// Keep the whole attachment below Hearth's 64 KiB limit, with an explicit incomplete result if any content is omitted.
-	content := body.String()
+	content := body.String() + replies.String()
 	if len(content) > 56<<10 {
 		complete, malformed = false, true
-		content = boundedReply(content, 56<<10)
+		if pageLimit == 0 {
+			content = boundedReply(content, 56<<10)
+		}
 	}
 	if malformed {
 		outcome = "not stated"
@@ -191,6 +214,10 @@ func RenderReviewReport(report ReviewReport) (title, markdown string, err error)
 	}
 	title = fmt.Sprintf("Review of %s #%d (%s)", key.Repository, key.PRNumber, key.HeadSHA[:7])
 	markdown = fmt.Sprintf("# %s\n\nStatus: %s\n\nSuggested outcome: %s\n\nRepository: %s\n\nPR: [#%d](https://github.com/%s/pull/%d)\n\nHead: %s\n\nBase: %s\n\nProfile skill and version:\n%s\n\nSummary: %d planned slices covered; %d structured findings stated. Result text below is quoted as untrusted evidence.\n%s", reportEscape(title), status, outcome, reportEscape(key.Repository), key.PRNumber, key.Repository, key.PRNumber, key.HeadSHA, key.BaseSHA, reportQuote(key.ProfileSkill+" "+key.ProfileVersion), len(sorted), findingCount, content)
+	if pageLimit > 0 {
+		_, markdown, _ = strings.Cut(markdown, "\n\n")
+		markdown = boundedReport(markdown, pageLimit, reportAttachmentNotice)
+	}
 	return title, markdown, nil
 }
 
@@ -210,7 +237,7 @@ func renderSlice(body *strings.Builder, key memory.ReviewKey, s ReportSlice) (sl
 		if s.Task == nil {
 			plain = "Stored task result is no longer available."
 		}
-		body.WriteString(reportQuote(boundedReply(plain, 8192)))
+		body.WriteString(reportCode(boundedReply(plain, 8192)))
 		return sliceResult{}, false, nil
 	}
 	fmt.Fprintf(body, "\n### Summary\n\n%s\n\n### Findings\n", reportQuote(result.Summary))
@@ -250,16 +277,63 @@ func escapeReportPath(path string) string {
 	return strings.Join(parts, "/")
 }
 
-func reportEscape(s string) string {
-	s = strings.Map(func(r rune) rune {
+func reportClean(s string) string {
+	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' || unicode.Is(unicode.Cf, r) {
 			return '\uFFFD'
 		}
 		return r
 	}, s)
-	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "\\", "\\\\", "`", "\\`", "*", "\\*", "_", "\\_", "[", "\\[", "]", "\\]", "(", "\\(", ")", "\\)", "!", "\\!", "#", "\\#", "|", "\\|").Replace(s)
+}
+
+func reportEscape(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "\\", "\\\\", "`", "\\`", "*", "\\*", "_", "\\_", "[", "\\[", "]", "\\]", "(", "\\(", ")", "\\)", "!", "\\!", "#", "\\#", "|", "\\|").Replace(reportClean(s))
 }
 
 func reportQuote(s string) string {
 	return "> " + strings.ReplaceAll(reportEscape(s), "\n", "\n> ") + "\n"
+}
+
+// reportCode keeps arbitrary reply Markdown inert without adding visible escaping.
+func reportCode(s string) string {
+	s = reportClean(s)
+	longest, run := 0, 0
+	for _, r := range s {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", max(3, longest+1))
+	return fence + "text\n" + s + "\n" + fence + "\n"
+}
+
+// boundedReport retains whole lines and whole fenced replies, reserving room for the omission notice.
+func boundedReport(s string, limit int, notice string) string {
+	if len(s) <= limit {
+		return s
+	}
+	budget := limit - len(notice) - 2
+	end, safe := 0, 0
+	fence := ""
+	for line := range strings.SplitAfterSeq(s, "\n") {
+		end += len(line)
+		if end > budget {
+			break
+		}
+		text := strings.TrimSuffix(line, "\n")
+		if fence != "" {
+			if text == fence {
+				fence = ""
+			}
+		} else if ticks := len(text) - len(strings.TrimLeft(text, "`")); ticks >= 3 && text[ticks:] == "text" {
+			fence = text[:ticks]
+		}
+		if fence == "" {
+			safe = end
+		}
+	}
+	return s[:safe] + "\n" + notice + "\n"
 }

@@ -117,8 +117,9 @@ func TestNativeReviewReportR1PersistsOnceAcrossServicesAndRestart(t *testing.T) 
 	}
 	w := httptest.NewRecorder()
 	n.hearth.Serve(w, httptest.NewRequest(http.MethodGet, "/v1/hearth/artifacts/"+a.ID+"/1/md", nil), "user:alice")
+	checkReportForms(t, report, w.Body.String(), d.Text, a.Versions[0].Text)
 	for _, want := range []string{"Suggested outcome: request changes", "> The error is ignored.", "https://github.com/acme/app/blob/" + strings.Repeat("a", 40) + "/a.go#L2"} {
-		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) || !strings.Contains(d.Text, want) {
 			t.Fatalf("missing report content %q: %d %s", want, w.Code, w.Body)
 		}
 	}
@@ -146,8 +147,12 @@ func TestNativeReviewReportR1MalformedAndLocalOnly(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	n.hearth.Serve(w, httptest.NewRequest(http.MethodGet, "/v1/hearth/artifacts/"+snap.Artifacts[0].ID+"/1/md", nil), "user:alice")
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Status: Incomplete") || !strings.Contains(w.Body.String(), "Suggested outcome: not stated") || !strings.Contains(w.Body.String(), "> Plain finding: check the ignored error.") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Status: Incomplete") || !strings.Contains(w.Body.String(), "Suggested outcome: not stated") || !strings.Contains(w.Body.String(), "```text\nPlain finding: check the ignored error.\n```\n") {
 		t.Fatalf("fallback missing: %d %s", w.Code, w.Body)
+	}
+	page := snap.Artifacts[0].Versions[0].Text
+	if !strings.Contains(page, "Status: Incomplete") || !strings.Contains(page, "```text\nPlain finding: check the ignored error.\n```\n") || snap.Deliveries[0].Text != page {
+		t.Fatalf("plain page report missing: %s", page)
 	}
 }
 
@@ -177,5 +182,17 @@ func TestNativeReviewReportR1RefusesForeignHobAndChangedResponsibility(t *testin
 	}
 	if snap := nativeReportSnapshot(t, n.hearth, "user:alice"); len(snap.Deliveries) != 0 {
 		t.Fatal("refused report was delivered")
+	}
+}
+
+func checkReportForms(t *testing.T, report readiness.ReviewReport, attachment, delivery, version string) {
+	t.Helper()
+	_, full, err := readiness.RenderReviewReport(report)
+	if err != nil || attachment != full {
+		t.Fatalf("attachment differs from full report: %v %s", err, attachment)
+	}
+	page, err := readiness.RenderReviewReportPage(report, 12000)
+	if err != nil || delivery != page || version != page || strings.HasPrefix(page, "# ") {
+		t.Fatalf("page report missing: %v %q %q", err, delivery, version)
 	}
 }
