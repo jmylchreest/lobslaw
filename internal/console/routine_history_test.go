@@ -6,11 +6,83 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jmylchreest/lobslaw/internal/github/readiness"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
+
+type labelledRoutines struct{ historyRoutines }
+
+func (r labelledRoutines) TasksForOwner(string) ([]*pb.ScheduledTaskRecord, error) {
+	return r.tasks, nil
+}
+
+func TestReviewScheduleLabelsUseCurrentRepositoriesWithoutChangingStoredTasks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, want string
+		repos      []string
+	}{
+		{"one repository", "Checks jmylchreest/lobslaw pull requests", []string{"jmylchreest/lobslaw"}},
+		{"several repositories", "Checks 3 repositories' pull requests", []string{"acme/one", "acme/two", "acme/three"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newReviewHarness(t)
+			rec := h.create(t)
+			h.store.recs[rec.ID].Repositories = tc.repos
+			task := &pb.ScheduledTaskRecord{Id: readiness.DiscoveryScheduleID(rec.ID), Owner: "bot:worker", Name: "Native review discovery " + rec.ID, HandlerRef: readiness.DiscoveryHandlerRef, Params: map[string]string{readiness.ParamRequestedBy: "user:alice", readiness.ParamResponsibility: rec.ID}}
+			original := proto.Clone(task).(*pb.ScheduledTaskRecord)
+			h.svc.cfg.Routines = labelledRoutines{historyRoutines{tasks: []*pb.ScheduledTaskRecord{task}}}
+			check := func(want string) {
+				t.Helper()
+				routines, err := h.svc.Routines(t.Context(), h.alice, "worker")
+				if err != nil || len(routines) != 1 || routines[0].Name != want {
+					t.Fatalf("routine label: %+v, %v; want %q", routines, err, want)
+				}
+				history, err := h.svc.RoutineHistory(t.Context(), h.alice)
+				if err != nil || len(history) != 1 || history[0].Title != want {
+					t.Fatalf("schedule and Coming up label: %+v, %v; want %q", history, err, want)
+				}
+				if !proto.Equal(task, original) {
+					t.Fatal("presentation changed the stored task")
+				}
+			}
+			check(tc.want)
+			h.store.recs[rec.ID].Repositories = []string{"acme/changed"}
+			check("Checks acme/changed pull requests")
+			delete(h.store.recs, rec.ID)
+			check("Checks pull requests")
+		})
+	}
+}
+
+func TestRoutineNamesOnlyResolveBoundReviewDiscoveryTasks(t *testing.T) {
+	t.Parallel()
+	h := newReviewHarness(t)
+	rec := h.create(t)
+	task := &pb.ScheduledTaskRecord{Id: readiness.DiscoveryScheduleID(rec.ID), Owner: "bot:worker", Name: "Keep this name", HandlerRef: readiness.DiscoveryHandlerRef, Params: map[string]string{readiness.ParamRequestedBy: "user:alice", readiness.ParamResponsibility: rec.ID}}
+	for _, tc := range []struct {
+		name   string
+		change func(*pb.ScheduledTaskRecord)
+		want   string
+	}{
+		{"ordinary routine", func(r *pb.ScheduledTaskRecord) { r.HandlerRef = "agent:turn" }, "Keep this name"},
+		{"different identity", func(r *pb.ScheduledTaskRecord) { r.Id = "other" }, "Keep this name"},
+		{"different requester", func(r *pb.ScheduledTaskRecord) { r.Params[readiness.ParamRequestedBy] = "user:bob" }, "Checks pull requests"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := proto.Clone(task).(*pb.ScheduledTaskRecord)
+			tc.change(changed)
+			if got := h.svc.routineName(t.Context(), "user:alice", "worker", changed); got != tc.want {
+				t.Fatalf("label %q; want %q", got, tc.want)
+			}
+		})
+	}
+}
 
 type historyRoutines struct{ tasks []*pb.ScheduledTaskRecord }
 

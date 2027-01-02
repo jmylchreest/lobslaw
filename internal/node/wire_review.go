@@ -32,15 +32,24 @@ func (n *Node) reviewSkillsOrNil() gateway.ReviewSkills { return reviewSkills{n:
 
 type reviewSkills struct{ n *Node }
 
-func (r reviewSkills) ProfileVersion(name string) (string, bool) {
+func (r reviewSkills) ProfileVersion(name string) (string, bool, error) {
 	if r.n.skillRegistry == nil {
-		return "", false
+		return "", false, console.ErrUnavailable
 	}
 	skill, err := r.n.skillRegistry.Get(name)
-	if err != nil {
-		return "", false
+	if err != nil && r.n.skillStore != nil {
+		if r.n.materialiser == nil {
+			return "", false, console.ErrUnavailable
+		}
+		if err := r.n.loadStoredSkills(); err != nil {
+			return "", false, fmt.Errorf("%w: refresh profile skills: %w", console.ErrUnavailable, err)
+		}
+		skill, err = r.n.skillRegistry.Get(name)
 	}
-	return skill.Manifest.Version, true
+	if err != nil {
+		return "", false, nil
+	}
+	return skill.Manifest.Version, true, nil
 }
 
 // reviewStoreError separates a definite client error from a retryable outage and leaves faults untouched.

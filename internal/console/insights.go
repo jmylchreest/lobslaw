@@ -203,7 +203,7 @@ func (s *Service) Routines(ctx context.Context, claims *types.Claims, botID stri
 		if owner := t.Params["requested_by"]; owner != "" && bot.Owner != owner {
 			continue
 		}
-		row := RoutineView{ID: t.Id, Name: t.Name, Schedule: t.Schedule, Handler: t.HandlerRef, Enabled: t.Enabled, Prompt: t.Params["prompt"]}
+		row := RoutineView{ID: t.Id, Name: s.routineName(ctx, bot.Owner, botID, t), Schedule: t.Schedule, Handler: t.HandlerRef, Enabled: t.Enabled, Prompt: t.Params["prompt"]}
 		if t.LastRun != nil {
 			row.LastRun = t.LastRun.AsTime().UTC().Format(rfc3339)
 		}

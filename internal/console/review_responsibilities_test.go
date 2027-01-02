@@ -199,7 +199,10 @@ func (f *fakeReviews) DeleteResponsibility(_ context.Context, owner, botID, id s
 
 type fakeSkills map[string]string
 
-func (f fakeSkills) ProfileVersion(name string) (string, bool) { v, ok := f[name]; return v, ok }
+func (f fakeSkills) ProfileVersion(name string) (string, bool, error) {
+	v, ok := f[name]
+	return v, ok, nil
+}
 
 type reviewHarness struct {
 	svc    *Service

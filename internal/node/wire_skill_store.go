@@ -104,6 +104,8 @@ func (n *Node) startSkillStoreLoader(ctx context.Context) error {
 // loadStoredSkills makes the imported cache and the registry match the
 // store's active set.
 func (n *Node) loadStoredSkills() error {
+	n.skillStoreLoadMu.Lock()
+	defer n.skillStoreLoadMu.Unlock()
 	if !n.beginSkillCacheWork() {
 		return nil
 	}
