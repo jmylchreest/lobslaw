@@ -44,7 +44,12 @@ func (s *TaskApprovalStore) autoRestartShadowReview(ctx context.Context, task *p
 	if !admitted || !ok {
 		return task, nil
 	}
-	return s.restartTask(ctx, task, item, deadline, true)
+	restarted, err := s.restartTask(ctx, task, item, deadline, true)
+	if status.Code(err) == codes.Aborted {
+		// Another reader restarted it first: show what is stored now.
+		return s.load(task.Id, task.Owner)
+	}
+	return restarted, err
 }
 
 func usesTaskRestart(entry *pb.LogEntry) bool {
