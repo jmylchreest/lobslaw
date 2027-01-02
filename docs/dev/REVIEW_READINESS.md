@@ -517,11 +517,16 @@ them serves every receipt written in that run, so a recheck always postdates the
 vouches for and a run costs one extra read however many slices finished. A newer mismatch, closed PR or unavailable recheck holds further dispatch. A report claiming full review cannot
 substitute for recorded reads. Missing rules or paths stay PARTIAL, unknown execution
 stays UNCERTAIN, and every planned slice must be COMPLETE before the head is reviewed.
-Non-terminal tasks are left alone. Partial and uncertain slices are not automatically
-requeued, and author re-requests do not yet create a new attempt. Planning limits files and inbox body
+Non-terminal tasks are left alone. With contract 15 active, an uncertain task without a recoverable checkpoint
+is automatically restarted at most twice only when its linked task inbox item has the trusted operator
+sender, reserved shadow-review correlation, replicated review-admission marker, matching owner/bot
+bindings and valid caller authority, and both stored tool ceilings are bounded by the shadow read-only
+allow list; the atomic task/inbox restart records the interrupted evidence and creates no owner approval request.
+At the cap, or if any check fails, the existing owner approval behaviour remains; partial slices and
+author re-requests do not create a new attempt. Planning limits files and inbox body
 size, but cannot ensure all required outputs fit the provider window together. A slice that cannot
 fit stays incomplete. Future automatic retry planning must bound attempts and avoid repeating the
-same infeasible slice. Automatic retry planning,
+same infeasible slice. Replanning incomplete slices,
 active mode, owner configuration UI and production cutover remain follow-up work. An
 already completed inbox item is not reused as a fresh review.
 

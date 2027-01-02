@@ -18,6 +18,40 @@ import (
 
 const MaxTaskRestarts = 3
 
+// MaxShadowReviewRestarts leaves the final restart for an explicit owner decision.
+const MaxShadowReviewRestarts = 2
+
+// Restart before exposing uncertain metadata to approval views or notification readers.
+func (s *TaskApprovalStore) autoRestartShadowReview(ctx context.Context, task *pb.TaskApprovalRecord) (*pb.TaskApprovalRecord, error) {
+	if !restartCandidate(task) || len(task.Restarts) >= MaxShadowReviewRestarts ||
+		!s.store.taskRestartActive() || !shadowReviewReadOnly(task.WorkRestrictions) {
+		return task, nil
+	}
+	item, err := s.restartInbox(task)
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "read shadow review inbox: %v", err)
+	}
+	if !isReviewInbox(item) || !restartInputAvailable(task, item) || !shadowReviewReadOnly(item.WorkRestrictions) || item.TaskId != task.Id ||
+		item.RequestedBy != task.Owner || task.Actor != "bot:"+item.Recipient ||
+		task.Owner != "user:"+item.TaskClaims.GetUserId() {
+		return task, nil
+	}
+	admitted, err := NewInboxService(nil, s.store, 0).ReviewInboxAdmitted(item.Recipient, item.Id)
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "read shadow review admission: %v", err)
+	}
+	deadline, ok := restartDeadline(item, s.now())
+	if !admitted || !ok {
+		return task, nil
+	}
+	restarted, err := s.restartTask(ctx, task, item, deadline, true)
+	if status.Code(err) == codes.Aborted {
+		// Another reader restarted it first: show what is stored now.
+		return s.load(task.Id, task.Owner)
+	}
+	return restarted, err
+}
+
 func usesTaskRestart(entry *pb.LogEntry) bool {
 	task := entry.GetTaskApproval()
 	if task == nil {
@@ -133,9 +167,22 @@ func (s *TaskApprovalStore) RestartTaskApproval(ctx context.Context, q *pb.Resta
 	if !restartInputAvailable(task, item) {
 		return nil, status.Error(codes.FailedPrecondition, "original task input cannot be rebuilt from the linked inbox assignment")
 	}
+	task, err = s.restartTask(ctx, task, item, deadline, false)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.RestartTaskApprovalResponse{Record: taskMetadata(task)}, nil
+}
+
+func (s *TaskApprovalStore) restartTask(ctx context.Context, task *pb.TaskApprovalRecord, item *pb.BotInboxItem, deadline time.Time, automatic bool) (*pb.TaskApprovalRecord, error) {
+	task = cloneTask(task)
+	result := task.Result
+	if automatic {
+		result = "Automatic read-only shadow review restart: " + result
+	}
 	task.Restarts = append(task.Restarts, &pb.TaskRestartAudit{
-		Owner: q.Owner, RestartedAt: timestamppb.New(now), TurnId: task.TurnId,
-		Result: task.Result, Receipts: task.Receipts, BudgetSpent: task.BudgetSpent,
+		Owner: task.Owner, RestartedAt: timestamppb.New(s.now()), TurnId: task.TurnId,
+		Result: result, Receipts: task.Receipts, BudgetSpent: task.BudgetSpent,
 	})
 	clearTaskAuthority(task)
 	task.State = pb.TaskApprovalState_TASK_APPROVAL_STATE_READY
@@ -155,7 +202,7 @@ func (s *TaskApprovalStore) RestartTaskApproval(ctx context.Context, q *pb.Resta
 	if err := s.writeTaskRestart(ctx, task, item); err != nil {
 		return nil, err
 	}
-	return &pb.RestartTaskApprovalResponse{Record: taskMetadata(task)}, nil
+	return task, nil
 }
 
 func (s *TaskApprovalStore) claimTaskRestart(ctx context.Context, task *pb.TaskApprovalRecord, q *pb.ClaimTaskApprovalRequest) (*pb.ClaimTaskApprovalResponse, error) {

@@ -317,6 +317,10 @@ func (n *Node) resumeTeamTasks(ctx context.Context, recipient string) error {
 			return err
 		}
 		task := got.Record
+		// A fresh attempt must be claimed from the requeued inbox, never as a checkpoint.
+		if task.State == pb.TaskApprovalState_TASK_APPROVAL_STATE_READY && len(task.Restarts) > 0 && task.Operation == nil {
+			continue
+		}
 		if task.State == pb.TaskApprovalState_TASK_APPROVAL_STATE_READY {
 			runner := compute.TaskRunner{Backend: backend, Agent: n.agent, Resolve: n.resolveTeamAuthority, Review: n.reviewFork, Inbox: item}
 			leg, cancel := context.WithTimeout(ctx, n.cfg.ComputeTeams.WithDefaults().WorkTimeout)

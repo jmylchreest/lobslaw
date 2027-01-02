@@ -2,6 +2,7 @@ package memory
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	bolt "go.etcd.io/bbolt"
@@ -12,6 +13,21 @@ import (
 
 // ReviewInboxPlanPrefix reserves a correlation namespace for trusted shadow review admissions.
 const ReviewInboxPlanPrefix = "github:review-shadow:"
+
+// ShadowReviewRestrictions is the native dispatcher's read-only tool ceiling.
+func ShadowReviewRestrictions() *pb.WorkRestrictions {
+	return &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{{Allow: []string{"skill_view", "current_time", "github_file", "github_pull_request", "github_pull_request_diff", "github_pull_request_reviews", "github_pull_request_comments", "github_pull_request_commits", "github_pull_request_timeline", "github_check_runs", "github_combined_status", "github_compare"}}}}
+}
+
+// One restrictive ceiling bounds the intersection even if other ceilings are wider.
+func shadowReviewReadOnly(restrictions *pb.WorkRestrictions) bool {
+	allowed := ShadowReviewRestrictions().Ceilings[0].Allow
+	return slices.ContainsFunc(restrictions.GetCeilings(), func(c *pb.ToolCeiling) bool {
+		return len(c.GetAllow()) > 0 && !slices.ContainsFunc(c.Allow, func(name string) bool {
+			return !slices.Contains(allowed, name)
+		})
+	})
+}
 
 // ErrReviewInboxRetired means the review work was already admitted and its inbox item has expired.
 var ErrReviewInboxRetired = errors.New("review inbox: occurrence already admitted")

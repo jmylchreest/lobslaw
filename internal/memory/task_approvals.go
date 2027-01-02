@@ -337,11 +337,15 @@ func (s *TaskApprovalStore) PauseTaskApproval(ctx context.Context, q *pb.PauseTa
 	}
 	return &pb.PauseTaskApprovalResponse{Record: taskMetadata(n)}, nil
 }
-func (s *TaskApprovalStore) GetTaskApproval(_ context.Context, q *pb.GetTaskApprovalRequest) (*pb.GetTaskApprovalResponse, error) {
+func (s *TaskApprovalStore) GetTaskApproval(ctx context.Context, q *pb.GetTaskApprovalRequest) (*pb.GetTaskApprovalResponse, error) {
 	if q == nil {
 		return nil, status.Error(codes.InvalidArgument, "request required")
 	}
 	r, e := s.load(q.Id, q.Owner)
+	if e != nil {
+		return nil, e
+	}
+	r, e = s.autoRestartShadowReview(ctx, r)
 	if e != nil {
 		return nil, e
 	}
@@ -356,6 +360,7 @@ func (s *TaskApprovalStore) ListTaskApproval(ctx context.Context, q *pb.ListTask
 		limit = int(DefaultTaskApprovalListLimit)
 	}
 	out := &pb.ListTaskApprovalResponse{}
+	restarts := make(map[int]*pb.TaskApprovalRecord)
 	pageBytes := 0
 	stop := errors.New("page complete")
 	err := s.store.ForEach(BucketTaskApprovals, func(id string, raw []byte) error {
@@ -380,23 +385,41 @@ func (s *TaskApprovalStore) ListTaskApproval(ctx context.Context, q *pb.ListTask
 			out.NextAfterId = out.Records[limit-1].Id
 			return stop
 		}
+		var restart *pb.TaskApprovalRecord
+		if restartCandidate(r) && len(r.Restarts) < MaxShadowReviewRestarts && shadowReviewReadOnly(r.WorkRestrictions) {
+			restart = r
+		}
 		// The owner's view can be larger than the stored record.
 		r = taskMetadata(r)
 		// Leave room for the response envelope and derived fields.
 		size := proto.Size(r) + 32
+		if restart != nil {
+			size += 128
+		}
 		if len(out.Records) > 0 && pageBytes+size > types.MaxTaskApprovalResponseBytes-1024 {
 			out.NextAfterId = out.Records[len(out.Records)-1].Id
 			return stop
 		}
 		pageBytes += size
+		if restart != nil {
+			restarts[len(out.Records)] = restart
+		}
 		out.Records = append(out.Records, r)
 		return nil
 	})
 	if err != nil && !errors.Is(err, stop) {
 		return nil, err
 	}
-	for _, r := range out.Records {
+	for i, r := range out.Records {
+		if restart := restarts[i]; restart != nil {
+			r, err = s.autoRestartShadowReview(ctx, restart)
+			if err != nil {
+				return nil, err
+			}
+			r = taskMetadata(r)
+		}
 		s.markRestartable(r)
+		out.Records[i] = r
 	}
 	return out, nil
 }
@@ -543,6 +566,10 @@ func (s *TaskApprovalStore) FinishTaskApproval(ctx context.Context, q *pb.Finish
 		s.effectiveState(n)
 	}
 	if e = s.write(ctx, r, n); e != nil {
+		return nil, e
+	}
+	n, e = s.autoRestartShadowReview(ctx, n)
+	if e != nil {
 		return nil, e
 	}
 	return &pb.FinishTaskApprovalResponse{Record: taskMetadata(n)}, nil
