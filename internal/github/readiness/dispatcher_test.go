@@ -386,7 +386,7 @@ func TestDispatcherRevisionWidthDoesNotChangeAdmittedSlices(t *testing.T) {
 	pr := &rd.prs[0]
 	pr.Files = nil
 	for i := range 80 {
-		pr.Files = append(pr.Files, github.ChangedFile{Filename: fmt.Sprintf("%03d-%s.go", i, strings.Repeat("a", 180)), Status: "modified"})
+		pr.Files = append(pr.Files, github.ChangedFile{Filename: fmt.Sprintf("%03d-%s.go", i, strings.Repeat("a", 170)), Status: "modified"})
 	}
 	pr.ChangedFiles = len(pr.Files)
 	key := memory.ReviewKey{Owner: in.Responsibility.Owner, BotID: in.Responsibility.BotId, Repository: in.Repository, PRNumber: in.PR, HeadSHA: headB, BaseSHA: baseSHA, ProfileSkill: in.Responsibility.ProfileSkill, ProfileVersion: in.Responsibility.ProfileVersion}

@@ -454,6 +454,12 @@ is not matched and the hold stays; a failed read leaves `ReviewedHead` false.
 
 ## Explicit shadow dispatcher
 
+Completed native plans also produce a Markdown attachment in the owning Hob's Hearth and Files. After harvesting, the dispatcher requires the same complete slice set as `WriteSliceReceipt`, loads the linked stored task results, then rechecks both PR pins. Partial plans and moved or unavailable pins produce no report. A completed coverage receipt alone does not imply an approve suggestion: malformed results, missing evidence or report truncation label the report incomplete.
+
+The final task reply should end with one `review-result` fenced JSON block containing `v: 1`, `summary`, `findings: [{path, line, text}]`, `missing_evidence: []` and `outcome` (`approve`, `comment` or `request changes`). The block is limited to 8192 bytes, summaries to 1024 bytes, findings to 16 with 2048 bytes of text each, and missing evidence to 16 strings of 1024 bytes each. Unknown or duplicate members, unplanned paths and lines beyond the recorded head-side file reads invalidate the block. Invalid or absent blocks become quoted plain replies with outcome `not stated`. Trusted code renders all text as quoted evidence and constructs file links at the pinned head. The attachment is bounded below Hearth's 64 KiB limit; truncation is explicit and incomplete.
+
+`memory.ReviewReportTurnID` hashes the responsibility ID, full review key and sorted planned slice IDs. `PostDelivery` derives its delivery and artifact ID from the Hob and that turn ID. The attachment, delivery and identity commit together through the existing Hearth Raft revision guard; retained artifacts also prevent a retry recreating an archived, pruned delivery. Competing services refresh after a failed revision check and retry the same identity. No separate sent flag or protobuf record is needed. Reports retain the owner, current Hob team and accumulated local-only restriction. Existing deliveries are checked before loading tasks again. A task pruned before the first projection produces an incomplete report with missing evidence and outcome `not stated`; it is conservatively local-only because its restrictions can no longer be proved. Other retrieval and delivery failures are returned for the next scheduled firing to retry. Hearth must be enabled on a node running review discovery. Nothing is posted to GitHub.
+
 `github:review-shadow` is a native scheduled-task handler. It runs only when contract
 13 is already active, the GitHub App connector and team inbox are available, and a
 live responsibility names the same owner, bot and repository in SHADOW mode. It
@@ -504,8 +510,8 @@ nothing by itself. No shell, messaging, delegation or GitHub writes are allowed.
 
 Subsequent firings harvest terminal linked tasks through the existing coverage-bound
 receipt writer, with a fresh head/base recheck. A slice that already has a receipt is
-skipped without reading its task or the pull request (unless every slice is COMPLETE and the
-head-complete marker is still missing, which the write then repairs). The tasks of the
+skipped during receipt harvesting without reading its task or the pull request, unless every slice is COMPLETE and the
+head-complete marker is still missing, which the write then repairs. Report projection reads completed task results until its delivery is recorded. The tasks of the
 remaining slices are read first, and one fresh head and base read taken after the last of
 them serves every receipt written in that run, so a recheck always postdates the task it
 vouches for and a run costs one extra read however many slices finished. A newer mismatch, closed PR or unavailable recheck holds further dispatch. A report claiming full review cannot
