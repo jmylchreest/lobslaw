@@ -14,6 +14,11 @@ import (
 
 type skillAccessKey struct{}
 
+type skillAccess struct {
+	allowed func(string) bool
+	version func(string) string
+}
+
 type taskToolAccessKey struct{}
 
 func (a *Agent) withTaskToolAccess(ctx context.Context, req ProcessMessageRequest) context.Context {
@@ -31,14 +36,25 @@ const retiredConsoleCodeTool string = "console_code"
 
 // SkillAccessAllowed is checked by skill_view after hook parameter rewriting.
 func SkillAccessAllowed(ctx context.Context, name string) bool {
-	if check, ok := ctx.Value(skillAccessKey{}).(func(string) bool); ok {
-		return check(name)
+	if access, ok := ctx.Value(skillAccessKey{}).(skillAccess); ok {
+		return access.allowed(name)
 	}
 	return true
 }
 
+// SkillReadVersion returns the trusted profile pin for the final skill_view arguments.
+func SkillReadVersion(ctx context.Context, name string) string {
+	if access, ok := ctx.Value(skillAccessKey{}).(skillAccess); ok {
+		return access.version(name)
+	}
+	return ""
+}
+
 func (a *Agent) withSkillAccess(ctx context.Context, req ProcessMessageRequest) context.Context {
-	return context.WithValue(ctx, skillAccessKey{}, func(name string) bool { return a.skillAllowed(ctx, req, name) })
+	return context.WithValue(ctx, skillAccessKey{}, skillAccess{
+		allowed: func(name string) bool { return a.skillReadAllowed(ctx, req, name) },
+		version: func(name string) string { return reviewProfileVersion(ctx, req, name) },
+	})
 }
 
 func isolatedTask(ctx context.Context, req ProcessMessageRequest) bool {
@@ -100,7 +116,26 @@ func (a *Agent) visibleTaskTools(ctx context.Context, req ProcessMessageRequest)
 }
 
 func (a *Agent) visibleSkills(ctx context.Context, req ProcessMessageRequest, index []promptgen.SkillInfo) []promptgen.SkillInfo {
-	return slices.DeleteFunc(slices.Clone(index), func(s promptgen.SkillInfo) bool { return !a.skillAllowed(ctx, req, s.Name) })
+	return slices.DeleteFunc(slices.Clone(index), func(s promptgen.SkillInfo) bool {
+		version := reviewProfileVersion(ctx, req, s.Name)
+		return version != "" && s.Version != version || !a.skillReadAllowed(ctx, req, s.Name)
+	})
+}
+
+func reviewProfileVersion(ctx context.Context, req ProcessMessageRequest, name string) string {
+	review := reviewExecutionFrom(ctx)
+	if review != nil && review.turnID == req.TurnID && review.plan.Key.BotID == req.BotID && review.plan.Key.Skill == name {
+		return review.plan.Key.Version
+	}
+	return ""
+}
+
+func (a *Agent) skillReadAllowed(ctx context.Context, req ProcessMessageRequest, name string) bool {
+	if reviewProfileVersion(ctx, req, name) == "" {
+		return a.skillAllowed(ctx, req, name)
+	}
+	// The trusted profile pin permits documentation reads, while execution keeps its existing gates.
+	return name != retiredConsoleCodeTool && !a.probeRefuses(ctx, name) && (a.cfg.SkillAllowed == nil || a.cfg.SkillAllowed(ctx, name))
 }
 
 func (a *Agent) skillAllowed(ctx context.Context, req ProcessMessageRequest, name string) bool {
@@ -114,6 +149,14 @@ func (a *Agent) skillAllowed(ctx context.Context, req ProcessMessageRequest, nam
 		return false
 	}
 	return a.cfg.SkillAllowed == nil || a.cfg.SkillAllowed(ctx, name)
+}
+
+// SkillReadUnavailable identifies a trusted pin without revealing any other installed version.
+func SkillReadUnavailable(name, version string) string {
+	if version != "" {
+		return fmt.Sprintf("pinned profile skill %q version %q is unavailable or is outside this actor's allowed set; restore access to that version before continuing the review", name, version)
+	}
+	return SkillUnavailable(name)
 }
 
 // SkillUnavailable is the refusal for a skill name the actor cannot read.

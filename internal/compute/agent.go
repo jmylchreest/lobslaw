@@ -2472,8 +2472,8 @@ func (a *Agent) dispatchToolCall(ctx context.Context, req ProcessMessageRequest,
 	if failed != nil {
 		return *failed, nil, nil
 	}
-	if name := strings.TrimSpace(params["name"]); tc.Name == "skill_view" && !a.skillAllowed(ctx, req, name) {
-		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Error: SkillUnavailable(name)}, nil, nil
+	if name := strings.TrimSpace(params["name"]); tc.Name == "skill_view" && !a.skillReadAllowed(ctx, req, name) {
+		return ToolInvocation{CallID: tc.ID, ToolName: tc.Name, Error: SkillReadUnavailable(name, reviewProfileVersion(ctx, req, name))}, nil, nil
 	}
 	inv := ToolInvocation{
 		CallID:   tc.ID,

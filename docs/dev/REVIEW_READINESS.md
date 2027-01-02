@@ -38,6 +38,10 @@ key is a length-prefixed SHA-256 over those fields, so no two identities share a
 found, never as a cleared hold. A write whose entry ID is not the key derived from
 its payload is refused by the FSM.
 
+Native review tasks may read and discover their pinned profile through `skill_view`
+and the skills index, authorised by the task-bound reserved inbox plan.
+The installed version must match the pin, and this grants no skill execution permission.
+
 The responsibility revision is stored on each record as data but is not part of
 the key. Keying on it would restart the quiet period and hide completed receipts on
 every edit of a responsibility, which would invite duplicate dispatch.

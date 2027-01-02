@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jmylchreest/lobslaw/internal/skills"
@@ -70,6 +71,44 @@ func TestTheBodyIsServedFromDisk(t *testing.T) {
 	}
 	if got != "Run tidy before committing." {
 		t.Errorf("body = %q", got)
+	}
+}
+
+func TestPinnedSkillDocumentsRequireTheInstalledVersion(t *testing.T) {
+	t.Parallel()
+	d, dir := docsFixture(t, "Pinned checklist.", map[string]string{"rules.md": "Pinned rules."})
+	index := (&Node{skillRegistry: d.reg, log: d.log}).skillIndexProvider()()
+	if len(index) != 1 || index[0].Name != "tidy" || index[0].Version != "1.0.0" {
+		t.Fatalf("index lost the installed profile version: %+v", index)
+	}
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"", "Pinned checklist."},
+		{"rules.md", "Pinned rules."},
+	} {
+		got, ok, err := d.ReadVersion("tidy", "1.0.0", tc.path)
+		if err != nil || !ok || got != tc.want {
+			t.Fatalf("pinned document %q = %q, %v, %v", tc.path, got, ok, err)
+		}
+		got, ok, err = d.ReadVersion("tidy", "0.9.0", tc.path)
+		if err == nil || !strings.Contains(err.Error(), `pinned profile skill "tidy" version "0.9.0" is unavailable`) || ok || got != "" {
+			t.Fatalf("another version served: %q, %v, %v", got, ok, err)
+		}
+	}
+	if got, ok, err := d.ReadVersion("tidy", "1.0.0", "undeclared.md"); err != nil || ok || got != "" {
+		t.Fatalf("undeclared document served: %q, %v, %v", got, ok, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("Substituted checklist."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := d.ReadVersion("tidy", "1.0.0", ""); err == nil || !strings.Contains(err.Error(), "digest verification") || ok || got != "" {
+		t.Fatalf("substituted profile instructions served: %q, %v, %v", got, ok, err)
+	}
+	d.reg.Remove(dir)
+	if got, ok, err := d.ReadVersion("tidy", "1.0.0", ""); err == nil || !strings.Contains(err.Error(), "is unavailable") || ok || got != "" {
+		t.Fatalf("missing pinned version not refused: %q, %v, %v", got, ok, err)
 	}
 }
 

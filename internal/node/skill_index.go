@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -63,6 +64,7 @@ func (n *Node) skillIndexProvider() func() []promptgen.SkillInfo {
 			}
 			out = append(out, promptgen.SkillInfo{
 				Name:        s.Manifest.Name,
+				Version:     s.Manifest.Version,
 				Description: s.Manifest.Description,
 				Location:    s.ManifestDir,
 				References:  skills.ReferencePaths(s.Manifest.References),
@@ -123,16 +125,39 @@ func (d *skillDocs) Has(name string) bool {
 
 func (d *skillDocs) Body(name string) (string, bool) {
 	s, err := d.lookup(name)
-	if err != nil || strings.TrimSpace(s.Manifest.Body) == "" {
+	if err != nil {
 		return "", false
 	}
-	return d.read(s, s.Manifest.Body, s.BodySHA256)
+	return d.document(s, "")
 }
 
 func (d *skillDocs) Reference(name, path string) (string, bool) {
 	s, err := d.lookup(name)
-	if err != nil {
+	if err != nil || path == "" {
 		return "", false
+	}
+	return d.document(s, path)
+}
+
+// ReadVersion checks the pin and reads from the same registry snapshot, including during reloads.
+func (d *skillDocs) ReadVersion(name, version, path string) (string, bool, error) {
+	s, err := d.lookup(name)
+	if err != nil || s.Manifest.Version != version {
+		return "", false, fmt.Errorf("pinned profile skill %q version %q is unavailable; restore that version before continuing the review", name, version)
+	}
+	content, ok := d.document(s, path)
+	if !ok && path == "" && strings.TrimSpace(s.Manifest.Body) != "" {
+		return "", false, fmt.Errorf("pinned profile skill %q version %q instructions are unreadable or fail digest verification", name, version)
+	}
+	return content, ok, nil
+}
+
+func (d *skillDocs) document(s *skills.Skill, path string) (string, bool) {
+	if path == "" {
+		if strings.TrimSpace(s.Manifest.Body) == "" {
+			return "", false
+		}
+		return d.read(s, s.Manifest.Body, s.BodySHA256)
 	}
 	// Only a path the manifest DECLARED. Without this the agent could
 	// read any file beside the manifest by naming it, which is a

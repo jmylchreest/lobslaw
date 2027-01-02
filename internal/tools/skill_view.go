@@ -45,6 +45,11 @@ type SkillDoc interface {
 	Has(name string) bool
 }
 
+// VersionedSkillDoc reads one document from a single registry snapshot after checking the version.
+type VersionedSkillDoc interface {
+	ReadVersion(name, version, path string) (string, bool, error)
+}
+
 // SkillViewConfig wires the skill_view builtin.
 type SkillViewConfig struct {
 	Docs SkillDoc
@@ -78,35 +83,41 @@ func newSkillViewHandler(cfg SkillViewConfig) compute.BuiltinFunc {
 			return nil, 2, errors.New("skill_view: name is required")
 		}
 		if !compute.SkillAccessAllowed(ctx, name) {
-			return nil, 2, errors.New("skill_view: " + compute.SkillUnavailable(name))
+			return nil, 2, errors.New("skill_view: " + compute.SkillReadUnavailable(name, compute.SkillReadVersion(ctx, name)))
 		}
-		if !cfg.Docs.Has(name) {
-			// Exit 2: the agent chose a name, and the fix is to choose
-			// a different one from the index it already has.
-			return nil, 2, fmt.Errorf("skill_view: no skill named %q is installed", name)
-		}
-
 		path := strings.TrimSpace(args["path"])
-		if path == "" {
-			body, ok := cfg.Docs.Body(name)
+		var content string
+		var found bool
+		if version := compute.SkillReadVersion(ctx, name); version != "" {
+			docs, ok := cfg.Docs.(VersionedSkillDoc)
 			if !ok {
-				// NOT an error. A skill with no body is ordinary, and
-				// reporting it as a failure would teach the agent to
-				// avoid a tool that is working correctly.
+				return nil, 2, fmt.Errorf("skill_view: pinned profile skill %q version %q cannot be verified", name, version)
+			}
+			var err error
+			content, found, err = docs.ReadVersion(name, version, path)
+			if err != nil {
+				return nil, 2, fmt.Errorf("skill_view: %w", err)
+			}
+		} else {
+			if !cfg.Docs.Has(name) {
+				return nil, 2, fmt.Errorf("skill_view: no skill named %q is installed", name)
+			}
+			if path == "" {
+				content, found = cfg.Docs.Body(name)
+			} else {
+				content, found = cfg.Docs.Reference(name, path)
+			}
+		}
+		if !found {
+			if path == "" {
 				return skillViewResult(name, "", "",
 					"this skill ships no instructions; its description in the index is all there is")
 			}
-			text, truncated := truncateDoc(body, cfg.MaxBytes)
-			return skillViewResult(name, "", text, truncationNote(truncated))
-		}
-
-		ref, ok := cfg.Docs.Reference(name, path)
-		if !ok {
 			return nil, 2, fmt.Errorf(
 				"skill_view: skill %q bundles no document at %q; the index lists the ones it has",
 				name, path)
 		}
-		text, truncated := truncateDoc(ref, cfg.MaxBytes)
+		text, truncated := truncateDoc(content, cfg.MaxBytes)
 		return skillViewResult(name, path, text, truncationNote(truncated))
 	}
 }

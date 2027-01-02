@@ -544,6 +544,7 @@ func toolCategorySummary(tools []ToolInfo) string {
 // cares about. Same minimal-deps rationale as ToolInfo.
 type SkillInfo struct {
 	Name        string
+	Version     string
 	Description string
 	Location    string // filesystem path or registry URI
 
