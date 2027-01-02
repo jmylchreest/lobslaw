@@ -15,7 +15,7 @@ it("keeps catalog descriptions separate from agent instructions", () => {
 it("gives the Code Reviewer repository rules and the GitHub Reviewer role", () => {
   const starter = hobStarters.find(option => option.name === "Code Reviewer")!;
   expect(starter.job).toBe("Review pull requests against the repo's rules");
-  expect(starter.tools).toEqual(["github_repos", "github_pull_requests", "github_pull_request", "github_pull_request_diff", "github_file", "github_check_runs", "github_combined_status", "github_pull_request_commits", "github_pull_request_reviews", "github_pull_request_comments", "github_compare", "github_comment", "github_review"]);
+  expect(starter.tools).toEqual(["skill_view", "current_time", "github_repos", "github_pull_requests", "github_pull_request", "github_pull_request_diff", "github_file", "github_check_runs", "github_combined_status", "github_pull_request_commits", "github_pull_request_reviews", "github_pull_request_comments", "github_compare", "github_pull_request_timeline", "github_comment", "github_review"]);
   for (const instruction of ["large pull requests", "changed-file list with github_pull_request first", "file by file with github_pull_request_diff using path", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "documentation they point to", "correctness", "security", "tests", "docs", "file and line", "keep findings short", "never claim to have run code"]) {
     expect(starter.brief).toContain(instruction);
   }

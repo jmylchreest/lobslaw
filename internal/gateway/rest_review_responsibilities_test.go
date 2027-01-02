@@ -138,7 +138,29 @@ func (m *memReviews) ReviewSchedule(_ context.Context, _, _, id string) (console
 
 type reviewSkillSet map[string]string
 
-func (s reviewSkillSet) ProfileVersion(name string) (string, bool) { v, ok := s[name]; return v, ok }
+func (s reviewSkillSet) ProfileVersion(name string) (string, bool, error) {
+	v, ok := s[name]
+	return v, ok, nil
+}
+
+type unavailableReviewSkills struct{}
+
+func (unavailableReviewSkills) ProfileVersion(string) (string, bool, error) {
+	return "", false, fmt.Errorf("%w: refresh profile skills", console.ErrUnavailable)
+}
+
+func TestReviewRoutesReturnUnavailableWhenProfileRefreshFails(t *testing.T) {
+	t.Parallel()
+	rig := newReviewRig(t)
+	rig.srv.cfg.ReviewSkills = unavailableReviewSkills{}
+	w := rig.do(http.MethodPost, reviewBase, rig.alice, `{"repositories":["acme/widgets"],"profile_skill":"pr-review","rules_paths":["docs/rules.md"]}`)
+	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "not installed") {
+		t.Fatalf("failed refresh: %d %s", w.Code, w.Body)
+	}
+	if len(rig.store.recs) != 0 {
+		t.Fatal("a failed refresh stored a responsibility")
+	}
+}
 
 type reviewRig struct {
 	srv   *Server

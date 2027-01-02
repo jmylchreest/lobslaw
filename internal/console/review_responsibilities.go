@@ -83,7 +83,7 @@ type ReviewStore interface {
 
 // ReviewSkills resolves the version a profile skill is pinned to.
 type ReviewSkills interface {
-	ProfileVersion(name string) (version string, ok bool)
+	ProfileVersion(name string) (version string, ok bool, err error)
 }
 
 // ReviewSlicePolicyView is how one head is split into review slices.
@@ -436,7 +436,10 @@ func (s *Service) pinProfile(rec *pb.ReviewResponsibility, name string) error {
 		return ErrUnavailable
 	}
 	name = strings.TrimSpace(name)
-	version, ok := s.cfg.ReviewSkills.ProfileVersion(name)
+	version, ok, err := s.cfg.ReviewSkills.ProfileVersion(name)
+	if err != nil {
+		return err
+	}
 	if name == "" || !ok {
 		return fmt.Errorf("%w: profile skill %q is not installed", ErrInvalid, name)
 	}

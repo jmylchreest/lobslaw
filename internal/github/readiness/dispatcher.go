@@ -411,7 +411,7 @@ func dispatchInboxID(p Plan, firstSeen time.Time) string {
 }
 
 func shadowRestrictions() *pb.WorkRestrictions {
-	return &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{{Allow: []string{"skill_view", "current_time", "github_file", "github_pull_request", "github_pull_request_diff", "github_pull_request_reviews", "github_pull_request_comments", "github_pull_request_commits", "github_pull_request_timeline", "github_check_runs", "github_commit_status", "github_compare"}}}}
+	return &pb.WorkRestrictions{Ceilings: []*pb.ToolCeiling{{Allow: []string{"skill_view", "current_time", "github_file", "github_pull_request", "github_pull_request_diff", "github_pull_request_reviews", "github_pull_request_comments", "github_pull_request_commits", "github_pull_request_timeline", "github_check_runs", "github_combined_status", "github_compare"}}}}
 }
 
 func dispatchPrompt(p Plan, encoded string) string {

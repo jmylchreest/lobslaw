@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmylchreest/lobslaw/internal/github/readiness"
 	pb "github.com/jmylchreest/lobslaw/pkg/proto/lobslaw/v1"
 	"github.com/jmylchreest/lobslaw/pkg/types"
 )
@@ -45,7 +46,7 @@ func (s *Service) RoutineHistory(ctx context.Context, claims *types.Claims) ([]t
 			if task.Owner != "bot:"+bot.Id || task.Params["requested_by"] != owner {
 				continue
 			}
-			row := types.RoutineHistory{ID: task.Id, Source: "bot", Owner: owner, Bot: bot.Id, Team: bot.GroupId, Title: task.Name, Timezone: "unknown", Schedule: task.Schedule, Paused: !task.Enabled, History: []types.RoutineOccurrence{}}
+			row := types.RoutineHistory{ID: task.Id, Source: "bot", Owner: owner, Bot: bot.Id, Team: bot.GroupId, Title: s.routineName(ctx, owner, bot.Id, task), Timezone: "unknown", Schedule: task.Schedule, Paused: !task.Enabled, History: []types.RoutineOccurrence{}}
 			if zone, _, ok := strings.Cut(task.Schedule, " "); ok {
 				if value, ok := strings.CutPrefix(zone, "CRON_TZ="); ok {
 					row.Timezone = value
@@ -74,6 +75,30 @@ func (s *Service) RoutineHistory(ctx context.Context, claims *types.Claims) ([]t
 		}
 	}
 	return out, nil
+}
+
+// routineName reflects repository edits in existing review schedules without rewriting their stored names.
+func (s *Service) routineName(ctx context.Context, owner, botID string, task *pb.ScheduledTaskRecord) string {
+	id := task.Params[readiness.ParamResponsibility]
+	if task.HandlerRef != readiness.DiscoveryHandlerRef || task.Id != readiness.DiscoveryScheduleID(id) || id == "" {
+		return task.Name
+	}
+	const fallback = "Checks pull requests"
+	if s.cfg.Reviews == nil || task.Params[readiness.ParamRequestedBy] != owner {
+		return fallback
+	}
+	rec, err := s.cfg.Reviews.GetResponsibility(ctx, owner, botID, id)
+	if err != nil || rec == nil {
+		return fallback
+	}
+	switch len(rec.Repositories) {
+	case 0:
+		return fallback
+	case 1:
+		return "Checks " + rec.Repositories[0] + " pull requests"
+	default:
+		return fmt.Sprintf("Checks %d repositories' pull requests", len(rec.Repositories))
+	}
 }
 
 // ResolveRoutineTasks reads only owner-bound tasks and exposes no continuation or result text.

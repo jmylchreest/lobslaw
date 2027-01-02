@@ -424,6 +424,8 @@ type Node struct {
 	// skillStore is the cluster-store authority for imported skills.
 	// Nil on a node with no raft, where nothing can be imported.
 	skillStore *memory.SkillStore
+	// skillStoreLoadMu serialises on-demand refreshes with the background loader.
+	skillStoreLoadMu sync.Mutex
 	// skillSigningPolicy and skillVerifier are resolved once at boot
 	// and reused by every scan, so a reconcile cannot quietly use a
 	// different stance from the one reported at startup.
