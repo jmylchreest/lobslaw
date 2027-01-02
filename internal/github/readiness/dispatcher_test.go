@@ -487,7 +487,7 @@ func restartDispatchRaft(t *testing.T) (*memory.RaftNode, *memory.Store) {
 	return node, store
 }
 
-func TestDispatcherHarvestsRestartedSlice(t *testing.T) {
+func TestDispatcherHarvestsAutomaticallyRestartedSlice(t *testing.T) {
 	ctx := t.Context()
 	node, store := restartDispatchRaft(t)
 	d, in, _, state, _ := dispatchFixture()
@@ -529,25 +529,11 @@ func TestDispatcherHarvestsRestartedSlice(t *testing.T) {
 		t.Fatal(err)
 	}
 	waiting := initial.Inbox
-	if _, err := inbox.Resolve(ctx, bot, waiting.Id, memory.InboxOutcome{
-		ClaimRevision: waiting.Revision, Claimer: waiting.ClaimedBy, Err: errors.New("uncertain"),
-	}); err != nil {
-		t.Fatal(err)
+	queued := failed.Record
+	if queued.State != pb.TaskApprovalState_TASK_APPROVAL_STATE_READY || len(queued.Restarts) != 1 {
+		t.Fatalf("shadow review was not automatically restarted: %v", queued)
 	}
-	if _, err := d.Run(ctx, in); err != nil {
-		t.Fatal(err)
-	}
-	if len(state.receipts) != 1 || state.receipts[0].Status != pb.ReviewReceiptStatus_REVIEW_RECEIPT_STATUS_UNCERTAIN {
-		t.Fatalf("missing initial uncertainty receipt: %v", state.receipts)
-	}
-
-	queued, err := tasks.RestartTaskApproval(ctx, &pb.RestartTaskApprovalRequest{
-		Id: failed.Record.Id, Owner: owner, Revision: failed.Record.Revision, AcknowledgeDuplicateRisk: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.Run(ctx, in); err != nil || len(state.receipts) != 1 {
+	if _, err := d.Run(ctx, in); err != nil || len(state.receipts) != 0 {
 		t.Fatalf("harvested queued work: %v, %v", state.receipts, err)
 	}
 	claim, err = inbox.Claim(ctx, bot, "runner")
@@ -555,7 +541,7 @@ func TestDispatcherHarvestsRestartedSlice(t *testing.T) {
 		t.Fatalf("restart claim = %v, %v", claim, err)
 	}
 	running, err := tasks.ClaimTaskApproval(ctx, &pb.ClaimTaskApprovalRequest{
-		Id: queued.Record.Id, Owner: owner, Actor: queued.Record.Actor, Revision: queued.Record.Revision, ClaimedInbox: claim,
+		Id: queued.Id, Owner: owner, Actor: queued.Actor, Revision: queued.Revision, ClaimedInbox: claim,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -584,8 +570,8 @@ func TestDispatcherHarvestsRestartedSlice(t *testing.T) {
 
 func assertRestartedSliceHarvest(t *testing.T, receipts []*pb.ReviewReceipt, inbox *memory.InboxService, bot, taskID, inboxID string) {
 	t.Helper()
-	if len(receipts) != 3 || receipts[1].TaskId != taskID || receipts[1].InboxId != inboxID ||
-		receipts[1].TaskRestartCount != 1 || !headMarker(receipts[2]) {
+	if len(receipts) != 2 || receipts[0].TaskId != taskID || receipts[0].InboxId != inboxID ||
+		receipts[0].TaskRestartCount != 1 || !headMarker(receipts[1]) {
 		t.Fatalf("restart result not harvested for original slice: %v", receipts)
 	}
 	items, err := inbox.List(t.Context(), bot, memory.InboxFilter{})
