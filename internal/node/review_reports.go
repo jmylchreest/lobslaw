@@ -33,6 +33,11 @@ func (n *Node) postReviewReport(ctx context.Context, state *memory.ReviewStateSt
 	if err != nil {
 		return err
 	}
+	const pageLimit = 12000
+	page, err := readiness.RenderReviewReportPage(report, pageLimit)
+	if err != nil {
+		return err
+	}
 	ids := make([]string, len(report.Slices))
 	localOnly := report.LocalOnly || turn.RestrictionsFrom(ctx).GetLocalOnly()
 	for i, s := range report.Slices {
@@ -40,6 +45,6 @@ func (n *Node) postReviewReport(ctx context.Context, state *memory.ReviewStateSt
 		localOnly = localOnly || s.Task == nil || s.Task.GetWorkRestrictions().GetLocalOnly()
 	}
 	id := memory.ReviewReportTurnID(r.Id, report.Slices[0].Plan.ReviewKey(), ids)
-	_, err = n.hearth.PostDelivery(ctx, r.Owner, r.BotId, bot.GetGroupId(), id, "", title, "Native review report. Open the Markdown attachment for findings and evidence.", "review.md", base64.StdEncoding.EncodeToString([]byte(markdown)), localOnly)
+	_, err = n.hearth.PostDelivery(ctx, r.Owner, r.BotId, bot.GetGroupId(), id, "", title, page, "review.md", base64.StdEncoding.EncodeToString([]byte(markdown)), localOnly)
 	return err
 }

@@ -9,7 +9,11 @@ import type { Snapshot } from "./lib/model";
 import { pages } from "./pages";
 import { PanelPage } from "./templates/panel-page";
 
-const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[], phone: false }));
+const harness = vi.hoisted(() => ({ index: 0, values: [] as unknown[], phone: false, redirect: undefined as { to: string; replace?: boolean } | undefined }));
+vi.mock("react-router-dom", async original => ({
+  ...await original<typeof import("react-router-dom")>(),
+  Navigate: (props: { to: string; replace?: boolean }) => { harness.redirect = props; return null; },
+}));
 vi.mock("./frame/useSettled", () => ({ useSettled: () => true }));
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
@@ -25,7 +29,7 @@ const sample: Page = { path: "/sample-page", title: "Sample page", menu: { icon:
 const withSample = [...pages, sample];
 const state = { jobs: [], artifacts: [], deliveries: [], schedules: [], monitors: [], demo: true, last: "", now: "", prefs: { timezone: "UTC" } } as unknown as Snapshot;
 
-beforeEach(() => vi.stubGlobal("localStorage", { getItem: () => null }));
+beforeEach(() => { harness.redirect = undefined; vi.stubGlobal("localStorage", { getItem: () => null }); });
 afterEach(() => { harness.phone = false; vi.unstubAllGlobals(); });
 
 function render(path: string, snapshot = state, list = withSample) {
@@ -105,4 +109,9 @@ it("gives each page its own address and each parent a place in the menu", () => 
   expect(new Set(paths).size).toBe(paths.length);
   const menu = new Set(menuPages(pages).map(page => page.path));
   for (const page of pages) if (page.parent) expect(menu, page.path).toContain(page.parent);
+});
+
+it.each(["", "?show=unread", "?show=archived&tag=a%2Fb&tag=c"])("redirects /files%s to Files, preserving its query", search => {
+  render(`/files${search}`);
+  expect(harness.redirect).toMatchObject({ to: `/artifacts${search}`, replace: true });
 });

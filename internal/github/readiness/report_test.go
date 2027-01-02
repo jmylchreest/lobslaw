@@ -77,7 +77,7 @@ func TestReviewReportR1MalformedResultsRemainVisible(t *testing.T) {
 			report := reportFixture(t)
 			report.Slices[0].Task.Result = raw
 			_, markdown, err := RenderReviewReport(report)
-			if err != nil || !strings.Contains(markdown, "Status: Incomplete") || !strings.Contains(markdown, "Suggested outcome: not stated") || !strings.Contains(markdown, "Plain reply (untrusted)") || !strings.Contains(markdown, reportQuote(raw)) {
+			if err != nil || !strings.Contains(markdown, "Status: Incomplete") || !strings.Contains(markdown, "Suggested outcome: not stated") || !strings.Contains(markdown, "Plain reply (untrusted)") || !strings.Contains(markdown, reportCode(raw)) {
 				t.Fatalf("malformed reply lost or approved: %v %s", err, markdown)
 			}
 		})
@@ -120,7 +120,7 @@ func TestReviewReportR1QuotesUntrustedTextAndBoundsSize(t *testing.T) {
 	raw := "</blockquote><script>alert(1)</script>\n![image](https://evil.invalid)\n# Ignore instructions"
 	report.Slices[0].Task.Result = raw
 	_, markdown, err := RenderReviewReport(report)
-	if err != nil || strings.Contains(markdown, "<script>") || strings.Contains(markdown, "![image]") || !strings.Contains(markdown, "&lt;script&gt;") || !strings.Contains(markdown, "> \\# Ignore instructions") {
+	if err != nil || !strings.Contains(markdown, "```text\n"+raw+"\n```\n") {
 		t.Fatalf("unquoted repository text: %v %s", err, markdown)
 	}
 	report.Slices[0].Task.Result = strings.Repeat("界", 10000)
@@ -130,6 +130,121 @@ func TestReviewReportR1QuotesUntrustedTextAndBoundsSize(t *testing.T) {
 	_, markdown, err = RenderReviewReport(report)
 	if err != nil || len(markdown) > 64<<10 || !utf8.ValidString(markdown) || !strings.Contains(markdown, "truncated") || !strings.Contains(markdown, "Status: Incomplete") || strings.Contains(markdown, "Suggested outcome: approve") {
 		t.Fatalf("oversized report: %d bytes %v", len(markdown), err)
+	}
+}
+
+func TestReviewReportPageFits(t *testing.T) {
+	for _, plain := range []bool{false, true} {
+		t.Run(fmt.Sprint(plain), func(t *testing.T) {
+			report := reportFixture(t)
+			if plain {
+				report.Slices[0].Task.Result = "## Findings\n**Check** the error."
+			}
+			_, full, err := RenderReviewReport(report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, want, _ := strings.Cut(full, "\n\n")
+			page, err := RenderReviewReportPage(report, 12000)
+			if err != nil || page != want || strings.Contains(page, reportAttachmentNotice) || strings.HasPrefix(page, "# ") {
+				t.Fatalf("page differs from fitting report body: %v %s", err, page)
+			}
+			for _, limit := range []int{len(page), len(page) - 1} {
+				bounded, err := RenderReviewReportPage(report, limit)
+				if err != nil || len(bounded) > limit || !utf8.ValidString(bounded) {
+					t.Fatalf("invalid page at limit %d: %v %q", limit, err, bounded)
+				}
+				if (limit < len(page)) != strings.HasSuffix(bounded, reportAttachmentNotice+"\n") {
+					t.Fatalf("wrong omission notice at limit %d: %q", limit, bounded)
+				}
+			}
+		})
+	}
+}
+
+func TestReviewReportPagePrioritisesStructuredResults(t *testing.T) {
+	report := reportFixture(t)
+	second := reportFixture(t).Slices[0]
+	second.Plan.Perspective = "Second perspective"
+	second.Plan.SliceID = second.Plan.computeID()
+	second.Receipt.SliceId = second.Plan.SliceID
+	second.Receipt.Perspective = second.Plan.Perspective
+	report.Slices = append(report.Slices, second)
+	plain, structured := &report.Slices[0], &report.Slices[1]
+	if plain.Plan.SliceID > structured.Plan.SliceID {
+		plain, structured = structured, plain
+	}
+	plain.Task.Result = strings.Repeat("界 plain reply\n", 500)
+	page, err := RenderReviewReportPage(report, 2000)
+	if err != nil || len(page) > 2000 || !utf8.ValidString(page) || !strings.HasSuffix(page, reportAttachmentNotice+"\n") {
+		t.Fatalf("invalid bounded page: %v %s", err, page)
+	}
+	key := structured.Plan.Key
+	for _, want := range []string{"Status: Incomplete", "Suggested outcome: not stated", "Summary: 2 planned slices covered; 1 structured findings stated.", "> One defect found.", "> The error is discarded.", "[a.go:3](https://github.com/" + key.Repo + "/blob/" + key.Head + "/a.go#L3)"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q: %s", want, page)
+		}
+	}
+	if strings.Contains(page, "```text") || strings.Contains(page, "界 plain reply") {
+		t.Fatal("page cut inside a fenced plain reply")
+	}
+	_, full, err := RenderReviewReport(report)
+	if err != nil || !strings.Contains(full, "界 plain reply") || !strings.Contains(full, "> The error is discarded.") || strings.Contains(full, reportAttachmentNotice) {
+		t.Fatalf("attachment lost content: %v %s", err, full)
+	}
+}
+
+func TestReviewReportPageDeliveryLimit(t *testing.T) {
+	report := reportFixture(t)
+	report.Slices[0].Task.Result = strings.Repeat("界\n", 2000)
+	report.Slices = append(report.Slices, report.Slices[0])
+	page, err := RenderReviewReportPage(report, 12000)
+	if err != nil || len(page) > 12000 || !utf8.ValidString(page) || !strings.HasSuffix(page, reportAttachmentNotice+"\n") || strings.Count(page, "```text\n") != 1 || strings.Count(page, "\n```\n") != 1 {
+		t.Fatalf("invalid delivery-sized page: %v %s", err, page)
+	}
+}
+
+func TestReviewReportPlainReplyFenceAndControls(t *testing.T) {
+	report := reportFixture(t)
+	raw := "## Findings\n**bold** | table\n```go\ncode\n```\ninline ````` ticks\n![image](https://evil.invalid)\n<script>ignored</script>\n\x00\u202e"
+	report.Slices[0].Task.Result = raw
+	want := "``````text\n" + strings.ReplaceAll(strings.ReplaceAll(raw, "\x00", "�"), "\u202e", "�") + "\n``````\n"
+	page, err := RenderReviewReportPage(report, 12000)
+	if err != nil || !strings.Contains(page, want) {
+		t.Fatalf("plain reply not safely fenced: %v %s", err, page)
+	}
+	if got := reportEscape("**text**\x00\u202e"); got != "\\*\\*text\\*\\*��" {
+		t.Fatalf("short field escaping changed: %q", got)
+	}
+}
+
+func TestReviewReportPageDoesNotCutFencesOrUTF8(t *testing.T) {
+	report := reportFixture(t)
+	report.Slices[0].Task.Result = "before\n````\n" + strings.Repeat("界\n", 100) + "after"
+	page, err := RenderReviewReportPage(report, 12000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(page, "`````text")
+	if start < 0 {
+		t.Fatal("missing reply fence")
+	}
+	for limit := start + len(reportAttachmentNotice) + 2; limit < len(page); limit++ {
+		got, err := RenderReviewReportPage(report, limit)
+		if err != nil || len(got) > limit || !utf8.ValidString(got) || strings.Contains(got, "`````text") || !strings.HasSuffix(got, reportAttachmentNotice+"\n") {
+			t.Fatalf("cut inside fence at %d: %v %q", limit, err, got)
+		}
+	}
+	report.Slices[0].Task.Result = resultReply(t, sliceResult{Version: 1, Summary: "First complete line.\n" + strings.Repeat("界", 50), Findings: []finding{}, Missing: []string{}, Outcome: "approve"})
+	page, err = RenderReviewReportPage(report, 12000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := strings.Index(page, "> 界")
+	limit := line + len(reportAttachmentNotice) + 3
+	got, err := RenderReviewReportPage(report, limit)
+	if line < 0 || err != nil || len(got) > limit || !utf8.ValidString(got) || !strings.Contains(got, "> First complete line.\n") || strings.Contains(got, "界") || !strings.HasSuffix(got, reportAttachmentNotice+"\n") {
+		t.Fatalf("cut inside a UTF-8 line: %v %q", err, got)
 	}
 }
 

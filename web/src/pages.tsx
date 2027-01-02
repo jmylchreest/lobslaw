@@ -29,6 +29,10 @@ function HomeAddress() {
   return coordinator && isOldChatLink(search) ? <Navigate to={`${chatPath(coordinator.id)}${search}`} replace /> : <Home />;
 }
 
+function FilesAddress() {
+  return <Navigate to={`/artifacts${useLocation().search}`} replace />;
+}
+
 function InboxAddress() {
   return <Navigate to={inboxAddress(useLocation().search)} replace />;
 }
@@ -98,6 +102,7 @@ export const pages: readonly Page[] = [
   { path: "/learned", title: "Learned", element: <Learned />, parent: "/hobs", chat: () => undefined },
 
   // Old addresses.
+  { path: "/files", element: <FilesAddress /> },
   { path: "/inbox", element: <InboxAddress /> },
   { path: "/coordinator", element: <CoordinatorAddress /> },
   { path: "/schedules/new", element: <OldSchedulePage /> },
