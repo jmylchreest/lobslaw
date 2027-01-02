@@ -36,16 +36,16 @@ func (r reviewSkills) ProfileVersion(name string) (string, bool, error) {
 	if r.n.skillRegistry == nil {
 		return "", false, console.ErrUnavailable
 	}
-	skill, err := r.n.skillRegistry.Get(name)
-	if err != nil && r.n.skillStore != nil {
+	// Refresh first: a just-imported version must pin now, not after the store watcher catches up.
+	if r.n.skillStore != nil {
 		if r.n.materialiser == nil {
 			return "", false, console.ErrUnavailable
 		}
 		if err := r.n.loadStoredSkills(); err != nil {
 			return "", false, fmt.Errorf("%w: refresh profile skills: %w", console.ErrUnavailable, err)
 		}
-		skill, err = r.n.skillRegistry.Get(name)
 	}
+	skill, err := r.n.skillRegistry.Get(name)
 	if err != nil {
 		return "", false, nil
 	}
