@@ -1,4 +1,4 @@
-.hb-change-request { box-sizing: border-box; width: min(560px, calc(100% - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: var(--hb-radius-lg); background: var(--hb-card); color: var(--hb-ink); box-shadow: var(--hb-shadow-float); overflow: hidden; }
+.hb-change-request { box-sizing: border-box; margin: auto; width: min(560px, calc(100% - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: var(--hb-radius-lg); background: var(--hb-card); color: var(--hb-ink); box-shadow: var(--hb-shadow-float); overflow: hidden; }
 .hb-change-request::backdrop { background: var(--hb-scrim); }
 .hb-change-request form { display: flex; flex-direction: column; max-height: inherit; }
 .hb-change-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px 0; }
